@@ -493,13 +493,32 @@ impl Ctx<'_> {
                 tail[i] = Rational::ZERO;
             }
         }
+        // A segment starts and ends inside the range unless a transition needs
+        // its handles: a range deep into a long clip seeks there instead of
+        // decoding (and discarding) everything before it.
+        let seg_a = |i: usize| {
+            let a = clips[i].start - lead[i];
+            if trans[i].is_none() && lead[i].is_zero() {
+                a.max(r0)
+            } else {
+                a
+            }
+        };
+        let seg_b = |i: usize| {
+            let b = clips[i].end() + tail[i];
+            if tail[i].is_zero() {
+                b.min(r1)
+            } else {
+                b
+            }
+        };
         let first = sel[0];
-        let t0 = r0.min(clips[first].start - lead[first]);
+        let t0 = r0.min(seg_a(first));
         let mut segs: Vec<Seg> = vec![];
         let mut cursor = t0;
         for &i in &sel {
             let c = clips[i];
-            let a = c.start - lead[i];
+            let a = seg_a(i);
             let tr = trans[i];
             if tr.is_none() && a > cursor {
                 segs.push(Seg {
@@ -509,7 +528,7 @@ impl Ctx<'_> {
                     trans: None,
                 });
             }
-            let b = c.end() + tail[i];
+            let b = seg_b(i);
             segs.push(Seg {
                 a,
                 b,
