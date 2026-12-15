@@ -9,6 +9,7 @@
 - Timeline clips show their own first frame.
 - References: `reference_add` studies a video or a link (yt-dlp for YouTube, TikTok and others) for pacing, tempo, loudness and look; `review_compare_reference` says how the edit differs. A References section in the Brief panel and a `following-a-reference` skill.
 - `analyze_transcribe` can transcribe just a section (`start`, `end`) and merge it into the transcript.
+- Play starts in seconds: the editor streams the edit in 3-second pieces, rendering the next ones while one plays, and keeps each piece cached until an edit touches it (the Kennedy short: first frame after 6.5 s instead of 235 s, no stalls).
 - Speed: one decode builds a 540p proxy and scores shot changes in the background; previews read proxies; faster export presets.
 
 ### Fixed
@@ -18,6 +19,8 @@
 - Cached analysis never becomes an undo step, so undo always undoes an edit.
 - The critic and the reference comparison count full-frame B-roll as cuts (a long take under B-roll is not a slow edit).
 - yt-dlp and Deno installed while the editor is open are found without a restart, and YouTube's signature check is passed with Deno.
+- Rendering a range seeks into long clips instead of decoding from their start; previews skip zoom supersampling and encode ultrafast.
+- Renders work on FFmpeg 6 (`-filter_complex_script` before FFmpeg 7), so CI on Ubuntu passes.
 - Unknown tool names suggest tools that share a word (`history_undo` suggests `project_undo`).
 
 ### Found by editing a real film

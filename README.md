@@ -159,7 +159,7 @@ chroma key, push-ins, shake and glitch; animated titles; word-timed captions; be
 silence and filler removal; ducking; loudness-normalized export (H.264, H.265, AV1, VP9, ProRes, GIF) to every aspect ratio; the critic; MCP;
 and the in-app director.
 
-Not yet: GPU preview (frames render through FFmpeg, so scrubbing is near-real-time rather than instant),
+Not yet: GPU preview (frames render through FFmpeg: scrubbing is near-real-time, and Play streams pieces that start in a few seconds rather than instantly),
 OpenTimelineIO and FCPXML interchange, tracking and stabilization, and prebuilt binaries.
 See [`docs/capability-map.md`](docs/capability-map.md) for the full list.
 
