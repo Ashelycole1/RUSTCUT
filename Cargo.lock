@@ -156,6 +156,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cm-cli"
+version = "0.1.0"
+dependencies = [
+ "cm-analysis",
+ "cm-core",
+ "cm-director",
+ "cm-media",
+ "cm-server",
+ "serde_json",
+]
+
+[[package]]
 name = "cm-core"
 version = "0.1.0"
 dependencies = [

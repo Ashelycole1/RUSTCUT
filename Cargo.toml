@@ -20,6 +20,7 @@ cm-assets = { path = "crates/cm-assets" }
 cm-director = { path = "crates/cm-director" }
 cm-agent = { path = "crates/cm-agent" }
 cm-server = { path = "crates/cm-server" }
+cm-cli = { path = "crates/cm-cli" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

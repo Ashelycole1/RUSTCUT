@@ -1,0 +1,20 @@
+[package]
+name = "cm-cli"
+description = "cinemind: the AI-native video editor command line (serve, mcp, agent, demo, doctor)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "cinemind"
+path = "src/main.rs"
+
+[dependencies]
+cm-core.workspace = true
+cm-media.workspace = true
+cm-analysis.workspace = true
+cm-director.workspace = true
+cm-server.workspace = true
+serde_json.workspace = true

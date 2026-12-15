@@ -1,0 +1,308 @@
+//! `cinemind` — the AI-native video editor.
+#![forbid(unsafe_code)]
+
+use cm_director::{agent, Studio};
+use cm_server::{mcp::Mcp, Server, DEFAULT_PORT};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
+
+const HELP: &str = "cinemind — the AI-native video editor
+
+USAGE
+  cinemind serve [--port 7878] [--open] [--project <path>]   Editor UI + API + live agent
+  cinemind mcp [--port 7878]                                 MCP server on stdio (Claude Code, Codex...)
+  cinemind agent \"<what you want>\" [--project <path>]        Let Claude direct an edit from the terminal
+  cinemind demo [--dir cinemind-demo] [--no-export]          Zero-config demo: builds, critiques, exports
+  cinemind init <name> [--aspect 9:16] [--dir <path>]        New project
+  cinemind inspect <project>                                 Tracks, clips and times
+  cinemind frame <project> <seconds> [--out frame.jpg]       Render one frame
+  cinemind render <project> [--quality high] [--all-aspects] Export (runs loudness + credits)
+  cinemind tools                                             List every tool the AI can call
+  cinemind call <tool> ['<json args>'] [--project <path>]    Call one tool
+  cinemind key set | status | clear                          Anthropic key for the in-app agent
+  cinemind doctor                                            Check ffmpeg, filters, whisper, key
+  cinemind setup whisper [tiny|base|small]                   Download a local whisper model
+
+ENV
+  ANTHROPIC_API_KEY  key for the in-app agent (or `cinemind key set`, or .env.local)
+  CINEMIND_MODEL     model id (default claude-opus-5-5)
+  CINEMIND_EFFORT    low | medium | high | xhigh | max (default high)
+";
+
+struct Args {
+    pos: Vec<String>,
+    flags: Vec<(String, Option<String>)>,
+}
+
+impl Args {
+    fn parse(raw: Vec<String>) -> Args {
+        let (mut pos, mut flags) = (vec![], vec![]);
+        let mut it = raw.into_iter().peekable();
+        while let Some(a) = it.next() {
+            if let Some(f) = a.strip_prefix("--") {
+                if let Some((k, v)) = f.split_once('=') {
+                    flags.push((k.to_string(), Some(v.to_string())));
+                } else {
+                    let v = it.next_if(|n| !n.starts_with("--"));
+                    flags.push((f.to_string(), v));
+                }
+            } else {
+                pos.push(a);
+            }
+        }
+        Args { pos, flags }
+    }
+    fn flag(&self, k: &str) -> Option<&str> {
+        self.flags.iter().find(|(n, _)| n == k).and_then(|(_, v)| v.as_deref())
+    }
+    fn has(&self, k: &str) -> bool {
+        self.flags.iter().any(|(n, _)| n == k)
+    }
+    fn port(&self) -> u16 {
+        self.flag("port").and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
+    }
+}
+
+fn main() -> ExitCode {
+    let mut raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.is_empty() || matches!(raw[0].as_str(), "-h" | "--help" | "help") {
+        print!("{HELP}");
+        return ExitCode::SUCCESS;
+    }
+    if matches!(raw[0].as_str(), "-V" | "--version") {
+        println!("cinemind {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    let cmd = raw.remove(0);
+    let a = Args::parse(raw);
+    match run(&cmd, &a) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn root() -> PathBuf {
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn studio_with(project: Option<&str>) -> Result<cm_director::Shared, String> {
+    let st = Studio::new(root());
+    if let Some(p) = project {
+        st.open(&PathBuf::from(p))?;
+    }
+    Ok(st)
+}
+
+fn print_out(o: &cm_director::Out) {
+    println!("{}", o.summary);
+    if !o.data.is_null() && o.data != json!({}) {
+        println!("{}", serde_json::to_string_pretty(&o.data).unwrap());
+    }
+}
+
+fn run(cmd: &str, a: &Args) -> Result<(), String> {
+    match cmd {
+        "serve" => {
+            let port = a.port();
+            let st = studio_with(a.flag("project"))?;
+            let srv = Server::new(st, port);
+            let url = format!("http://127.0.0.1:{port}");
+            eprintln!("Cinemind is running at {url}  (Ctrl+C to stop)");
+            let k = agent::key_status(&root());
+            if k["configured"] != true {
+                eprintln!("  In-app agent: add an Anthropic key in Settings or run `cinemind key set`.");
+            }
+            eprintln!("  Agents: `cinemind mcp` connects Claude Code to this editor.");
+            if a.has("open") {
+                open_browser(&url);
+            }
+            srv.run()
+        }
+        "mcp" => {
+            Mcp::new(root(), a.port()).run();
+            Ok(())
+        }
+        "agent" => {
+            let msg = a.pos.join(" ");
+            if msg.trim().is_empty() {
+                return Err("say what you want, e.g. cinemind agent \"cut my clips into a 30s reel\"".into());
+            }
+            let st = studio_with(a.flag("project"))?;
+            let mut ag = agent::Agent::from_env(&root())?;
+            let rx = st.bus.subscribe();
+            std::thread::spawn(move || {
+                for ev in rx {
+                    let v: Value = serde_json::from_str(&ev).unwrap_or(Value::Null);
+                    if v["type"] != "agent" {
+                        continue;
+                    }
+                    match v["kind"].as_str().unwrap_or("") {
+                        "thinking" => eprintln!("\x1b[2m· {}\x1b[0m", first_line(v["text"].as_str().unwrap_or(""))),
+                        "text" => println!("\n{}", v["text"].as_str().unwrap_or("")),
+                        "tool" => eprintln!("\x1b[36m→ {}\x1b[0m {}", v["name"].as_str().unwrap_or(""), short(&v["input"])),
+                        "tool_result" => eprintln!("  {} {}", if v["ok"] == true { "\x1b[32m✓\x1b[0m" } else { "\x1b[31m✗\x1b[0m" }, first_line(v["summary"].as_str().unwrap_or(""))),
+                        "error" => eprintln!("\x1b[31m{}\x1b[0m", v["text"].as_str().unwrap_or("")),
+                        _ => {}
+                    }
+                }
+            });
+            let r = ag.run(&st, &msg, &AtomicBool::new(false))?;
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            eprintln!("\n({} steps, {})", r.steps, r.stop_reason);
+            Ok(())
+        }
+        "demo" => {
+            let dir = PathBuf::from(a.flag("dir").unwrap_or("cinemind-demo"));
+            eprintln!("Building the demo in {} (generates media, edits, critiques{})…", dir.display(), if a.has("no-export") { "" } else { ", exports" });
+            let st = Studio::new(root());
+            let v = cm_director::run_demo(&st, &dir, !a.has("no-export"))?;
+            println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            Ok(())
+        }
+        "init" => {
+            let name = a.pos.first().ok_or("name required: cinemind init <name>")?;
+            let st = Studio::new(root());
+            let mut args = json!({"name": name, "aspect": a.flag("aspect").unwrap_or("9:16")});
+            if let Some(d) = a.flag("dir") {
+                args["dir"] = json!(d);
+            }
+            print_out(&cm_director::call(&st, "project_create", &args, "user")?);
+            Ok(())
+        }
+        "inspect" => {
+            let st = studio_with(Some(a.pos.first().ok_or("project path required")?))?;
+            print_out(&cm_director::call(&st, "project_inspect", &json!({}), "user")?);
+            Ok(())
+        }
+        "frame" => {
+            let st = studio_with(Some(a.pos.first().ok_or("project path required")?))?;
+            let t: f64 = a.pos.get(1).and_then(|s| s.parse().ok()).ok_or("time in seconds required")?;
+            let o = cm_director::call(&st, "review_render_frame", &json!({"time": t, "scale": 1.0}), "user")?;
+            if let (Some(src), Some(out)) = (&o.image, a.flag("out")) {
+                std::fs::copy(src, out).map_err(|e| e.to_string())?;
+                println!("{out}");
+            } else {
+                print_out(&o);
+            }
+            Ok(())
+        }
+        "render" => {
+            let st = studio_with(Some(a.pos.first().ok_or("project path required")?))?;
+            let mut args = json!({"quality": a.flag("quality").unwrap_or("high")});
+            if a.has("all-aspects") {
+                args["all_aspects"] = json!(true);
+            }
+            for k in ["codec", "output", "name"] {
+                if let Some(v) = a.flag(k) {
+                    args[k] = json!(v);
+                }
+            }
+            print_out(&cm_director::call(&st, "export_render", &args, "user")?);
+            Ok(())
+        }
+        "tools" => {
+            for t in cm_director::registry() {
+                println!("{:<26} {}", t.name, t.description);
+            }
+            Ok(())
+        }
+        "call" => {
+            let name = a.pos.first().ok_or("tool name required")?;
+            let args: Value = match a.pos.get(1) {
+                Some(j) => serde_json::from_str(j).map_err(|e| format!("args must be JSON: {e}"))?,
+                None => json!({}),
+            };
+            let st = studio_with(a.flag("project"))?;
+            print_out(&cm_director::call(&st, name, &args, "user")?);
+            Ok(())
+        }
+        "key" => match a.pos.first().map(|s| s.as_str()).unwrap_or("status") {
+            "set" => {
+                eprintln!("Paste your Anthropic API key and press Enter (it is stored in {}):", agent::config_path().map(|p| p.display().to_string()).unwrap_or_default());
+                let mut k = String::new();
+                std::io::stdin().read_line(&mut k).map_err(|e| e.to_string())?;
+                let k = k.trim();
+                if k.len() < 20 {
+                    return Err("that does not look like an API key".into());
+                }
+                agent::write_config(&json!({"anthropic_api_key": k}))?;
+                eprintln!("Saved. The in-app agent is ready.");
+                Ok(())
+            }
+            "clear" => {
+                agent::write_config(&json!({"anthropic_api_key": null}))?;
+                eprintln!("Removed the stored key.");
+                Ok(())
+            }
+            _ => {
+                println!("{}", serde_json::to_string_pretty(&agent::key_status(&root())).unwrap());
+                Ok(())
+            }
+        },
+        "doctor" => doctor(),
+        "setup" => match a.pos.first().map(|s| s.as_str()) {
+            Some("whisper") => {
+                let size = a.pos.get(1).map(|s| s.as_str()).unwrap_or("base");
+                if !matches!(size, "tiny" | "base" | "small" | "tiny.en" | "base.en" | "small.en") {
+                    return Err("model must be tiny, base or small (optionally .en)".into());
+                }
+                let dir = cm_analysis::transcribe::models_dir();
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let out = dir.join(format!("ggml-{size}.bin"));
+                let url = format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{size}.bin");
+                eprintln!("Downloading {url}\n  → {}", out.display());
+                let ok = std::process::Command::new("curl").args(["-L", "--fail", "-o"]).arg(&out).arg(&url).status().map(|s| s.success()).unwrap_or(false);
+                if ok { Ok(()) } else { Err("download failed".into()) }
+            }
+            _ => Err("usage: cinemind setup whisper [tiny|base|small]".into()),
+        },
+        other => Err(format!("unknown command '{other}'. Run `cinemind help`.")),
+    }
+}
+
+fn doctor() -> Result<(), String> {
+    let mark = |ok: bool| if ok { "\x1b[32m✓\x1b[0m" } else { "\x1b[33m!\x1b[0m" };
+    let ff = cm_media::tools();
+    println!("{} ffmpeg      {}", mark(ff.is_ok()), match &ff { Ok(t) => t.ffmpeg.display().to_string(), Err(e) => e.to_string() });
+    if ff.is_ok() {
+        println!("  {}", cm_media::version().unwrap_or_default());
+        for f in ["subtitles", "xfade", "loudnorm", "sidechaincompress", "lut3d", "whisper", "zscale"] {
+            println!("  {} filter {f}", mark(cm_media::has_filter(f)));
+        }
+    }
+    let model = cm_analysis::transcribe::find_model();
+    println!("{} whisper     {}", mark(model.is_some() || cm_media::has_filter("whisper")), model.map(|m| m.display().to_string()).unwrap_or_else(|| "no local model (run `cinemind setup whisper`)".into()));
+    let k = agent::key_status(&root());
+    println!("{} agent key   {}", mark(k["configured"] == true), if k["configured"] == true { format!("from {} · model {}", k["source"].as_str().unwrap_or(""), k["model"].as_str().unwrap_or("")) } else { "not set (optional; `cinemind key set`)".into() });
+    let curl = std::process::Command::new("curl").arg("--version").output().is_ok();
+    println!("{} curl        {}", mark(curl), if curl { "available (agent + stock assets)" } else { "missing" });
+    Ok(())
+}
+
+fn open_browser(url: &str) {
+    let r = if cfg!(windows) {
+        std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg(url).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(url).spawn()
+    };
+    if r.is_err() {
+        eprintln!("Open {url} in your browser.");
+    }
+}
+
+fn first_line(s: &str) -> String {
+    let l = s.lines().next().unwrap_or("");
+    if l.chars().count() > 140 { format!("{}…", l.chars().take(140).collect::<String>()) } else { l.to_string() }
+}
+
+fn short(v: &Value) -> String {
+    let s = v.to_string();
+    if s.chars().count() > 120 { format!("{}…", s.chars().take(120).collect::<String>()) } else { s }
+}
