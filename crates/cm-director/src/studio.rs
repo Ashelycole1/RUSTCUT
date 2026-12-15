@@ -147,6 +147,9 @@ pub struct Studio {
     pub fonts_dir: Option<PathBuf>,
     /// Last search hits, so agents can fetch by `provider:id`.
     pub hits: Mutex<HashMap<String, cm_assets::Hit>>,
+    /// Background media jobs (proxies) by asset id.
+    pub jobs: Mutex<HashMap<String, std::thread::JoinHandle<()>>>,
+    me: std::sync::Weak<Studio>,
 }
 
 pub type Shared = Arc<Studio>;
@@ -160,7 +163,9 @@ impl Studio {
         ]
         .into_iter()
         .find(|p| p.is_dir());
-        Arc::new(Studio {
+        Arc::new_cyclic(|me| Studio {
+            me: me.clone(),
+            jobs: Mutex::new(HashMap::new()),
             ws: Mutex::new(None),
             bus: Bus::default(),
             ui: UiBridge::default(),
@@ -169,6 +174,43 @@ impl Studio {
             fonts_dir: fonts,
             hits: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Run `job` on a background thread tied to `asset_id`; inline when the
+    /// studio is not shared (nothing could wait for it).
+    pub fn spawn_job(&self, asset_id: &str, job: impl FnOnce(&Studio) + Send + 'static) {
+        match self.me.upgrade() {
+            Some(me) => {
+                let h = std::thread::spawn(move || job(&me));
+                self.jobs.lock().unwrap().insert(asset_id.to_string(), h);
+            }
+            None => job(self),
+        }
+    }
+
+    /// Whether a background job for this asset is still running.
+    pub fn job_running(&self, asset_id: &str) -> bool {
+        self.jobs
+            .lock()
+            .unwrap()
+            .get(asset_id)
+            .is_some_and(|h| !h.is_finished())
+    }
+
+    /// Block until this asset's background job (if any) is done.
+    pub fn wait_job(&self, asset_id: &str) {
+        let h = self.jobs.lock().unwrap().remove(asset_id);
+        if let Some(h) = h {
+            let _ = h.join();
+        }
+    }
+
+    /// Block until every background job is done (one-shot CLI commands).
+    pub fn wait_jobs(&self) {
+        let all: Vec<_> = self.jobs.lock().unwrap().drain().map(|(_, h)| h).collect();
+        for h in all {
+            let _ = h.join();
+        }
     }
 
     /// Open an existing project file or folder.

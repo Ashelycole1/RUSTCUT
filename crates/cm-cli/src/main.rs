@@ -193,6 +193,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 }
             });
             let r = ag.run(&st, &msg, &AtomicBool::new(false))?;
+            st.wait_jobs();
             std::thread::sleep(std::time::Duration::from_millis(100));
             eprintln!("\n({} steps, {})", r.steps, r.stop_reason);
             Ok(())
@@ -206,6 +207,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             );
             let st = Studio::new(root());
             let v = cm_director::run_demo(&st, &dir, !a.has("no-export"))?;
+            st.wait_jobs();
             println!("{}", serde_json::to_string_pretty(&v).unwrap());
             Ok(())
         }
@@ -279,7 +281,9 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 None => json!({}),
             };
             let st = studio_with(a.flag("project"))?;
-            print_out(&cm_director::call(&st, name, &args, "user")?);
+            let r = cm_director::call(&st, name, &args, "user");
+            st.wait_jobs(); // e.g. an import's proxy, so it lands in the project file
+            print_out(&r?);
             Ok(())
         }
         "key" => match a.pos.first().map(|s| s.as_str()).unwrap_or("status") {

@@ -23,17 +23,50 @@ fn st(s: &str) -> String {
     s.to_string()
 }
 
-/// Make a 540p H.264 proxy for smooth browser preview and scrubbing.
-pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<()> {
+/// Make a 540p H.264 proxy capped at 30 fps and, from the same decode, score
+/// every frame for shot changes. Decoding is the slow part of both jobs (a
+/// 1080p60 VP9 film decodes at about 2x real time), so doing them in one pass
+/// halves the work. Returns `(time, scene score)` for frames scoring above 0.1;
+/// [`cuts_from_scores`] turns them into cuts at any threshold.
+pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
     if let Some(p) = out.parent() {
         std::fs::create_dir_all(p)?;
     }
-    let args = vec![
+    let info = probe(src).ok();
+    let src_fps = info
+        .as_ref()
+        .and_then(|a| a.fps)
+        .map(|f| f.as_f64())
+        .unwrap_or(30.0);
+    let cap = if src_fps > 30.5 { "fps=30," } else { "" };
+    let graph = format!(
+        "[0:v]{cap}split=2[p][s];\
+         [p]scale='if(gt(iw,ih),-2,540)':'if(gt(iw,ih),540,-2)':flags=bilinear,format=yuv420p[pv];\
+         [s]scale=160:-2,select='gt(scene,0.1)',metadata=print[sv]"
+    );
+    let has_audio = info.map(|a| a.has_audio).unwrap_or(false);
+    let mut args = vec![
         st("-y"),
+        st("-threads"),
+        st("0"),
         st("-i"),
         src.to_string_lossy().into(),
-        st("-vf"),
-        st("scale='if(gt(iw,ih),-2,540)':'if(gt(iw,ih),540,-2)':flags=bilinear,format=yuv420p"),
+        st("-filter_complex"),
+        graph,
+        st("-map"),
+        st("[pv]"),
+    ];
+    if has_audio {
+        args.extend([
+            st("-map"),
+            st("0:a:0"),
+            st("-c:a"),
+            st("aac"),
+            st("-b:a"),
+            st("128k"),
+        ]);
+    }
+    args.extend([
         st("-c:v"),
         st("libx264"),
         st("-preset"),
@@ -42,15 +75,45 @@ pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<()> {
         st("26"),
         st("-g"),
         st("15"),
-        st("-c:a"),
-        st("aac"),
-        st("-b:a"),
-        st("128k"),
         st("-movflags"),
         st("+faststart"),
         out.to_string_lossy().into(),
-    ];
-    ffmpeg::run(&args).map(|_| ())
+        st("-map"),
+        st("[sv]"),
+        st("-f"),
+        st("null"),
+        st("-"),
+    ]);
+    let log = ffmpeg::run(&args)?;
+    Ok(parse_scene_scores(&log))
+}
+
+/// `metadata=print` log lines → `(pts_time, lavfi.scene_score)`.
+pub fn parse_scene_scores(log: &str) -> Vec<(f64, f64)> {
+    let mut out = vec![];
+    let mut t = None;
+    for line in log.lines() {
+        if let Some(i) = line.find("pts_time:") {
+            t = line[i + 9..]
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<f64>().ok());
+        } else if let Some(i) = line.find("lavfi.scene_score=") {
+            if let (Some(time), Ok(score)) = (t.take(), line[i + 18..].trim().parse::<f64>()) {
+                out.push((time, score));
+            }
+        }
+    }
+    out
+}
+
+/// Cut times from frame scene scores at a threshold.
+pub fn cuts_from_scores(scores: &[(f64, f64)], threshold: f64) -> Vec<f64> {
+    scores
+        .iter()
+        .filter(|(_, s)| *s > threshold)
+        .map(|(t, _)| *t)
+        .collect()
 }
 
 /// A single source frame (not the composite) as JPEG, for asset thumbnails.
@@ -202,6 +265,80 @@ pub fn contact_sheet(
     ])?;
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(out.to_path_buf())
+}
+
+/// Grid of frames from one source file at the given times (e.g. the middle of
+/// each shot of a reference video), so an agent can see its look and framing.
+pub fn source_sheet(src: &Path, times: &[f64], out: &Path, width: u32) -> MediaResult<()> {
+    if times.is_empty() {
+        return Err(MediaError::Other("no frames to show".into()));
+    }
+    let tmp = out.with_extension("frames");
+    std::fs::create_dir_all(&tmp)?;
+    let times: Vec<f64> = times.iter().take(36).copied().collect();
+    // Seek-and-grab per frame, in parallel: each is an independent, short decode.
+    let results: Vec<MediaResult<()>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = times
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let f = tmp.join(format!("f-{i:03}.jpg"));
+                sc.spawn(move || thumbnail(src, *t, &f, width))
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    results.into_iter().collect::<MediaResult<Vec<()>>>()?;
+    let n = times.len() as u32;
+    let cols = (n as f64).sqrt().ceil() as u32;
+    let rows = n.div_ceil(cols);
+    ffmpeg::run(&[
+        st("-y"),
+        st("-start_number"),
+        st("0"),
+        st("-i"),
+        tmp.join("f-%03d.jpg").to_string_lossy().into(),
+        st("-vf"),
+        format!("tile={cols}x{rows}:padding=6:margin=6:color=0x121214"),
+        st("-frames:v"),
+        st("1"),
+        st("-update"),
+        st("1"),
+        out.to_string_lossy().into(),
+    ])?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(())
+}
+
+/// Average brightness and saturation (0..1) of a video, sampled once a second.
+pub fn look(src: &Path) -> MediaResult<(f64, f64)> {
+    let log = ffmpeg::run(&[
+        st("-i"),
+        src.to_string_lossy().into(),
+        st("-an"),
+        st("-vf"),
+        st("fps=1,scale=160:-2,signalstats,metadata=print"),
+        st("-f"),
+        st("null"),
+        st("-"),
+    ])?;
+    let avg = |key: &str| {
+        let v: Vec<f64> = log
+            .lines()
+            .filter_map(|l| l.split_once(key).map(|(_, r)| r))
+            .filter_map(|r| r.trim().parse::<f64>().ok())
+            .collect();
+        if v.is_empty() {
+            0.0
+        } else {
+            v.iter().sum::<f64>() / v.len() as f64
+        }
+    };
+    // 8-bit stats: luma 16..235 nominal; saturation up to ~181.
+    Ok((
+        ((avg("lavfi.signalstats.YAVG=") - 16.0) / 219.0).clamp(0.0, 1.0),
+        (avg("lavfi.signalstats.SATAVG=") / 128.0).clamp(0.0, 1.0),
+    ))
 }
 
 /// Generate a synthetic test clip (color bars + tone). Used by tests and the demo.
