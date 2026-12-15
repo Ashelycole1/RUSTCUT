@@ -7,10 +7,18 @@
 - The in-app director runs on any provider: Anthropic, OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI, local Ollama or any OpenAI-compatible server.
 - `cinemind app`: the editor as a desktop app window; `--install` adds shortcuts.
 - Timeline clips show their own first frame.
+- References: `reference_add` studies a video or a link (yt-dlp for YouTube, TikTok and others) for pacing, tempo, loudness and look; `review_compare_reference` says how the edit differs. A References section in the Brief panel and a `following-a-reference` skill.
+- `analyze_transcribe` can transcribe just a section (`start`, `end`) and merge it into the transcript.
+- Speed: one decode builds a 540p proxy and scores shot changes in the background; previews read proxies; faster export presets.
 
 ### Fixed
 
 - The preview no longer grows over the timeline for landscape projects.
+- Whisper gets 30 s windows: 2.8x faster on speech, and sentences are no longer split mid-way.
+- Cached analysis never becomes an undo step, so undo always undoes an edit.
+- The critic and the reference comparison count full-frame B-roll as cuts (a long take under B-roll is not a slow edit).
+- yt-dlp and Deno installed while the editor is open are found without a restart, and YouTube's signature check is passed with Deno.
+- Unknown tool names suggest tools that share a word (`history_undo` suggests `project_undo`).
 
 ### Found by editing a real film
 
@@ -33,6 +41,6 @@ The first slice of the whole product, end to end.
 - **Analysis**: silence, scenes, loudness, beats (own FFT), local Whisper transcription, reframe focus points.
 - **Critic**: measured review of pacing, hook, captions, safe areas, loudness, black frames, licenses and platform spec, with fixes phrased as tool calls.
 - **Assets**: Pexels, Pixabay, Openverse and Freesound search, with a license ledger and `credits.md`.
-- **Director**: 82 tools shared by the CLI, HTTP, MCP and the built-in Claude agent; 14 craft skills.
+- **Director**: 85 tools shared by the CLI, HTTP, MCP and the built-in Claude agent; 15 craft skills.
 - **Editor**: eleven frames for phone, tablet and desktop; timeline drag, trim and split; frame-accurate monitor; screen control for agents with a visible marker.
 - **CLI**: `serve`, `mcp`, `agent`, `demo`, `init`, `inspect`, `frame`, `render`, `tools`, `call`, `key`, `doctor`, `setup whisper`.

@@ -78,11 +78,12 @@ The key is optional. Everything except the in-app director works without it.
 
 | | |
 | --- | --- |
-| **The agent is the primary user** | 82 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **The agent is the primary user** | 85 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
 | **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
 | **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
-| **It knows the craft** | 14 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
+| **It knows the craft** | 15 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
 | **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker nib circles clicks and draws arrows on drags. |
+| **It follows a reference** | Give it a link (YouTube, TikTok, Instagram, Vimeo... through yt-dlp) or a file. `reference_add` measures its shot lengths, how the pace builds, tempo, cuts on the beat, loudness and look, and shows the model every shot. `review_compare_reference` then says where your edit differs. References are studied, never used: the critic blocks any reference footage in the edit. |
 | **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
 | **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
 | **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |
@@ -117,7 +118,7 @@ skills/        the craft playbooks (Markdown)
 ```
 
 <details>
-<summary>All 82 tools</summary>
+<summary>All 85 tools</summary>
 
 Run `cinemind tools` for descriptions. Groups:
 
@@ -128,7 +129,8 @@ Run `cinemind tools` for descriptions. Groups:
 - **fx**: list, apply, remove, apply_look, color_grade, set_keyframes, plus transition_apply
 - **text**: add_captions, style_captions, set_words
 - **audio**: add_music, set_gain, duck, normalize
-- **review**: render_frame, contact_sheet, render_preview, run_critic
+- **review**: render_frame, contact_sheet, render_preview, run_critic, compare_reference
+- **reference**: add, list
 - **export**: render, presets, credits
 - **skills**: list, read, recommend
 - **ui**: navigate, snapshot, click, type, drag, scroll, key, point, seek, say
@@ -143,6 +145,11 @@ Run `cinemind tools` for descriptions. Groups:
 Foundation's open film, made entirely through the tool API: 125 shots detected, 20 chosen, cut on a
 99.4 BPM beat grid, titled, letterboxed, reviewed and exported. Its critic reports found six engine
 bugs, now fixed. The write-up shows each one.
+
+**[We choose to go to the moon](examples/we-choose-the-moon/).** A vertical short of Kennedy's 1962 Rice
+University speech: transcribed locally with Whisper, captioned word by word, then re-cut in the style of a
+viral 5.6M-view motivational edit given as a YouTube reference, with public-domain NASA footage and a
+96 BPM music bed whose drop lands on the line. All public domain or CC BY.
 
 ## Honest status
 
