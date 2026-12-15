@@ -104,7 +104,6 @@ impl G {
     }
 }
 
-
 /// A concat run of segment labels, the transition into it (kind, duration) and its length.
 type Run = (Vec<String>, Option<(&'static str, Rational)>, Rational);
 fn even(v: f64) -> u32 {
