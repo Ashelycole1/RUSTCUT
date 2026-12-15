@@ -165,7 +165,9 @@ pub fn trim_start(
     ripple: bool,
 ) -> OpResult<Operation> {
     let (t, c) = clip_and_track(p, clip_id)?;
-    let delta = delta.snap_to_frame(p.settings.fps);
+    // Snap the edge the trim produces, not the distance: an off-grid in point
+    // then lands on a frame instead of a sub-frame correction rounding to zero.
+    let delta = (c.start + delta).snap_to_frame(p.settings.fps) - c.start;
     if delta >= c.duration {
         return Err(OpError::Invalid(
             "trim would remove the whole clip; use timeline.delete".into(),
@@ -209,7 +211,7 @@ pub fn trim_start(
 /// Trim the tail by `delta` (positive = shorter).
 pub fn trim_end(p: &Project, clip_id: &str, delta: Rational, ripple: bool) -> OpResult<Operation> {
     let (t, c) = clip_and_track(p, clip_id)?;
-    let delta = delta.snap_to_frame(p.settings.fps);
+    let delta = c.end() - (c.end() - delta).snap_to_frame(p.settings.fps);
     if delta >= c.duration {
         return Err(OpError::Invalid(
             "trim would remove the whole clip; use timeline.delete".into(),
