@@ -2472,11 +2472,26 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
 
 // ---------- references ----------
 
-fn has_cmd(cmd: &str) -> bool {
-    std::process::Command::new(cmd)
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
+/// A helper program on PATH, or where a package manager put it after this
+/// process started (winget's links folder): installing yt-dlp while the editor
+/// is open works without a restart.
+fn find_cmd(cmd: &str) -> Option<PathBuf> {
+    let works = |p: &Path| {
+        std::process::Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if works(Path::new(cmd)) {
+        return Some(PathBuf::from(cmd));
+    }
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    let p = PathBuf::from(local)
+        .join("Microsoft")
+        .join("WinGet")
+        .join("Links")
+        .join(format!("{cmd}.exe"));
+    works(&p).then_some(p)
 }
 
 /// Download a reference from a link: any page yt-dlp understands (YouTube,
@@ -2484,8 +2499,8 @@ fn has_cmd(cmd: &str) -> bool {
 fn fetch_reference(url: &str, dir: &Path) -> R<PathBuf> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let stem = format!("ref-{}", chrono::Utc::now().timestamp_millis());
-    if has_cmd("yt-dlp") {
-        let mut c = std::process::Command::new("yt-dlp");
+    if let Some(ytdlp) = find_cmd("yt-dlp") {
+        let mut c = std::process::Command::new(ytdlp);
         c.args([
             "-f",
             "bv*[height<=720]+ba/b[height<=720]/b",
@@ -2495,16 +2510,28 @@ fn fetch_reference(url: &str, dir: &Path) -> R<PathBuf> {
             "--no-progress",
             "-o",
         ])
-        .arg(dir.join(format!("{stem}.%(ext)s")))
+        // The video's title after the stem, so the reference is named for it.
+        .arg(dir.join(format!("{stem}--%(title).80B.%(ext)s")))
+        .arg("--restrict-filenames")
         .arg(url);
         if let Ok(t) = cm_media::tools() {
             c.arg("--ffmpeg-location").arg(&t.ffmpeg);
         }
+        // YouTube needs a JavaScript runtime to sign its streams (403 without).
+        if let Some(deno) = find_cmd("deno") {
+            c.arg("--js-runtimes")
+                .arg(format!("deno:{}", deno.display()));
+        }
         let o = c.output().map_err(|e| e.to_string())?;
         if !o.status.success() {
             let err = String::from_utf8_lossy(&o.stderr);
+            let hint = if err.contains("403") && find_cmd("deno").is_none() {
+                " (YouTube needs a JavaScript runtime: install Deno, e.g. `winget install DenoLand.Deno`)"
+            } else {
+                ""
+            };
             return Err(format!(
-                "yt-dlp could not get that link: {}",
+                "yt-dlp could not get that link: {}{hint}",
                 err.lines().last().unwrap_or("").trim()
             ));
         }
@@ -2586,6 +2613,10 @@ fn reference_add(st: &Studio, v: &Value) -> R<Out> {
         s(v, "name").map(String::from).unwrap_or_else(|| path
             .file_stem()
             .map(|x| x.to_string_lossy().to_string())
+            .map(|n| match n.split_once("--") {
+                Some((pre, title)) if pre.starts_with("ref-") => title.replace('_', " "),
+                _ => n,
+            })
             .unwrap_or_default())
     );
     let mut a = st.with(|ws| {
