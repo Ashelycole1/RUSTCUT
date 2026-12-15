@@ -46,13 +46,23 @@ pub struct Server {
 
 impl Server {
     pub fn new(studio: Shared, port: u16) -> Arc<Self> {
-        let web_dir = std::env::var_os("CINEMIND_WEB_DIR").map(PathBuf::from).filter(|p| p.is_dir());
-        Arc::new(Server { studio, port, agent: Arc::new(Mutex::new(None)), agent_busy: Arc::new(AtomicBool::new(false)), agent_cancel: Arc::new(AtomicBool::new(false)), web_dir })
+        let web_dir = std::env::var_os("CINEMIND_WEB_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir());
+        Arc::new(Server {
+            studio,
+            port,
+            agent: Arc::new(Mutex::new(None)),
+            agent_busy: Arc::new(AtomicBool::new(false)),
+            agent_cancel: Arc::new(AtomicBool::new(false)),
+            web_dir,
+        })
     }
 
     /// Bind and serve forever (one thread per connection).
     pub fn run(self: &Arc<Self>) -> Result<(), String> {
-        let l = TcpListener::bind(("127.0.0.1", self.port)).map_err(|e| format!("cannot listen on 127.0.0.1:{}: {e}", self.port))?;
+        let l = TcpListener::bind(("127.0.0.1", self.port))
+            .map_err(|e| format!("cannot listen on 127.0.0.1:{}: {e}", self.port))?;
         self.serve(l);
         Ok(())
     }
@@ -77,7 +87,9 @@ impl Server {
         match (req.method.as_str(), p.as_str()) {
             ("GET", "/api/events") => self.events(s, &req),
             ("GET", "/api/frame") => self.frame(&mut s, &req),
-            ("GET" | "HEAD", f) if f.starts_with("/files/") => self.file(&mut s, &req, &f["/files/".len()..]),
+            ("GET" | "HEAD", f) if f.starts_with("/files/") => {
+                self.file(&mut s, &req, &f["/files/".len()..])
+            }
             ("GET", f) if !f.starts_with("/api/") => self.web(&mut s, f),
             _ => {
                 let (code, v) = match self.api(&req) {
@@ -98,7 +110,12 @@ impl Server {
         }
         if req.method != "GET" && req.method != "HEAD" {
             if let Some(o) = req.header("origin") {
-                let ok = [format!("http://127.0.0.1:{}", self.port), format!("http://localhost:{}", self.port)].iter().any(|a| a == o);
+                let ok = [
+                    format!("http://127.0.0.1:{}", self.port),
+                    format!("http://localhost:{}", self.port),
+                ]
+                .iter()
+                .any(|a| a == o);
                 if !ok {
                     return Err(format!("cross-origin request from '{o}' refused"));
                 }
@@ -109,7 +126,11 @@ impl Server {
 
     fn web(&self, s: &mut TcpStream, path: &str) {
         let name = path.trim_start_matches('/');
-        let name = if name.is_empty() || !name.contains('.') { "index.html" } else { name };
+        let name = if name.is_empty() || !name.contains('.') {
+            "index.html"
+        } else {
+            name
+        };
         if let Some(dir) = &self.web_dir {
             let f = dir.join(name);
             if !name.contains("..") && f.is_file() {
@@ -126,8 +147,16 @@ impl Server {
 
     /// Files inside the open project folder only.
     fn file(&self, s: &mut TcpStream, req: &Request, rel: &str) {
-        let dir = self.studio.ws.lock().unwrap().as_ref().map(|w| w.dir.clone());
-        let Some(dir) = dir else { return json(s, 404, &json!({"error": "no project open"})) };
+        let dir = self
+            .studio
+            .ws
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|w| w.dir.clone());
+        let Some(dir) = dir else {
+            return json(s, 404, &json!({"error": "no project open"}));
+        };
         match confined(&dir, rel) {
             Some(p) => http::send_file(s, req, &p),
             None => json(s, 403, &json!({"error": "outside the project folder"})),
@@ -137,19 +166,48 @@ impl Server {
     /// Composite frame at `t` seconds, cached by project content hash, for
     /// the monitor and storyboard (no activity noise, no file pile-up).
     fn frame(&self, s: &mut TcpStream, req: &Request) {
-        let t: f64 = req.query.get("t").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).max(0.0);
-        let scale: f64 = req.query.get("scale").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.5).clamp(0.1, 1.0);
-        let snap = self.studio.ws.lock().unwrap().as_ref().map(|w| (w.project.clone(), w.dir.clone()));
-        let Some((p, dir)) = snap else { return json(s, 404, &json!({"error": "no project open"})) };
+        let t: f64 = req
+            .query
+            .get("t")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+            .max(0.0);
+        let scale: f64 = req
+            .query
+            .get("scale")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.5)
+            .clamp(0.1, 1.0);
+        let snap = self
+            .studio
+            .ws
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|w| (w.project.clone(), w.dir.clone()));
+        let Some((p, dir)) = snap else {
+            return json(s, 404, &json!({"error": "no project open"}));
+        };
         if !p.duration().is_positive() {
             return json(s, 404, &json!({"error": "the timeline is empty"}));
         }
         let ms = (t * 1000.0).round() as i64;
         let cache = dir.join(".cinemind").join("cache").join("frames");
-        let file = cache.join(format!("{}-{ms}-{}.jpg", &p.content_hash()[..12], (scale * 100.0) as u32));
+        let file = cache.join(format!(
+            "{}-{ms}-{}.jpg",
+            &p.content_hash()[..12],
+            (scale * 100.0) as u32
+        ));
         if !file.is_file() {
             let _ = std::fs::create_dir_all(&cache);
-            if let Err(e) = cm_media::render_frame(&p, &dir, cm_core::Rational::from_secs_f64(t), &file, scale, self.studio.fonts_dir.clone()) {
+            if let Err(e) = cm_media::render_frame(
+                &p,
+                &dir,
+                cm_core::Rational::from_secs_f64(t),
+                &file,
+                scale,
+                self.studio.fonts_dir.clone(),
+            ) {
                 return json(s, 500, &json!({"error": e.to_string()}));
             }
         }
@@ -158,7 +216,11 @@ impl Server {
 
     fn events(&self, mut s: TcpStream, req: &Request) {
         use std::io::Write;
-        let editor = req.query.get("client").map(|c| c == "editor").unwrap_or(false);
+        let editor = req
+            .query
+            .get("client")
+            .map(|c| c == "editor")
+            .unwrap_or(false);
         let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\n";
         if s.write_all(head.as_bytes()).is_err() {
             return;
@@ -171,8 +233,13 @@ impl Server {
         let mut ok = s.write_all(format!("data: {hello}\n\n").as_bytes()).is_ok();
         while ok {
             ok = match rx.recv_timeout(Duration::from_secs(15)) {
-                Ok(ev) => s.write_all(format!("data: {ev}\n\n").as_bytes()).and_then(|_| s.flush()).is_ok(),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => s.write_all(b": ping\n\n").is_ok(),
+                Ok(ev) => s
+                    .write_all(format!("data: {ev}\n\n").as_bytes())
+                    .and_then(|_| s.flush())
+                    .is_ok(),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    s.write_all(b": ping\n\n").is_ok()
+                }
                 Err(_) => false,
             };
         }
@@ -186,35 +253,49 @@ impl Server {
         let bad = |e: String| (400, e);
         let st = &self.studio;
         match (req.method.as_str(), req.path.as_str()) {
-            ("GET", "/api/health") => Ok(json!({"ok": true, "name": "cinemind", "version": env!("CARGO_PKG_VERSION"), "tabs": *st.ui.tabs.lock().unwrap()})),
+            ("GET", "/api/health") => Ok(
+                json!({"ok": true, "name": "cinemind", "version": env!("CARGO_PKG_VERSION"), "tabs": *st.ui.tabs.lock().unwrap()}),
+            ),
             ("GET", "/api/tools") => Ok(json!({"tools": cm_director::tool_specs()})),
             ("GET", "/api/project") => {
                 let g = st.ws.lock().unwrap();
                 Ok(match g.as_ref() {
-                    Some(ws) => json!({"open": true, "file": ws.file, "dir": ws.dir, "project": ws.project, "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())}),
+                    Some(ws) => {
+                        json!({"open": true, "file": ws.file, "dir": ws.dir, "project": ws.project, "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())})
+                    }
                     None => json!({"open": false}),
                 })
             }
             ("GET", "/api/summary") => {
                 let g = st.ws.lock().unwrap();
                 Ok(match g.as_ref() {
-                    Some(ws) => json!({"open": true, "file": ws.file, "summary": cm_director::tools::summary_of(&ws.project), "plan": ws.project.plan,
-                        "undo": ws.history.undo.last().map(|e| e.label.clone()), "redo": ws.history.redo.last().map(|e| e.label.clone())}),
+                    Some(ws) => {
+                        json!({"open": true, "file": ws.file, "summary": cm_director::tools::summary_of(&ws.project), "plan": ws.project.plan,
+                        "undo": ws.history.undo.last().map(|e| e.label.clone()), "redo": ws.history.redo.last().map(|e| e.label.clone())})
+                    }
                     None => json!({"open": false}),
                 })
             }
-            ("GET", "/api/skills") => Ok(json!({"skills": st.skills.iter().map(|s| json!({"name": s.name, "description": s.description})).collect::<Vec<_>>()})),
+            ("GET", "/api/skills") => Ok(
+                json!({"skills": st.skills.iter().map(|s| json!({"name": s.name, "description": s.description})).collect::<Vec<_>>()}),
+            ),
             ("POST", p) if p.starts_with("/api/tools/") => {
                 let name = &p["/api/tools/".len()..];
                 let args = req.json().map_err(bad)?;
-                let actor = req.query.get("actor").map(|s| s.as_str()).filter(|a| matches!(*a, "user" | "mcp" | "agent")).unwrap_or("user");
+                let actor = req
+                    .query
+                    .get("actor")
+                    .map(|s| s.as_str())
+                    .filter(|a| matches!(*a, "user" | "mcp" | "agent"))
+                    .unwrap_or("user");
                 let o = cm_director::call(st, name, &args, actor).map_err(bad)?;
                 Ok(json!({"ok": true, "summary": o.summary, "data": o.data, "image_path": o.image}))
             }
             ("POST", "/api/ui/result") => {
                 let v = req.json().map_err(bad)?;
                 let id = v["id"].as_str().ok_or_else(|| bad("id required".into()))?;
-                st.ui.resolve(id, v.get("result").cloned().unwrap_or(Value::Null));
+                st.ui
+                    .resolve(id, v.get("result").cloned().unwrap_or(Value::Null));
                 Ok(json!({"ok": true}))
             }
             ("GET", "/api/settings") => Ok(json!({"agent": agent::key_status(&st.root)})),
@@ -239,7 +320,11 @@ impl Server {
             }
             ("POST", "/api/agent") => {
                 let v = req.json().map_err(bad)?;
-                let msg = v["message"].as_str().filter(|m| !m.trim().is_empty()).ok_or_else(|| bad("message required".into()))?.to_string();
+                let msg = v["message"]
+                    .as_str()
+                    .filter(|m| !m.trim().is_empty())
+                    .ok_or_else(|| bad("message required".into()))?
+                    .to_string();
                 self.start_agent(msg)
             }
             ("POST", "/api/agent/stop") => {
@@ -265,7 +350,9 @@ impl Server {
                 });
                 Ok(json!({"ok": true, "started": true}))
             }
-            ("GET", "/api/agent") => Ok(json!({"busy": self.agent_busy.load(Ordering::Relaxed), "key": agent::key_status(&st.root)})),
+            ("GET", "/api/agent") => Ok(
+                json!({"busy": self.agent_busy.load(Ordering::Relaxed), "key": agent::key_status(&st.root)}),
+            ),
             _ => Err((404, format!("no route {} {}", req.method, req.path))),
         }
     }
@@ -286,10 +373,17 @@ impl Server {
             },
         };
         self.agent_cancel.store(false, Ordering::SeqCst);
-        let (studio, cancel, slot, busy) = (self.studio.clone(), self.agent_cancel.clone(), self.agent.clone(), self.agent_busy.clone());
+        let (studio, cancel, slot, busy) = (
+            self.studio.clone(),
+            self.agent_cancel.clone(),
+            self.agent.clone(),
+            self.agent_busy.clone(),
+        );
         std::thread::spawn(move || {
             let mut a = agent;
-            studio.bus.emit(json!({"type": "agent", "kind": "user", "text": msg}));
+            studio
+                .bus
+                .emit(json!({"type": "agent", "kind": "user", "text": msg}));
             let _ = a.run(&studio, &msg, &cancel);
             let mut g = slot.lock().unwrap();
             if g.is_none() {
@@ -304,7 +398,10 @@ impl Server {
 /// Resolve `rel` inside `dir`, refusing anything that escapes it.
 pub fn confined(dir: &Path, rel: &str) -> Option<PathBuf> {
     let rel = rel.trim_start_matches('/');
-    if rel.split(['/', '\\']).any(|c| c == "..") || Path::new(rel).is_absolute() || rel.contains(':') {
+    if rel.split(['/', '\\']).any(|c| c == "..")
+        || Path::new(rel).is_absolute()
+        || rel.contains(':')
+    {
         return None;
     }
     let base = dir.canonicalize().ok()?;

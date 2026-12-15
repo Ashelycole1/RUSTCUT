@@ -11,7 +11,13 @@ fn every_tool_has_a_valid_schema_and_description() {
     let mut names = std::collections::HashSet::new();
     for t in &tools {
         assert!(names.insert(t.name), "duplicate {}", t.name);
-        assert!(t.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "bad name {}", t.name);
+        assert!(
+            t.name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_'),
+            "bad name {}",
+            t.name
+        );
         assert!(t.description.len() > 8);
         let s = (t.schema)();
         assert_eq!(s["type"], "object");
@@ -27,8 +33,15 @@ fn demo_builds_and_exports_a_passing_short() {
     let tmp = tempfile::tempdir().unwrap();
     let st = Studio::new(tmp.path().to_path_buf());
     let r = run_demo(&st, tmp.path(), true).unwrap();
-    eprintln!("{}", serde_json::to_string_pretty(&r["critic"]["findings"]).unwrap());
-    assert!(r["critic"]["passed"].as_bool().unwrap(), "critic failed: {}", r["critic"]);
+    eprintln!(
+        "{}",
+        serde_json::to_string_pretty(&r["critic"]["findings"]).unwrap()
+    );
+    assert!(
+        r["critic"]["passed"].as_bool().unwrap(),
+        "critic failed: {}",
+        r["critic"]
+    );
     let f = r["export"]["files"][0]["path"].as_str().unwrap();
     let a = cm_media::probe(std::path::Path::new(f)).unwrap();
     assert_eq!((a.width, a.height), (Some(1080), Some(1920)));
@@ -48,7 +61,13 @@ fn demo_builds_and_exports_a_passing_short() {
         let sheet = call(&st, "review_contact_sheet", &json!({}), "test").unwrap();
         std::fs::copy(sheet.image.unwrap(), keep.join("contact-sheet.jpg")).unwrap();
         for t in [0.8, 3.4, 8.5, 14.5] {
-            let fr = call(&st, "review_render_frame", &json!({"time": t, "scale": 0.5}), "test").unwrap();
+            let fr = call(
+                &st,
+                "review_render_frame",
+                &json!({"time": t, "scale": 0.5}),
+                "test",
+            )
+            .unwrap();
             std::fs::copy(fr.image.unwrap(), keep.join(format!("frame-{t}.jpg"))).unwrap();
         }
     }

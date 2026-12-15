@@ -62,12 +62,16 @@ pub fn analyze(samples: &[f32], sr: u32) -> BeatAnalysis {
     const WIN: usize = 1024;
     const HOP: usize = 256;
     let hop_s = HOP as f64 / sr as f64;
-    let window: Vec<f64> = (0..WIN).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / WIN as f64).cos()).collect();
+    let window: Vec<f64> = (0..WIN)
+        .map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / WIN as f64).cos())
+        .collect();
     let mut prev = vec![0f64; WIN / 2];
     let mut flux = vec![];
     let mut i = 0;
     while i + WIN <= samples.len() {
-        let mut re: Vec<f64> = (0..WIN).map(|k| samples[i + k] as f64 * window[k]).collect();
+        let mut re: Vec<f64> = (0..WIN)
+            .map(|k| samples[i + k] as f64 * window[k])
+            .collect();
         let mut im = vec![0f64; WIN];
         fft(&mut re, &mut im);
         let mut f = 0.0;
@@ -84,12 +88,22 @@ pub fn analyze(samples: &[f32], sr: u32) -> BeatAnalysis {
     }
     // Energy envelope per 0.5 s.
     let seg = (sr as usize / 2).max(1);
-    let mut energy: Vec<f64> = samples.chunks(seg).map(|c| (c.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / c.len() as f64).sqrt()).collect();
+    let mut energy: Vec<f64> = samples
+        .chunks(seg)
+        .map(|c| (c.iter().map(|s| (*s as f64).powi(2)).sum::<f64>() / c.len() as f64).sqrt())
+        .collect();
     let emax = energy.iter().cloned().fold(1e-9, f64::max);
     energy.iter_mut().for_each(|e| *e /= emax);
 
     if flux.len() < 16 {
-        return BeatAnalysis { bpm: 0.0, beats: vec![], strength: vec![], downbeats: vec![], drops: vec![], energy };
+        return BeatAnalysis {
+            bpm: 0.0,
+            beats: vec![],
+            strength: vec![],
+            downbeats: vec![],
+            drops: vec![],
+            energy,
+        };
     }
     // Normalise and subtract a moving mean (adaptive threshold).
     let w = 16;
@@ -146,7 +160,10 @@ pub fn analyze(samples: &[f32], sr: u32) -> BeatAnalysis {
         let c = t as usize;
         let lo = c.saturating_sub(2);
         let hi = (c + 3).min(onset.len());
-        let (bi, bv) = (lo..hi).map(|i| (i, onset[i])).fold((c, -1.0), |a, b| if b.1 > a.1 { b } else { a });
+        let (bi, bv) =
+            (lo..hi)
+                .map(|i| (i, onset[i]))
+                .fold((c, -1.0), |a, b| if b.1 > a.1 { b } else { a });
         beats.push(bi as f64 * hop_s + WIN as f64 / 2.0 / sr as f64);
         strength.push(bv.max(0.0));
         t += period;
@@ -170,7 +187,14 @@ pub fn analyze(samples: &[f32], sr: u32) -> BeatAnalysis {
             }
         }
     }
-    BeatAnalysis { bpm: (bpm * 10.0).round() / 10.0, beats, strength, downbeats, drops, energy }
+    BeatAnalysis {
+        bpm: (bpm * 10.0).round() / 10.0,
+        beats,
+        strength,
+        downbeats,
+        drops,
+        energy,
+    }
 }
 
 #[cfg(test)]
@@ -194,7 +218,13 @@ mod tests {
             k += period;
         }
         let a = analyze(&s, sr);
-        assert!((a.bpm - bpm).abs() < 3.0 || (a.bpm - bpm / 2.0).abs() < 2.0 || (a.bpm - bpm * 2.0).abs() < 4.0, "bpm {}", a.bpm);
+        assert!(
+            (a.bpm - bpm).abs() < 3.0
+                || (a.bpm - bpm / 2.0).abs() < 2.0
+                || (a.bpm - bpm * 2.0).abs() < 4.0,
+            "bpm {}",
+            a.bpm
+        );
         assert!(a.beats.len() > 30);
     }
 }

@@ -15,7 +15,9 @@ pub struct Request {
 
 impl Request {
     pub fn header(&self, k: &str) -> Option<&str> {
-        self.headers.get(&k.to_ascii_lowercase()).map(|s| s.as_str())
+        self.headers
+            .get(&k.to_ascii_lowercase())
+            .map(|s| s.as_str())
     }
     pub fn json(&self) -> Result<serde_json::Value, String> {
         if self.body.iter().all(|b| b.is_ascii_whitespace()) {
@@ -51,7 +53,10 @@ pub fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
             return Err("too many headers".into());
         }
     }
-    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    let len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     if len > MAX_BODY {
         return Err("body too large".into());
     }
@@ -66,7 +71,13 @@ pub fn read_request(stream: &mut TcpStream) -> Result<Request, String> {
             (decode(k), decode(v))
         })
         .collect();
-    Ok(Request { method, path: decode(path), query, headers, body })
+    Ok(Request {
+        method,
+        path: decode(path),
+        query,
+        headers,
+        body,
+    })
 }
 
 /// Percent-decoding (and `+` → space in queries is not needed for our API).
@@ -103,7 +114,13 @@ pub fn status_text(code: u16) -> &'static str {
     }
 }
 
-pub fn respond(stream: &mut TcpStream, code: u16, ctype: &str, body: &[u8], extra: &[(&str, String)]) {
+pub fn respond(
+    stream: &mut TcpStream,
+    code: u16,
+    ctype: &str,
+    body: &[u8],
+    extra: &[(&str, String)],
+) {
     let mut head = format!(
         "HTTP/1.1 {code} {}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n",
         status_text(code),
@@ -119,7 +136,13 @@ pub fn respond(stream: &mut TcpStream, code: u16, ctype: &str, body: &[u8], extr
 }
 
 pub fn json(stream: &mut TcpStream, code: u16, v: &serde_json::Value) {
-    respond(stream, code, "application/json; charset=utf-8", serde_json::to_string(v).unwrap().as_bytes(), &[]);
+    respond(
+        stream,
+        code,
+        "application/json; charset=utf-8",
+        serde_json::to_string(v).unwrap().as_bytes(),
+        &[],
+    );
 }
 
 pub fn mime(path: &str) -> &'static str {
@@ -155,22 +178,35 @@ pub fn send_file(stream: &mut TcpStream, req: &Request, path: &std::path::Path) 
     };
     let len = f.metadata().map(|m| m.len()).unwrap_or(0);
     let ctype = mime(&path.to_string_lossy());
-    let range = req.header("range").and_then(|r| r.strip_prefix("bytes=")).and_then(|r| {
-        let (a, b) = r.split_once('-')?;
-        let (start, end) = if a.is_empty() {
-            let n: u64 = b.parse().ok()?;
-            (len.saturating_sub(n), len.saturating_sub(1))
-        } else {
-            let s: u64 = a.parse().ok()?;
-            let e: u64 = if b.is_empty() { len.saturating_sub(1) } else { b.parse::<u64>().ok()?.min(len.saturating_sub(1)) };
-            (s, e)
-        };
-        Some((start, end))
-    });
+    let range = req
+        .header("range")
+        .and_then(|r| r.strip_prefix("bytes="))
+        .and_then(|r| {
+            let (a, b) = r.split_once('-')?;
+            let (start, end) = if a.is_empty() {
+                let n: u64 = b.parse().ok()?;
+                (len.saturating_sub(n), len.saturating_sub(1))
+            } else {
+                let s: u64 = a.parse().ok()?;
+                let e: u64 = if b.is_empty() {
+                    len.saturating_sub(1)
+                } else {
+                    b.parse::<u64>().ok()?.min(len.saturating_sub(1))
+                };
+                (s, e)
+            };
+            Some((start, end))
+        });
     let (code, start, end) = match range {
         Some((s, e)) if s <= e && s < len => (206, s, e),
         Some(_) => {
-            return respond(stream, 416, "text/plain", b"", &[("Content-Range", format!("bytes */{len}"))]);
+            return respond(
+                stream,
+                416,
+                "text/plain",
+                b"",
+                &[("Content-Range", format!("bytes */{len}"))],
+            );
         }
         None => (200, 0, len.saturating_sub(1)),
     };
@@ -193,19 +229,35 @@ pub fn send_file(stream: &mut TcpStream, req: &Request, path: &std::path::Path) 
 }
 
 /// Tiny HTTP client for talking to a local Cinemind server (MCP proxy mode).
-pub fn local_request(port: u16, method: &str, path: &str, body: Option<&serde_json::Value>, timeout: std::time::Duration) -> Result<(u16, Vec<u8>), String> {
+pub fn local_request(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+    timeout: std::time::Duration,
+) -> Result<(u16, Vec<u8>), String> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    let mut s = TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400)).map_err(|e| e.to_string())?;
+    let mut s = TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400))
+        .map_err(|e| e.to_string())?;
     s.set_read_timeout(Some(timeout)).ok();
-    let b = body.map(|b| serde_json::to_vec(b).unwrap()).unwrap_or_default();
+    let b = body
+        .map(|b| serde_json::to_vec(b).unwrap())
+        .unwrap_or_default();
     let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len());
     s.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
     s.write_all(&b).map_err(|e| e.to_string())?;
     let mut raw = vec![];
     s.read_to_end(&mut raw).map_err(|e| e.to_string())?;
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("bad response")?;
+    let split = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or("bad response")?;
     let head = String::from_utf8_lossy(&raw[..split]);
-    let code = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    let code = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
     Ok((code, raw[split + 4..].to_vec()))
 }
 

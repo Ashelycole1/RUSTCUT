@@ -49,7 +49,10 @@ impl Rational {
             n /= 2;
             d /= 2;
         }
-        Rational { num: n as i64, den: d.max(1) as i64 }
+        Rational {
+            num: n as i64,
+            den: d.max(1) as i64,
+        }
     }
 
     /// Whole seconds.
@@ -99,7 +102,10 @@ impl Rational {
         Rational::from_i128(self.den as i128, self.num as i128)
     }
     pub fn abs(self) -> Self {
-        Rational { num: self.num.abs(), den: self.den }
+        Rational {
+            num: self.num.abs(),
+            den: self.den,
+        }
     }
     pub fn floor_i64(self) -> i64 {
         self.num.div_euclid(self.den)
@@ -113,16 +119,28 @@ impl Rational {
         self.num as f64 / self.den as f64
     }
     pub fn min(self, o: Self) -> Self {
-        if self <= o { self } else { o }
+        if self <= o {
+            self
+        } else {
+            o
+        }
     }
     pub fn max(self, o: Self) -> Self {
-        if self >= o { self } else { o }
+        if self >= o {
+            self
+        } else {
+            o
+        }
     }
     /// Seconds with 6 decimals, the format FFmpeg filters accept.
     pub fn ff(self) -> String {
         let s = format!("{:.6}", self.as_f64());
         let s = s.trim_end_matches('0').trim_end_matches('.');
-        if s.is_empty() || s == "-" { "0".into() } else { s.to_string() }
+        if s.is_empty() || s == "-" {
+            "0".into()
+        } else {
+            s.to_string()
+        }
     }
     /// Human timecode `HH:MM:SS.mmm`.
     pub fn timecode(self) -> String {
@@ -161,13 +179,19 @@ impl Sub for Rational {
 impl Neg for Rational {
     type Output = Rational;
     fn neg(self) -> Self {
-        Rational { num: -self.num, den: self.den }
+        Rational {
+            num: -self.num,
+            den: self.den,
+        }
     }
 }
 impl Mul for Rational {
     type Output = Rational;
     fn mul(self, o: Self) -> Self {
-        Rational::from_i128(self.num as i128 * o.num as i128, self.den as i128 * o.den as i128)
+        Rational::from_i128(
+            self.num as i128 * o.num as i128,
+            self.den as i128 * o.den as i128,
+        )
     }
 }
 impl PartialOrd for Rational {
@@ -196,8 +220,14 @@ impl std::str::FromStr for Rational {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.trim();
         if let Some((n, d)) = s.split_once('/') {
-            let n: i64 = n.trim().parse().map_err(|_| format!("bad numerator in '{s}'"))?;
-            let d: i64 = d.trim().parse().map_err(|_| format!("bad denominator in '{s}'"))?;
+            let n: i64 = n
+                .trim()
+                .parse()
+                .map_err(|_| format!("bad numerator in '{s}'"))?;
+            let d: i64 = d
+                .trim()
+                .parse()
+                .map_err(|_| format!("bad denominator in '{s}'"))?;
             if d == 0 {
                 return Err(format!("zero denominator in '{s}'"));
             }
@@ -205,7 +235,9 @@ impl std::str::FromStr for Rational {
         } else if let Ok(i) = s.parse::<i64>() {
             Ok(Rational::from_secs(i))
         } else {
-            let f: f64 = s.parse().map_err(|_| format!("'{s}' is not a time (use seconds like 1.5 or a fraction like 1001/30000)"))?;
+            let f: f64 = s.parse().map_err(|_| {
+                format!("'{s}' is not a time (use seconds like 1.5 or a fraction like 1001/30000)")
+            })?;
             if !f.is_finite() {
                 return Err(format!("'{s}' is not finite"));
             }
@@ -273,7 +305,10 @@ mod tests {
         assert_eq!(Rational::new(2, 4), Rational::new(1, 2));
         assert_eq!(Rational::new(1, -2), Rational::new(-1, 2));
         assert!(Rational::new(1, 3) < Rational::new(1, 2));
-        assert_eq!(Rational::new(1, 3) + Rational::new(1, 6), Rational::new(1, 2));
+        assert_eq!(
+            Rational::new(1, 3) + Rational::new(1, 6),
+            Rational::new(1, 2)
+        );
     }
 
     #[test]
@@ -290,7 +325,10 @@ mod tests {
         assert_eq!(r, Rational::new(1001, 30000));
         let r: Rational = serde_json::from_str("1.5").unwrap();
         assert_eq!(r, Rational::new(3, 2));
-        assert_eq!(serde_json::to_string(&Rational::new(3, 2)).unwrap(), "\"3/2\"");
+        assert_eq!(
+            serde_json::to_string(&Rational::new(3, 2)).unwrap(),
+            "\"3/2\""
+        );
         assert_eq!(Rational::new(3, 2).ff(), "1.5");
         assert_eq!(Rational::new(3661500, 1000).timecode(), "01:01:01.500");
     }

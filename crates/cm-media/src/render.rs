@@ -51,7 +51,10 @@ pub enum Quality {
 
 #[derive(Clone, Debug)]
 pub enum Output {
-    Video { codec: Codec, quality: Quality },
+    Video {
+        codec: Codec,
+        quality: Quality,
+    },
     /// One PNG/JPEG frame at the range start.
     Frame,
 }
@@ -101,13 +104,20 @@ impl G {
     }
 }
 
+
+/// A concat run of segment labels, the transition into it (kind, duration) and its length.
+type Run = (Vec<String>, Option<(&'static str, Rational)>, Rational);
 fn even(v: f64) -> u32 {
     ((v / 2.0).round() as u32 * 2).max(16)
 }
 
 fn resolve(dir: &Path, p: &str) -> PathBuf {
     let pb = PathBuf::from(p);
-    if pb.is_absolute() { pb } else { dir.join(pb) }
+    if pb.is_absolute() {
+        pb
+    } else {
+        dir.join(pb)
+    }
 }
 
 fn hex_color(c: &str) -> String {
@@ -120,7 +130,7 @@ fn kf_expr(kfs: &[&Keyframe], var: &str, default: f64) -> String {
         return format!("{default}");
     }
     let mut ks: Vec<&&Keyframe> = kfs.iter().collect();
-    ks.sort_by(|a, b| a.time.cmp(&b.time));
+    ks.sort_by_key(|k| k.time);
     let mut expr = format!("{}", ks.last().unwrap().value);
     for i in (0..ks.len().saturating_sub(1)).rev() {
         let (a, b) = (ks[i], ks[i + 1]);
@@ -128,7 +138,11 @@ fn kf_expr(kfs: &[&Keyframe], var: &str, default: f64) -> String {
         let seg = format!("({}+({}-{})*{p})", a.value, b.value, a.value);
         expr = format!("if(lt({var},{}),{seg},{expr})", b.time.as_f64());
     }
-    format!("if(lt({var},{}),{},{expr})", ks[0].time.as_f64(), ks[0].value)
+    format!(
+        "if(lt({var},{}),{},{expr})",
+        ks[0].time.as_f64(),
+        ks[0].value
+    )
 }
 
 fn atempo_chain(speed: f64) -> Vec<String> {
@@ -175,11 +189,24 @@ impl Ctx<'_> {
         let src_dims: Option<(u32, u32)>;
         match &c.source {
             ClipSource::Media { asset_id, .. } => {
-                let asset = self.p.assets.get(asset_id).ok_or_else(|| MediaError::Other(format!("missing asset {asset_id}")))?;
+                let asset = self
+                    .p
+                    .assets
+                    .get(asset_id)
+                    .ok_or_else(|| MediaError::Other(format!("missing asset {asset_id}")))?;
                 let path = resolve(self.dir, &asset.path);
                 src_dims = asset.width.zip(asset.height);
                 if asset.kind == AssetKind::Image {
-                    let i = g.input(vec!["-loop".into(), "1".into(), "-framerate".into(), fps.to_string(), "-t".into(), format!("{:.6}", lenf + 0.2), "-i".into(), path.to_string_lossy().into()]);
+                    let i = g.input(vec![
+                        "-loop".into(),
+                        "1".into(),
+                        "-framerate".into(),
+                        fps.to_string(),
+                        "-t".into(),
+                        format!("{:.6}", lenf + 0.2),
+                        "-i".into(),
+                        path.to_string_lossy().into(),
+                    ]);
                     src_label = format!("[{i}:v]");
                     pre.push_str("setpts=PTS-STARTPTS");
                 } else {
@@ -190,10 +217,21 @@ impl Ctx<'_> {
                         (s, 0.0)
                     } else {
                         let s = c.source_in().as_f64() + offset * sp;
-                        if s < 0.0 { (s, -s / sp) } else { (s, 0.0) }
+                        if s < 0.0 {
+                            (s, -s / sp)
+                        } else {
+                            (s, 0.0)
+                        }
                     };
                     s0 = s0.max(0.0);
-                    let i = g.input(vec!["-ss".into(), format!("{s0:.6}"), "-t".into(), format!("{:.6}", sdur + 0.25), "-i".into(), path.to_string_lossy().into()]);
+                    let i = g.input(vec![
+                        "-ss".into(),
+                        format!("{s0:.6}"),
+                        "-t".into(),
+                        format!("{:.6}", sdur + 0.25),
+                        "-i".into(),
+                        path.to_string_lossy().into(),
+                    ]);
                     src_label = format!("[{i}:v]");
                     pre.push_str("setpts=PTS-STARTPTS");
                     if c.reverse {
@@ -203,13 +241,18 @@ impl Ctx<'_> {
                         pre.push_str(&format!(",setpts=PTS/{sp:.5}"));
                     }
                     if lead_missing > 0.0 {
-                        pre.push_str(&format!(",tpad=start_duration={lead_missing:.6}:start_mode=clone"));
+                        pre.push_str(&format!(
+                            ",tpad=start_duration={lead_missing:.6}:start_mode=clone"
+                        ));
                     }
                 }
             }
             ClipSource::Color { color } => {
                 let l = g.lbl("col");
-                g.chain(format!("color=c={}:s={w}x{h}:r={fps}:d={lenf:.6}[{l}]", hex_color(color)));
+                g.chain(format!(
+                    "color=c={}:s={w}x{h}:r={fps}:d={lenf:.6}[{l}]",
+                    hex_color(color)
+                ));
                 src_label = format!("[{l}]");
                 pre.push_str("setpts=PTS-STARTPTS");
                 src_dims = Some((w, h));
@@ -217,7 +260,9 @@ impl Ctx<'_> {
             ClipSource::Text(_) => {
                 // Text on a visual track renders as transparent; titles go through libass.
                 let l = g.lbl("txt");
-                g.chain(format!("color=c=black@0.0:s={w}x{h}:r={fps}:d={lenf:.6},format=yuva420p[{l}]"));
+                g.chain(format!(
+                    "color=c=black@0.0:s={w}x{h}:r={fps}:d={lenf:.6},format=yuva420p[{l}]"
+                ));
                 return Ok(format!("[{l}]"));
             }
         }
@@ -225,7 +270,11 @@ impl Ctx<'_> {
         let t = &c.transform;
         let [cl, ct, cr, cb] = t.crop;
         if cl + ct + cr + cb > 1e-4 {
-            f.push(format!("crop=iw*{:.5}:ih*{:.5}:iw*{cl:.5}:ih*{ct:.5}", (1.0 - cl - cr).max(0.05), (1.0 - ct - cb).max(0.05)));
+            f.push(format!(
+                "crop=iw*{:.5}:ih*{:.5}:iw*{cl:.5}:ih*{ct:.5}",
+                (1.0 - cl - cr).max(0.05),
+                (1.0 - ct - cb).max(0.05)
+            ));
         }
         if t.flip_h {
             f.push("hflip".into());
@@ -239,7 +288,10 @@ impl Ctx<'_> {
         g.chain(format!("{src_label}{main_chain}[{lin}]"));
         // Fit into the frame.
         let fitted = g.lbl("fit");
-        let full_frame = matches!(c.fit, Fit::Fill | Fit::Stretch | Fit::BlurFill) || src_dims.map(|(sw, sh)| (sw as f64 / sh as f64 - w as f64 / h as f64).abs() < 0.01).unwrap_or(false);
+        let full_frame = matches!(c.fit, Fit::Fill | Fit::Stretch | Fit::BlurFill)
+            || src_dims
+                .map(|(sw, sh)| (sw as f64 / sh as f64 - w as f64 / h as f64).abs() < 0.01)
+                .unwrap_or(false);
         match c.fit {
             Fit::Fill => g.chain(format!(
                 "[{lin}]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}:x='(iw-ow)*{fx_:.4}':y='(ih-oh)*{fy_:.4}',setsar=1[{fitted}]"
@@ -267,7 +319,10 @@ impl Ctx<'_> {
                 let out = g.lbl("e");
                 if chain.contains("[lka]") {
                     let (a1, b1, c1) = (g.lbl("lk"), g.lbl("lk"), g.lbl("lk"));
-                    let chain = chain.replace("[lka]", &format!("[{a1}]")).replace("[lkb]", &format!("[{b1}]")).replace("[lkc]", &format!("[{c1}]"));
+                    let chain = chain
+                        .replace("[lka]", &format!("[{a1}]"))
+                        .replace("[lkb]", &format!("[{b1}]"))
+                        .replace("[lkc]", &format!("[{c1}]"));
                     g.chain(format!("[{cur}]{chain},format=yuva420p[{out}]"));
                 } else {
                     g.chain(format!("[{cur}]{chain},format=yuva420p[{out}]"));
@@ -276,36 +331,60 @@ impl Ctx<'_> {
             }
         }
         // Transform: scale, rotation, opacity, position (with keyframes).
-        let kf = |prop: &str| c.keyframes.iter().filter(|k| k.property == prop).collect::<Vec<_>>();
+        let kf = |prop: &str| {
+            c.keyframes
+                .iter()
+                .filter(|k| k.property == prop)
+                .collect::<Vec<_>>()
+        };
         let tvar = format!("(t+{offset:.6})");
         let mut tf: Vec<String> = vec![];
         let scale_kf = kf("scale");
         if !scale_kf.is_empty() {
             // Animated scale ≥ 1 via smooth supersampled zoom.
-            let z = kf_expr(&scale_kf, &format!("(in_time+{:.6})", offset.max(0.0)), t.scale);
+            let z = kf_expr(
+                &scale_kf,
+                &format!("(in_time+{:.6})", offset.max(0.0)),
+                t.scale,
+            );
             tf.push(format!(
                 "scale={}:{}:flags=lanczos,zoompan=z='max(1,{z})':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={w}x{h}:fps={fps}",
                 w * 2,
                 h * 2
             ));
         } else if (t.scale - 1.0).abs() > 1e-4 {
-            tf.push(format!("scale=iw*{s:.5}:ih*{s:.5}:flags=lanczos", s = t.scale.clamp(0.01, 20.0)));
+            tf.push(format!(
+                "scale=iw*{s:.5}:ih*{s:.5}:flags=lanczos",
+                s = t.scale.clamp(0.01, 20.0)
+            ));
         }
         let rot_kf = kf("rotation");
         if t.rotation.abs() > 1e-3 || !rot_kf.is_empty() {
             let a = kf_expr(&rot_kf, &tvar, t.rotation);
-            tf.push(format!("format=yuva420p,rotate=a='({a})*PI/180':ow='hypot(iw,ih)':oh=ow:c=none"));
+            tf.push(format!(
+                "format=yuva420p,rotate=a='({a})*PI/180':ow='hypot(iw,ih)':oh=ow:c=none"
+            ));
         }
         if c.opacity < 0.999 {
-            tf.push(format!("format=yuva420p,colorchannelmixer=aa={:.4}", c.opacity));
+            tf.push(format!(
+                "format=yuva420p,colorchannelmixer=aa={:.4}",
+                c.opacity
+            ));
         }
         if c.fade_in.is_positive() && offset <= 0.0 {
-            tf.push(format!("fade=t=in:st={:.6}:d={:.6}:alpha=1", (-offset).max(0.0), c.fade_in.as_f64()));
+            tf.push(format!(
+                "fade=t=in:st={:.6}:d={:.6}:alpha=1",
+                (-offset).max(0.0),
+                c.fade_in.as_f64()
+            ));
         }
         if c.fade_out.is_positive() {
             let st = clip_dur - c.fade_out.as_f64() - offset;
             if st >= 0.0 {
-                tf.push(format!("fade=t=out:st={st:.6}:d={:.6}:alpha=1", c.fade_out.as_f64()));
+                tf.push(format!(
+                    "fade=t=out:st={st:.6}:d={:.6}:alpha=1",
+                    c.fade_out.as_f64()
+                ));
             }
         }
         if !tf.is_empty() {
@@ -315,11 +394,20 @@ impl Ctx<'_> {
         }
         let xk = kf("x");
         let yk = kf("y");
-        let needs_canvas = !full_frame || (t.scale - 1.0).abs() > 1e-4 || t.rotation.abs() > 1e-3 || !rot_kf.is_empty() || t.x.abs() > 1e-4 || t.y.abs() > 1e-4 || !xk.is_empty() || !yk.is_empty();
+        let needs_canvas = !full_frame
+            || (t.scale - 1.0).abs() > 1e-4
+            || t.rotation.abs() > 1e-3
+            || !rot_kf.is_empty()
+            || t.x.abs() > 1e-4
+            || t.y.abs() > 1e-4
+            || !xk.is_empty()
+            || !yk.is_empty();
         let out = g.lbl("clip");
         if needs_canvas {
             let cv = g.lbl("cv");
-            g.chain(format!("color=c=black@0.0:s={w}x{h}:r={fps}:d={lenf:.6},format=yuva420p[{cv}]"));
+            g.chain(format!(
+                "color=c=black@0.0:s={w}x{h}:r={fps}:d={lenf:.6},format=yuva420p[{cv}]"
+            ));
             let xe = kf_expr(&xk, &tvar, t.x);
             let ye = kf_expr(&yk, &tvar, t.y);
             g.chain(format!(
@@ -333,13 +421,29 @@ impl Ctx<'_> {
 
     fn gap(&self, g: &mut G, len: Rational) -> String {
         let l = g.lbl("gap");
-        g.chain(format!("color=c=black@0.0:s={}x{}:r={}:d={:.6},format=yuva420p,settb=AVTB[{l}]", self.w, self.h, self.fps, len.as_f64()));
+        g.chain(format!(
+            "color=c=black@0.0:s={}x{}:r={}:d={:.6},format=yuva420p,settb=AVTB[{l}]",
+            self.w,
+            self.h,
+            self.fps,
+            len.as_f64()
+        ));
         format!("[{l}]")
     }
 
     /// One visual track as a W×H stream covering `[r0, r1)`, or None if empty there.
-    fn track_stream(&self, g: &mut G, track: &Track, r0: Rational, r1: Rational) -> MediaResult<Option<String>> {
-        let clips: Vec<&Clip> = track.clips.iter().filter(|c| !matches!(c.source, ClipSource::Text(_))).collect();
+    fn track_stream(
+        &self,
+        g: &mut G,
+        track: &Track,
+        r0: Rational,
+        r1: Rational,
+    ) -> MediaResult<Option<String>> {
+        let clips: Vec<&Clip> = track
+            .clips
+            .iter()
+            .filter(|c| !matches!(c.source, ClipSource::Text(_)))
+            .collect();
         if clips.is_empty() {
             return Ok(None);
         }
@@ -351,7 +455,11 @@ impl Ctx<'_> {
         for i in 1..n {
             if let Some(tr) = &clips[i].transition_in {
                 if clips[i - 1].end() == clips[i].start {
-                    let d = tr.duration.min(clips[i].duration).min(clips[i - 1].duration).snap_to_frame(self.fps);
+                    let d = tr
+                        .duration
+                        .min(clips[i].duration)
+                        .min(clips[i - 1].duration)
+                        .snap_to_frame(self.fps);
                     if d.is_positive() {
                         let half = Rational::new(d.num(), d.den() * 2).snap_to_frame(self.fps);
                         let d = half + half;
@@ -362,7 +470,9 @@ impl Ctx<'_> {
                 }
             }
         }
-        let sel: Vec<usize> = (0..n).filter(|&i| clips[i].start - lead[i] < r1 && clips[i].end() + tail[i] > r0).collect();
+        let sel: Vec<usize> = (0..n)
+            .filter(|&i| clips[i].start - lead[i] < r1 && clips[i].end() + tail[i] > r0)
+            .collect();
         if sel.is_empty() {
             return Ok(None);
         }
@@ -385,17 +495,32 @@ impl Ctx<'_> {
             let a = c.start - lead[i];
             let tr = trans[i];
             if tr.is_none() && a > cursor {
-                segs.push(Seg { a: cursor, b: a, clip: None, trans: None });
+                segs.push(Seg {
+                    a: cursor,
+                    b: a,
+                    clip: None,
+                    trans: None,
+                });
             }
             let b = c.end() + tail[i];
-            segs.push(Seg { a, b, clip: Some(c), trans: tr });
+            segs.push(Seg {
+                a,
+                b,
+                clip: Some(c),
+                trans: tr,
+            });
             cursor = b;
         }
         if cursor < r1 {
-            segs.push(Seg { a: cursor, b: r1, clip: None, trans: None });
+            segs.push(Seg {
+                a: cursor,
+                b: r1,
+                clip: None,
+                trans: None,
+            });
         }
         // Build streams, grouping concat runs split at transitions.
-        let mut runs: Vec<(Vec<String>, Option<(&'static str, Rational)>, Rational)> = vec![];
+        let mut runs: Vec<Run> = vec![];
         for s in &segs {
             let label = match s.clip {
                 Some(c) => self.clip_stream(g, c, s.a, s.b)?,
@@ -415,14 +540,22 @@ impl Ctx<'_> {
                 labels[0].clone()
             } else {
                 let l = g.lbl("cat");
-                g.chain(format!("{}concat=n={}:v=1:a=0[{l}]", labels.join(""), labels.len()));
+                g.chain(format!(
+                    "{}concat=n={}:v=1:a=0[{l}]",
+                    labels.join(""),
+                    labels.len()
+                ));
                 format!("[{l}]")
             };
             acc = Some(match (acc, tr) {
                 (None, _) => (joined, len),
                 (Some((prev, plen)), Some((name, d))) => {
                     let l = g.lbl("xf");
-                    g.chain(format!("{prev}{joined}xfade=transition={name}:duration={:.6}:offset={:.6}[{l}]", d.as_f64(), (plen - d).as_f64()));
+                    g.chain(format!(
+                        "{prev}{joined}xfade=transition={name}:duration={:.6}:offset={:.6}[{l}]",
+                        d.as_f64(),
+                        (plen - d).as_f64()
+                    ));
                     (format!("[{l}]"), plen + len - d)
                 }
                 (Some((prev, plen)), None) => {
@@ -434,7 +567,11 @@ impl Ctx<'_> {
         }
         let (label, _) = acc.unwrap();
         let out = g.lbl("trk");
-        g.chain(format!("{label}trim=start={:.6}:duration={:.6},setpts=PTS-STARTPTS[{out}]", (r0 - t0).as_f64(), (r1 - r0).as_f64()));
+        g.chain(format!(
+            "{label}trim=start={:.6}:duration={:.6},setpts=PTS-STARTPTS[{out}]",
+            (r0 - t0).as_f64(),
+            (r1 - r0).as_f64()
+        ));
         Ok(Some(format!("[{out}]")))
     }
 
@@ -454,8 +591,12 @@ impl Ctx<'_> {
                 if c.mute || c.end() <= r0 || c.start >= r1 {
                     continue;
                 }
-                let ClipSource::Media { asset_id, .. } = &c.source else { continue };
-                let Some(asset) = self.p.assets.get(asset_id) else { continue };
+                let ClipSource::Media { asset_id, .. } = &c.source else {
+                    continue;
+                };
+                let Some(asset) = self.p.assets.get(asset_id) else {
+                    continue;
+                };
                 if !asset.has_audio || asset.kind == AssetKind::Image {
                     continue;
                 }
@@ -465,10 +606,25 @@ impl Ctx<'_> {
                 let sp = c.speed;
                 let off = (a - c.start).as_f64();
                 let sdur = len * sp;
-                let s0 = if c.reverse { c.source_out().as_f64() - (b - c.start).as_f64() * sp } else { c.source_in().as_f64() + off * sp };
+                let s0 = if c.reverse {
+                    c.source_out().as_f64() - (b - c.start).as_f64() * sp
+                } else {
+                    c.source_in().as_f64() + off * sp
+                };
                 let path = resolve(self.dir, &asset.path);
-                let i = g.input(vec!["-ss".into(), format!("{:.6}", s0.max(0.0)), "-t".into(), format!("{:.6}", sdur + 0.1), "-i".into(), path.to_string_lossy().into()]);
-                let mut f = vec![format!("[{i}:a]asetpts=PTS-STARTPTS"), "aresample=48000".into(), "aformat=sample_fmts=fltp:channel_layouts=stereo".into()];
+                let i = g.input(vec![
+                    "-ss".into(),
+                    format!("{:.6}", s0.max(0.0)),
+                    "-t".into(),
+                    format!("{:.6}", sdur + 0.1),
+                    "-i".into(),
+                    path.to_string_lossy().into(),
+                ]);
+                let mut f = vec![
+                    format!("[{i}:a]asetpts=PTS-STARTPTS"),
+                    "aresample=48000".into(),
+                    "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
+                ];
                 if c.reverse {
                     f.push(format!("atrim=0:{sdur:.6},areverse"));
                 }
@@ -479,7 +635,11 @@ impl Ctx<'_> {
                     }
                 }
                 let gain = track.gain_db + c.gain_db;
-                let gk: Vec<&Keyframe> = c.keyframes.iter().filter(|k| k.property == "gain_db").collect();
+                let gk: Vec<&Keyframe> = c
+                    .keyframes
+                    .iter()
+                    .filter(|k| k.property == "gain_db")
+                    .collect();
                 if !gk.is_empty() {
                     let e = kf_expr(&gk, &format!("(t+{off:.6})"), 0.0);
                     f.push(format!("volume='pow(10,({gain:.3}+{e})/20)':eval=frame"));
@@ -495,7 +655,11 @@ impl Ctx<'_> {
                 let fo_start = (c.end() - a).as_f64() - fo;
                 f.push(format!("apad,atrim=0:{len:.6}"));
                 if fo_start < len {
-                    f.push(format!("afade=t=out:st={:.6}:d={:.6}", fo_start.max(0.0), fo.min(len)));
+                    f.push(format!(
+                        "afade=t=out:st={:.6}:d={:.6}",
+                        fo_start.max(0.0),
+                        fo.min(len)
+                    ));
                 }
                 let delay = ((a - r0).as_f64() * 1000.0).round() as i64;
                 if delay > 0 {
@@ -503,7 +667,10 @@ impl Ctx<'_> {
                 }
                 let l = g.lbl("a");
                 g.chain(format!("{}[{l}]", f.join(",")));
-                buses.entry(role.clone()).or_default().push(format!("[{l}]"));
+                buses
+                    .entry(role.clone())
+                    .or_default()
+                    .push(format!("[{l}]"));
             }
         }
         if buses.is_empty() {
@@ -517,11 +684,20 @@ impl Ctx<'_> {
             if ins.len() == 1 {
                 g.chain(format!("{}anull[{l}]", ins[0]));
             } else {
-                g.chain(format!("{}amix=inputs={}:normalize=0:duration=longest[{l}]", ins.join(""), ins.len()));
+                g.chain(format!(
+                    "{}amix=inputs={}:normalize=0:duration=longest[{l}]",
+                    ins.join(""),
+                    ins.len()
+                ));
             }
             mixed.insert(role, format!("[{l}]"));
         }
-        let ducking = self.p.metadata.get("ducking").map(|v| v != "off").unwrap_or(true);
+        let ducking = self
+            .p
+            .metadata
+            .get("ducking")
+            .map(|v| v != "off")
+            .unwrap_or(true);
         if ducking && mixed.contains_key("dialogue") && mixed.contains_key("music") {
             let dlg = mixed.remove("dialogue").unwrap();
             let mus = mixed.remove("music").unwrap();
@@ -534,7 +710,10 @@ impl Ctx<'_> {
         let ins: Vec<String> = mixed.into_values().collect();
         let l = g.lbl("mix");
         if ins.len() == 1 {
-            g.chain(format!("{}apad=whole_dur={d:.6},atrim=0:{d:.6}[{l}]", ins[0]));
+            g.chain(format!(
+                "{}apad=whole_dur={d:.6},atrim=0:{d:.6}[{l}]",
+                ins[0]
+            ));
         } else {
             g.chain(format!("{}amix=inputs={}:normalize=0:duration=longest,apad=whole_dur={d:.6},atrim=0:{d:.6}[{l}]", ins.join(""), ins.len()));
         }
@@ -551,7 +730,14 @@ impl Ctx<'_> {
 }
 
 /// Write the ASS script for text clips and captions in `[r0, r1)`; returns its path if any.
-fn write_ass(p: &Project, w: u32, h: u32, r0: Rational, r1: Rational, dir: &Path) -> MediaResult<Option<PathBuf>> {
+fn write_ass(
+    p: &Project,
+    w: u32,
+    h: u32,
+    r0: Rational,
+    r1: Rational,
+    dir: &Path,
+) -> MediaResult<Option<PathBuf>> {
     let mut b = AssBuilder::new(w, h);
     let len = (r1 - r0).as_f64();
     for t in p.tracks.iter().filter(|t| !t.hidden) {
@@ -576,15 +762,26 @@ fn write_ass(p: &Project, w: u32, h: u32, r0: Rational, r1: Rational, dir: &Path
 
 fn uuid_short() -> String {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let n = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     format!("{:x}", n)
 }
 
 /// Build the full ffmpeg argument list (exposed for tests and `--dry-run`).
-pub fn build_args(p: &Project, req: &RenderRequest, tmp: &Path) -> MediaResult<(Vec<String>, f64, u32, u32)> {
+pub fn build_args(
+    p: &Project,
+    req: &RenderRequest,
+    tmp: &Path,
+) -> MediaResult<(Vec<String>, f64, u32, u32)> {
     let total = p.duration();
     let (r0, r1) = req.range.unwrap_or((Rational::ZERO, total));
-    let r1 = if matches!(req.kind, Output::Frame) { r0 + Rational::from_frames(1, p.settings.fps) } else { r1 };
+    let r1 = if matches!(req.kind, Output::Frame) {
+        r0 + Rational::from_frames(1, p.settings.fps)
+    } else {
+        r1
+    };
     if r1 <= r0 {
         return Err(MediaError::Other("nothing to render: the timeline is empty or the range has zero length. Add clips with timeline.add_clip first.".into()));
     }
@@ -592,16 +789,35 @@ pub fn build_args(p: &Project, req: &RenderRequest, tmp: &Path) -> MediaResult<(
     let w = even(p.settings.width as f64 * scale);
     let h = even(p.settings.height as f64 * scale);
     let fps = p.settings.fps;
-    let ctx = Ctx { p, dir: &req.project_dir, w, h, fps };
-    let mut g = G { inputs: vec![], chains: vec![], n: 0 };
+    let ctx = Ctx {
+        p,
+        dir: &req.project_dir,
+        w,
+        h,
+        fps,
+    };
+    let mut g = G {
+        inputs: vec![],
+        chains: vec![],
+        n: 0,
+    };
     let d = (r1 - r0).as_f64();
     let base = g.lbl("base");
-    g.chain(format!("color=c={}:s={w}x{h}:r={fps}:d={d:.6},format=yuva420p,settb=AVTB[{base}]", hex_color(&p.settings.background)));
+    g.chain(format!(
+        "color=c={}:s={w}x{h}:r={fps}:d={d:.6},format=yuva420p,settb=AVTB[{base}]",
+        hex_color(&p.settings.background)
+    ));
     let mut cur = format!("[{base}]");
-    for t in p.tracks.iter().filter(|t| matches!(t.kind, TrackKind::Video | TrackKind::Overlay) && !t.hidden) {
+    for t in p
+        .tracks
+        .iter()
+        .filter(|t| matches!(t.kind, TrackKind::Video | TrackKind::Overlay) && !t.hidden)
+    {
         if let Some(s) = ctx.track_stream(&mut g, t, r0, r1)? {
             let l = g.lbl("comp");
-            g.chain(format!("{cur}{s}overlay=format=auto:eof_action=pass:shortest=0[{l}]"));
+            g.chain(format!(
+                "{cur}{s}overlay=format=auto:eof_action=pass:shortest=0[{l}]"
+            ));
             cur = format!("[{l}]");
         }
     }
@@ -613,12 +829,29 @@ pub fn build_args(p: &Project, req: &RenderRequest, tmp: &Path) -> MediaResult<(
             tail.push_str(&format!(":fontsdir='{}'", filter_path(fd)));
         }
     }
-    if matches!(req.kind, Output::Video { codec: Codec::Gif, .. }) {
+    if matches!(
+        req.kind,
+        Output::Video {
+            codec: Codec::Gif,
+            ..
+        }
+    ) {
         tail.push_str(",fps=15,split[ga][gb];[ga]palettegen=stats_mode=diff[gp];[gb][gp]paletteuse=dither=bayer:bayer_scale=4");
     }
     g.chain(format!("{tail}[{vout}]"));
-    let video_only = matches!(req.kind, Output::Frame) || matches!(req.kind, Output::Video { codec: Codec::Gif, .. });
-    let aout = if video_only { None } else { Some(ctx.audio(&mut g, r0, r1, req.loudnorm)?) };
+    let video_only = matches!(req.kind, Output::Frame)
+        || matches!(
+            req.kind,
+            Output::Video {
+                codec: Codec::Gif,
+                ..
+            }
+        );
+    let aout = if video_only {
+        None
+    } else {
+        Some(ctx.audio(&mut g, r0, r1, req.loudnorm)?)
+    };
 
     let script = tmp.join(format!("graph-{}.txt", uuid_short()));
     std::fs::write(&script, g.chains.join(";\n"))?;
@@ -626,12 +859,19 @@ pub fn build_args(p: &Project, req: &RenderRequest, tmp: &Path) -> MediaResult<(
     for i in &g.inputs {
         args.extend(i.iter().cloned());
     }
-    args.extend(["-/filter_complex".into(), script.to_string_lossy().into(), "-map".into(), format!("[{vout}]")]);
+    args.extend([
+        "-/filter_complex".into(),
+        script.to_string_lossy().into(),
+        "-map".into(),
+        format!("[{vout}]"),
+    ]);
     if let Some(a) = &aout {
         args.extend(["-map".into(), a.clone()]);
     }
     match &req.kind {
-        Output::Frame => args.extend(["-frames:v".into(), "1".into(), "-update".into(), "1".into()]),
+        Output::Frame => {
+            args.extend(["-frames:v".into(), "1".into(), "-update".into(), "1".into()])
+        }
         Output::Video { codec, quality } => {
             let (preset, crf) = match quality {
                 Quality::Draft => ("veryfast", 24),
@@ -640,20 +880,109 @@ pub fn build_args(p: &Project, req: &RenderRequest, tmp: &Path) -> MediaResult<(
             };
             args.extend(["-r".into(), fps.to_string(), "-t".into(), format!("{d:.6}")]);
             let vc: Vec<String> = match codec {
-                Codec::H264 => vec!["-c:v", "libx264", "-preset", preset, "-crf", &crf.to_string(), "-pix_fmt", "yuv420p", "-profile:v", "high", "-movflags", "+faststart"].into_iter().map(String::from).collect(),
-                Codec::H265 => vec!["-c:v", "libx265", "-preset", preset, "-crf", &(crf + 3).to_string(), "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-movflags", "+faststart"].into_iter().map(String::from).collect(),
-                Codec::Av1 => vec!["-c:v", "libsvtav1", "-preset", "8", "-crf", &(crf + 10).to_string(), "-pix_fmt", "yuv420p", "-movflags", "+faststart"].into_iter().map(String::from).collect(),
-                Codec::Vp9 => vec!["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", &(crf + 12).to_string(), "-row-mt", "1", "-pix_fmt", "yuv420p"].into_iter().map(String::from).collect(),
-                Codec::Prores => vec!["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"].into_iter().map(String::from).collect(),
+                Codec::H264 => vec![
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    preset,
+                    "-crf",
+                    &crf.to_string(),
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-profile:v",
+                    "high",
+                    "-movflags",
+                    "+faststart",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                Codec::H265 => vec![
+                    "-c:v",
+                    "libx265",
+                    "-preset",
+                    preset,
+                    "-crf",
+                    &(crf + 3).to_string(),
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-tag:v",
+                    "hvc1",
+                    "-movflags",
+                    "+faststart",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                Codec::Av1 => vec![
+                    "-c:v",
+                    "libsvtav1",
+                    "-preset",
+                    "8",
+                    "-crf",
+                    &(crf + 10).to_string(),
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                Codec::Vp9 => vec![
+                    "-c:v",
+                    "libvpx-vp9",
+                    "-b:v",
+                    "0",
+                    "-crf",
+                    &(crf + 12).to_string(),
+                    "-row-mt",
+                    "1",
+                    "-pix_fmt",
+                    "yuv420p",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+                Codec::Prores => vec![
+                    "-c:v",
+                    "prores_ks",
+                    "-profile:v",
+                    "3",
+                    "-pix_fmt",
+                    "yuv422p10le",
+                ]
+                .into_iter()
+                .map(String::from)
+                .collect(),
                 Codec::Gif => vec![],
             };
             if *codec != Codec::Gif {
                 args.extend(vc);
-                args.extend(["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"].map(String::from));
+                args.extend(
+                    [
+                        "-colorspace",
+                        "bt709",
+                        "-color_primaries",
+                        "bt709",
+                        "-color_trc",
+                        "bt709",
+                    ]
+                    .map(String::from),
+                );
                 let ac: Vec<&str> = match codec {
                     Codec::Prores => vec!["-c:a", "pcm_s16le"],
                     Codec::Vp9 => vec!["-c:a", "libopus", "-b:a", "160k"],
-                    _ => vec!["-c:a", "aac", "-b:a", if *quality == Quality::High { "320k" } else { "192k" }],
+                    _ => vec![
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        if *quality == Quality::High {
+                            "320k"
+                        } else {
+                            "192k"
+                        },
+                    ],
                 };
                 args.extend(ac.into_iter().map(String::from));
                 args.extend(["-ar".into(), "48000".into()]);
@@ -674,5 +1003,11 @@ pub fn render(p: &Project, req: &RenderRequest) -> MediaResult<RenderResult> {
     }
     let (args, d, w, h) = build_args(p, req, &tmp)?;
     ffmpeg::run(&args)?;
-    Ok(RenderResult { output: req.output.clone(), duration: d, width: w, height: h, seconds_taken: started.elapsed().as_secs_f64() })
+    Ok(RenderResult {
+        output: req.output.clone(),
+        duration: d,
+        width: w,
+        height: h,
+        seconds_taken: started.elapsed().as_secs_f64(),
+    })
 }

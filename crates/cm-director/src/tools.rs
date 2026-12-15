@@ -18,7 +18,11 @@ pub struct Out {
 }
 
 fn out(summary: impl Into<String>, data: Value) -> R<Out> {
-    Ok(Out { summary: summary.into(), data, image: None })
+    Ok(Out {
+        summary: summary.into(),
+        data,
+        image: None,
+    })
 }
 
 type Handler = fn(&Studio, &Value) -> R<Out>;
@@ -38,9 +42,16 @@ fn ms(t: Rational) -> f64 {
 
 fn track_for(ws: &Workspace, kind: TrackKind, explicit: Option<&str>) -> R<String> {
     if let Some(id) = explicit {
-        return ws.project.track(id).map(|t| t.id.clone()).ok_or_else(|| format!("no track '{id}'"));
+        return ws
+            .project
+            .track(id)
+            .map(|t| t.id.clone())
+            .ok_or_else(|| format!("no track '{id}'"));
     }
-    ws.project.first_track_of(kind).map(|t| t.id.clone()).ok_or_else(|| format!("no {kind:?} track; add one with timeline_add_track"))
+    ws.project
+        .first_track_of(kind)
+        .map(|t| t.id.clone())
+        .ok_or_else(|| format!("no {kind:?} track; add one with timeline_add_track"))
 }
 
 fn ensure_track(st: &Studio, kind: TrackKind, name: &str) -> R<String> {
@@ -50,7 +61,10 @@ fn ensure_track(st: &Studio, kind: TrackKind, name: &str) -> R<String> {
     let t = Track::new(kind, name);
     let id = t.id.clone();
     let idx = st.with(|ws| Ok(ws.project.tracks.len()))?;
-    st.apply(Operation::AddTrack { track: t, index: idx })?;
+    st.apply(Operation::AddTrack {
+        track: t,
+        index: idx,
+    })?;
     Ok(id)
 }
 
@@ -61,7 +75,10 @@ fn place_clip(st: &Studio, track_id: &str, clip: Clip, ripple: bool) -> R<String
         if ripple {
             edit::ripple_insert(&ws.project, track_id, clip.clone()).map_err(|e| e.to_string())
         } else {
-            Ok(Operation::InsertClip { track_id: track_id.into(), clip: clip.clone() })
+            Ok(Operation::InsertClip {
+                track_id: track_id.into(),
+                clip: clip.clone(),
+            })
         }
     })?;
     st.apply(op)?;
@@ -111,19 +128,90 @@ pub fn summary_of(p: &Project) -> Value {
 fn text_preset(name: &str, vertical: bool) -> TextStyle {
     let base = TextStyle::default();
     match name {
-        "hook" => TextStyle { size: if vertical { 0.075 } else { 0.08 }, uppercase: true, animation: TextAnimation::Pop, position: TextPosition::Top, outline: 4.0, highlight_color: Some("#FFD84D".into()), ..base },
-        "title" => TextStyle { size: 0.085, uppercase: true, tracking: 6.0, animation: TextAnimation::Blur, position: TextPosition::Center, outline: 0.0, shadow: 2.0, ..base },
-        "subtitle" => TextStyle { size: 0.045, bold: false, animation: TextAnimation::Fade, position: TextPosition::Bottom, ..base },
-        "lower_third" => TextStyle { size: 0.042, animation: TextAnimation::SlideUp, position: TextPosition::LowerThird, outline: 0.0, box_color: Some("#0B0B0FCC".into()), ..base },
-        "quote" => TextStyle { size: 0.055, italic: true, bold: false, animation: TextAnimation::Typewriter, position: TextPosition::Center, ..base },
-        "cta" => TextStyle { size: 0.06, uppercase: true, animation: TextAnimation::Pop, position: TextPosition::Center, box_color: Some("#FF4D2ECC".into()), outline: 0.0, ..base },
-        "chapter" => TextStyle { size: 0.05, uppercase: true, tracking: 10.0, bold: false, animation: TextAnimation::Fade, position: TextPosition::Center, outline: 0.0, ..base },
-        "boxed" => TextStyle { size: 0.05, animation: TextAnimation::Pop, position: TextPosition::Center, box_color: Some("#000000B3".into()), outline: 0.0, ..base },
+        "hook" => TextStyle {
+            size: if vertical { 0.075 } else { 0.08 },
+            uppercase: true,
+            animation: TextAnimation::Pop,
+            position: TextPosition::Top,
+            outline: 4.0,
+            highlight_color: Some("#FFD84D".into()),
+            ..base
+        },
+        "title" => TextStyle {
+            size: 0.085,
+            uppercase: true,
+            tracking: 6.0,
+            animation: TextAnimation::Blur,
+            position: TextPosition::Center,
+            outline: 0.0,
+            shadow: 2.0,
+            ..base
+        },
+        "subtitle" => TextStyle {
+            size: 0.045,
+            bold: false,
+            animation: TextAnimation::Fade,
+            position: TextPosition::Bottom,
+            ..base
+        },
+        "lower_third" => TextStyle {
+            size: 0.042,
+            animation: TextAnimation::SlideUp,
+            position: TextPosition::LowerThird,
+            outline: 0.0,
+            box_color: Some("#0B0B0FCC".into()),
+            ..base
+        },
+        "quote" => TextStyle {
+            size: 0.055,
+            italic: true,
+            bold: false,
+            animation: TextAnimation::Typewriter,
+            position: TextPosition::Center,
+            ..base
+        },
+        "cta" => TextStyle {
+            size: 0.06,
+            uppercase: true,
+            animation: TextAnimation::Pop,
+            position: TextPosition::Center,
+            box_color: Some("#FF4D2ECC".into()),
+            outline: 0.0,
+            ..base
+        },
+        "chapter" => TextStyle {
+            size: 0.05,
+            uppercase: true,
+            tracking: 10.0,
+            bold: false,
+            animation: TextAnimation::Fade,
+            position: TextPosition::Center,
+            outline: 0.0,
+            ..base
+        },
+        "boxed" => TextStyle {
+            size: 0.05,
+            animation: TextAnimation::Pop,
+            position: TextPosition::Center,
+            box_color: Some("#000000B3".into()),
+            outline: 0.0,
+            ..base
+        },
         _ => base,
     }
 }
 
-const TEXT_PRESETS: &[&str] = &["hook", "title", "subtitle", "lower_third", "quote", "cta", "chapter", "boxed", "plain"];
+const TEXT_PRESETS: &[&str] = &[
+    "hook",
+    "title",
+    "subtitle",
+    "lower_third",
+    "quote",
+    "cta",
+    "chapter",
+    "boxed",
+    "plain",
+];
 
 fn apply_text_overrides(style: &mut TextStyle, v: &Value) -> R<()> {
     if let Some(p) = v.get("position") {
@@ -133,7 +221,8 @@ fn apply_text_overrides(style: &mut TextStyle, v: &Value) -> R<()> {
         };
     }
     if let Some(a) = s(v, "animation") {
-        style.animation = serde_json::from_value(json!(a)).map_err(|_| "animation: none, fade, pop, slide_up, typewriter, blur".to_string())?;
+        style.animation = serde_json::from_value(json!(a))
+            .map_err(|_| "animation: none, fade, pop, slide_up, typewriter, blur".to_string())?;
     }
     if let Some(c) = s(v, "color") {
         style.color = c.into();
@@ -161,7 +250,13 @@ fn apply_text_overrides(style: &mut TextStyle, v: &Value) -> R<()> {
 
 /// Timeline placements of an asset: (clip start, source_in, source_out, speed).
 fn placements(p: &Project, asset_id: &str) -> Vec<(Rational, Rational, Rational, f64)> {
-    p.tracks.iter().filter(|t| !t.muted).flat_map(|t| &t.clips).filter(|c| c.asset_id() == Some(asset_id) && !c.reverse).map(|c| (c.start, c.source_in(), c.source_out(), c.speed)).collect()
+    p.tracks
+        .iter()
+        .filter(|t| !t.muted)
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.asset_id() == Some(asset_id) && !c.reverse)
+        .map(|c| (c.start, c.source_in(), c.source_out(), c.speed))
+        .collect()
 }
 
 /// Map a source-time range of an asset to timeline ranges (via every clip that uses it).
@@ -180,18 +275,37 @@ fn source_to_timeline(p: &Project, asset_id: &str, a: f64, b: f64) -> Vec<(Ratio
 }
 
 fn transcript_words(a: &Asset) -> Vec<cm_analysis::transcribe::TWord> {
-    a.analysis.get("transcript").and_then(|t| t.get("words")).and_then(|w| serde_json::from_value(w.clone()).ok()).unwrap_or_default()
+    a.analysis
+        .get("transcript")
+        .and_then(|t| t.get("words"))
+        .and_then(|w| serde_json::from_value(w.clone()).ok())
+        .unwrap_or_default()
 }
 
 fn update_asset_analysis(st: &Studio, asset_id: &str, key: &str, value: Value) -> R<()> {
-    let mut a = st.with(|ws| ws.project.assets.get(asset_id).cloned().ok_or_else(|| format!("no asset '{asset_id}'")))?;
+    let mut a = st.with(|ws| {
+        ws.project
+            .assets
+            .get(asset_id)
+            .cloned()
+            .ok_or_else(|| format!("no asset '{asset_id}'"))
+    })?;
     a.analysis.insert(key.into(), value);
     st.apply(Operation::UpdateAsset { asset: a })
 }
 
-fn cached_or<T: serde::Serialize + serde::de::DeserializeOwned>(st: &Studio, asset_id: &str, key: &str, compute: impl FnOnce(&Path) -> R<T>) -> R<T> {
+fn cached_or<T: serde::Serialize + serde::de::DeserializeOwned>(
+    st: &Studio,
+    asset_id: &str,
+    key: &str,
+    compute: impl FnOnce(&Path) -> R<T>,
+) -> R<T> {
     let (cached, path) = st.with(|ws| {
-        let a = ws.project.assets.get(asset_id).ok_or_else(|| format!("no asset '{asset_id}'. Call assets_list."))?;
+        let a = ws
+            .project
+            .assets
+            .get(asset_id)
+            .ok_or_else(|| format!("no asset '{asset_id}'. Call assets_list."))?;
         Ok((a.analysis.get(key).cloned(), ws.resolve(&a.path)))
     })?;
     if let Some(c) = cached {
@@ -200,7 +314,12 @@ fn cached_or<T: serde::Serialize + serde::de::DeserializeOwned>(st: &Studio, ass
         }
     }
     let v = compute(&path)?;
-    update_asset_analysis(st, asset_id, key, serde_json::to_value(&v).map_err(|e| e.to_string())?)?;
+    update_asset_analysis(
+        st,
+        asset_id,
+        key,
+        serde_json::to_value(&v).map_err(|e| e.to_string())?,
+    )?;
     Ok(v)
 }
 
@@ -212,10 +331,14 @@ fn media_err(e: cm_media::MediaError) -> String {
 
 fn project_create(st: &Studio, v: &Value) -> R<Out> {
     let name = s(v, "name").unwrap_or("Untitled");
-    let aspect = Aspect::parse(s(v, "aspect").unwrap_or("9:16")).ok_or("aspect must be one of 9:16, 1:1, 4:5, 16:9, 2.39:1")?;
+    let aspect = Aspect::parse(s(v, "aspect").unwrap_or("9:16"))
+        .ok_or("aspect must be one of 9:16, 1:1, 4:5, 16:9, 2.39:1")?;
     let fps = t(v, "fps")?;
     let dir = st.create(name, aspect, fps, s(v, "dir").map(PathBuf::from))?;
-    out(format!("Created '{name}' ({}) at {}", aspect.label(), dir.display()), json!({"dir": dir, "aspect": aspect.label()}))
+    out(
+        format!("Created '{name}' ({}) at {}", aspect.label(), dir.display()),
+        json!({"dir": dir, "aspect": aspect.label()}),
+    )
 }
 
 fn project_open(st: &Studio, v: &Value) -> R<Out> {
@@ -227,8 +350,23 @@ fn project_open(st: &Studio, v: &Value) -> R<Out> {
 
 fn project_inspect(st: &Studio, _v: &Value) -> R<Out> {
     let sum = st.with(|ws| Ok(summary_of(&ws.project)))?;
-    let n: usize = sum["tracks"].as_array().map(|t| t.iter().map(|x| x["clips"].as_array().map(|c| c.len()).unwrap_or(0)).sum()).unwrap_or(0);
-    out(format!("{} — {:.1}s, {} clips", sum["name"].as_str().unwrap_or(""), sum["duration"].as_f64().unwrap_or(0.0), n), sum)
+    let n: usize = sum["tracks"]
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .map(|x| x["clips"].as_array().map(|c| c.len()).unwrap_or(0))
+                .sum()
+        })
+        .unwrap_or(0);
+    out(
+        format!(
+            "{} — {:.1}s, {} clips",
+            sum["name"].as_str().unwrap_or(""),
+            sum["duration"].as_f64().unwrap_or(0.0),
+            n
+        ),
+        sum,
+    )
 }
 
 fn project_get_json(st: &Studio, _v: &Value) -> R<Out> {
@@ -259,48 +397,94 @@ fn project_set_settings(st: &Studio, v: &Value) -> R<Out> {
     if let Some(bg) = s(v, "background") {
         sset.background = bg.into();
     }
-    st.apply(Operation::SetSettings { settings: sset.clone() })?;
-    out(format!("Settings: {}x{} @ {} fps, {} LUFS", sset.width, sset.height, sset.fps, sset.loudness_target), serde_json::to_value(&sset).unwrap())
+    st.apply(Operation::SetSettings {
+        settings: sset.clone(),
+    })?;
+    out(
+        format!(
+            "Settings: {}x{} @ {} fps, {} LUFS",
+            sset.width, sset.height, sset.fps, sset.loudness_target
+        ),
+        serde_json::to_value(&sset).unwrap(),
+    )
 }
 
 fn project_set_brief(st: &Studio, v: &Value) -> R<Out> {
-    let brief = Brief { goal: req_s(v, "goal")?.into(), platform: s(v, "platform").map(String::from), target_duration: t(v, "target_duration")?, tone: s(v, "tone").map(String::from), audience: s(v, "audience").map(String::from) };
-    st.apply(Operation::SetBrief { brief: Some(brief.clone()) })?;
-    let rec = cm_skills::recommend(&st.skills, &format!("{} {} {}", brief.goal, brief.platform.clone().unwrap_or_default(), brief.tone.clone().unwrap_or_default()));
-    out("Brief saved. Read the recommended skills, then write the plan.", json!({"brief": brief, "recommended_skills": rec.skills, "plan_skeleton": rec.plan_skeleton}))
+    let brief = Brief {
+        goal: req_s(v, "goal")?.into(),
+        platform: s(v, "platform").map(String::from),
+        target_duration: t(v, "target_duration")?,
+        tone: s(v, "tone").map(String::from),
+        audience: s(v, "audience").map(String::from),
+    };
+    st.apply(Operation::SetBrief {
+        brief: Some(brief.clone()),
+    })?;
+    let rec = cm_skills::recommend(
+        &st.skills,
+        &format!(
+            "{} {} {}",
+            brief.goal,
+            brief.platform.clone().unwrap_or_default(),
+            brief.tone.clone().unwrap_or_default()
+        ),
+    );
+    out(
+        "Brief saved. Read the recommended skills, then write the plan.",
+        json!({"brief": brief, "recommended_skills": rec.skills, "plan_skeleton": rec.plan_skeleton}),
+    )
 }
 
 fn project_write_plan(st: &Studio, v: &Value) -> R<Out> {
     let md = req_s(v, "markdown")?.to_string();
-    st.apply(Operation::SetPlan { plan: Some(md.clone()) })?;
+    st.apply(Operation::SetPlan {
+        plan: Some(md.clone()),
+    })?;
     st.with(|ws| std::fs::write(ws.dir.join("edit_plan.md"), &md).map_err(|e| e.to_string()))?;
     out("Edit plan saved (edit_plan.md)", json!({"chars": md.len()}))
 }
 
 fn project_set_metadata(st: &Studio, v: &Value) -> R<Out> {
     let k = req_s(v, "key")?;
-    st.apply(Operation::SetMetadata { key: k.into(), value: s(v, "value").map(String::from) })?;
+    st.apply(Operation::SetMetadata {
+        key: k.into(),
+        value: s(v, "value").map(String::from),
+    })?;
     out(format!("metadata {k} set"), json!({}))
 }
 
 fn project_undo(st: &Studio, _v: &Value) -> R<Out> {
     let l = st.with(|ws| {
-        let r = ws.history.undo(&mut ws.project).map_err(|e| e.to_string())?;
+        let r = ws
+            .history
+            .undo(&mut ws.project)
+            .map_err(|e| e.to_string())?;
         ws.save()?;
         Ok(r)
     })?;
     st.changed("undo");
-    out(l.map(|l| format!("Undid: {l}")).unwrap_or("Nothing to undo".into()), json!({}))
+    out(
+        l.map(|l| format!("Undid: {l}"))
+            .unwrap_or("Nothing to undo".into()),
+        json!({}),
+    )
 }
 
 fn project_redo(st: &Studio, _v: &Value) -> R<Out> {
     let l = st.with(|ws| {
-        let r = ws.history.redo(&mut ws.project).map_err(|e| e.to_string())?;
+        let r = ws
+            .history
+            .redo(&mut ws.project)
+            .map_err(|e| e.to_string())?;
         ws.save()?;
         Ok(r)
     })?;
     st.changed("redo");
-    out(l.map(|l| format!("Redid: {l}")).unwrap_or("Nothing to redo".into()), json!({}))
+    out(
+        l.map(|l| format!("Redid: {l}"))
+            .unwrap_or("Nothing to redo".into()),
+        json!({}),
+    )
 }
 
 fn project_history(st: &Studio, _v: &Value) -> R<Out> {
@@ -309,9 +493,13 @@ fn project_history(st: &Studio, _v: &Value) -> R<Out> {
 }
 
 fn project_apply_ops(st: &Studio, v: &Value) -> R<Out> {
-    let ops: Vec<Operation> = serde_json::from_value(v.get("ops").cloned().unwrap_or(json!([]))).map_err(|e| format!("ops do not match the Operation schema: {e}"))?;
+    let ops: Vec<Operation> = serde_json::from_value(v.get("ops").cloned().unwrap_or(json!([])))
+        .map_err(|e| format!("ops do not match the Operation schema: {e}"))?;
     let n = ops.len();
-    st.apply(Operation::Batch { label: s(v, "label").unwrap_or("raw ops").into(), ops })?;
+    st.apply(Operation::Batch {
+        label: s(v, "label").unwrap_or("raw ops").into(),
+        ops,
+    })?;
     out(format!("Applied {n} operations atomically"), json!({}))
 }
 
@@ -321,31 +509,51 @@ fn project_save_version(st: &Studio, v: &Value) -> R<Out> {
         let d = ws.versions_dir();
         std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
         let n = std::fs::read_dir(&d).map(|r| r.count()).unwrap_or(0) + 1;
-        let safe: String = label.chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).collect();
+        let safe: String = label
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect();
         let id = format!("v{n:03}-{safe}");
         let path = d.join(format!("{id}.json"));
         save(&ws.project, &path)?;
         Ok((id, path))
     })?;
     st.bus.emit(json!({"type": "version_saved", "id": id}));
-    out(format!("Saved version {id}"), json!({"id": id, "path": path}))
+    out(
+        format!("Saved version {id}"),
+        json!({"id": id, "path": path}),
+    )
 }
 
 fn list_versions(ws: &Workspace) -> Vec<(String, PathBuf)> {
     let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(ws.versions_dir())
-        .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "json").unwrap_or(false)).map(|p| (p.file_stem().unwrap().to_string_lossy().to_string(), p)).collect())
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().map(|x| x == "json").unwrap_or(false))
+                .map(|p| (p.file_stem().unwrap().to_string_lossy().to_string(), p))
+                .collect()
+        })
         .unwrap_or_default();
     v.sort();
     v
 }
 
 fn project_list_versions(st: &Studio, _v: &Value) -> R<Out> {
-    let v = st.with(|ws| Ok(list_versions(ws).into_iter().map(|(id, _)| id).collect::<Vec<_>>()))?;
+    let v = st.with(|ws| {
+        Ok(list_versions(ws)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>())
+    })?;
     out(format!("{} versions", v.len()), json!(v))
 }
 
 fn find_version(ws: &Workspace, id: &str) -> R<Project> {
-    let (_, p) = list_versions(ws).into_iter().find(|(v, _)| v == id || v.starts_with(id)).ok_or_else(|| format!("no version '{id}'. Call project_list_versions."))?;
+    let (_, p) = list_versions(ws)
+        .into_iter()
+        .find(|(v, _)| v == id || v.starts_with(id))
+        .ok_or_else(|| format!("no version '{id}'. Call project_list_versions."))?;
     load(&p)
 }
 
@@ -364,24 +572,39 @@ fn project_restore_version(st: &Studio, v: &Value) -> R<Out> {
             }
         }
         for (i, t) in target.tracks.iter().enumerate() {
-            ops.push(Operation::AddTrack { track: t.clone(), index: i });
+            ops.push(Operation::AddTrack {
+                track: t.clone(),
+                index: i,
+            });
         }
         for c in ws.project.captions.clone() {
             ops.push(Operation::RemoveCaptions { captions_id: c.id });
         }
         for c in &target.captions {
-            ops.push(Operation::SetCaptions { captions: c.clone() });
+            ops.push(Operation::SetCaptions {
+                captions: c.clone(),
+            });
         }
-        ops.push(Operation::SetSettings { settings: target.settings.clone() });
-        ops.push(Operation::SetPlan { plan: target.plan.clone() });
+        ops.push(Operation::SetSettings {
+            settings: target.settings.clone(),
+        });
+        ops.push(Operation::SetPlan {
+            plan: target.plan.clone(),
+        });
         Ok(ops)
     })?;
-    st.apply(Operation::Batch { label: format!("restore {id}"), ops })?;
+    st.apply(Operation::Batch {
+        label: format!("restore {id}"),
+        ops,
+    })?;
     out(format!("Restored {id} (undo to go back)"), json!({}))
 }
 
 fn clip_map(p: &Project) -> std::collections::BTreeMap<String, Clip> {
-    p.tracks.iter().flat_map(|t| t.clips.iter().map(|c| (c.id.clone(), c.clone()))).collect()
+    p.tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| (c.id.clone(), c.clone())))
+        .collect()
 }
 
 fn project_diff_versions(st: &Studio, v: &Value) -> R<Out> {
@@ -404,20 +627,46 @@ fn project_diff_versions(st: &Studio, v: &Value) -> R<Out> {
             if ca == cb {
                 return None;
             }
-            let (va, vb) = (serde_json::to_value(ca).unwrap(), serde_json::to_value(cb).unwrap());
-            let fields: Vec<String> = vb.as_object().unwrap().iter().filter(|(f, x)| va.get(*f) != Some(x)).map(|(f, _)| f.clone()).collect();
+            let (va, vb) = (
+                serde_json::to_value(ca).unwrap(),
+                serde_json::to_value(cb).unwrap(),
+            );
+            let fields: Vec<String> = vb
+                .as_object()
+                .unwrap()
+                .iter()
+                .filter(|(f, x)| va.get(*f) != Some(x))
+                .map(|(f, _)| f.clone())
+                .collect();
             Some(json!({"clip": k, "fields": fields}))
         })
         .collect();
     let d = json!({"duration": [ms(a.duration()), ms(b.duration())], "added": added, "removed": removed, "changed": changed, "captions": [a.captions.len(), b.captions.len()], "plan_changed": a.plan != b.plan});
-    out(format!("{} added, {} removed, {} changed clips", added.len(), removed.len(), changed.len()), d)
+    out(
+        format!(
+            "{} added, {} removed, {} changed clips",
+            added.len(),
+            removed.len(),
+            changed.len()
+        ),
+        d,
+    )
 }
 
 // ---------- assets ----------
 
 fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
     let mut a = cm_media::probe(path).map_err(media_err)?;
-    a.license = license.or(Some(License { id: "Own".into(), source_url: None, author: None, attribution: None, provider: None, fetched_at: None, commercial_ok: true, requires_attribution: false }));
+    a.license = license.or(Some(License {
+        id: "Own".into(),
+        source_url: None,
+        author: None,
+        attribution: None,
+        provider: None,
+        fetched_at: None,
+        commercial_ok: true,
+        requires_attribution: false,
+    }));
     let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
     if let Ok(rel) = path.strip_prefix(&dir) {
         a.path = rel.to_string_lossy().replace('\\', "/");
@@ -425,20 +674,33 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
     // Thumbnail now (fast); proxy for large video in the background.
     if a.kind != AssetKind::Audio {
         let th = cm.join("thumbs").join(format!("{}.jpg", a.id));
-        let at = a.duration.map(|d| (d.as_f64() * 0.3).min(2.0)).unwrap_or(0.0);
+        let at = a
+            .duration
+            .map(|d| (d.as_f64() * 0.3).min(2.0))
+            .unwrap_or(0.0);
         if cm_media::thumbnail(path, at, &th, 320).is_ok() {
-            a.analysis.insert("thumbnail".into(), json!(format!(".cinemind/thumbs/{}.jpg", a.id)));
+            a.analysis.insert(
+                "thumbnail".into(),
+                json!(format!(".cinemind/thumbs/{}.jpg", a.id)),
+            );
         }
     }
     let info = json!({"id": a.id, "name": a.name, "kind": a.kind, "duration": a.duration.map(ms), "size": a.width.zip(a.height).map(|(w,h)| format!("{w}x{h}")), "has_audio": a.has_audio});
     let id = a.id.clone();
-    let needs_proxy = a.kind == AssetKind::Video && a.width.unwrap_or(0).max(a.height.unwrap_or(0)) > 1280;
+    let needs_proxy =
+        a.kind == AssetKind::Video && a.width.unwrap_or(0).max(a.height.unwrap_or(0)) > 1280;
     st.apply(Operation::AddAsset { asset: a })?;
     if needs_proxy {
         let src = path.to_path_buf();
         let proxy = cm.join("proxies").join(format!("{id}.mp4"));
         if cm_media::make_proxy(&src, &proxy).is_ok() {
-            if let Ok(mut asset) = st.with(|ws| ws.project.assets.get(&id).cloned().ok_or_else(|| "gone".to_string())) {
+            if let Ok(mut asset) = st.with(|ws| {
+                ws.project
+                    .assets
+                    .get(&id)
+                    .cloned()
+                    .ok_or_else(|| "gone".to_string())
+            }) {
                 asset.proxy = Some(format!(".cinemind/proxies/{id}.mp4"));
                 let _ = st.apply(Operation::UpdateAsset { asset });
             }
@@ -447,14 +709,29 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
     Ok(info)
 }
 
-const MEDIA_EXT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "png", "jpg", "jpeg", "webp", "gif"];
+const MEDIA_EXT: &[&str] = &[
+    "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
+    "png", "jpg", "jpeg", "webp", "gif",
+];
 
 fn assets_import(st: &Studio, v: &Value) -> R<Out> {
     let mut files = vec![];
-    for p in strs(v, "paths").into_iter().chain(s(v, "path").map(String::from)) {
+    for p in strs(v, "paths")
+        .into_iter()
+        .chain(s(v, "path").map(String::from))
+    {
         let pb = PathBuf::from(&p);
         if pb.is_dir() {
-            let mut fs: Vec<PathBuf> = std::fs::read_dir(&pb).map_err(|e| e.to_string())?.flatten().map(|e| e.path()).filter(|f| f.extension().map(|e| MEDIA_EXT.contains(&e.to_string_lossy().to_lowercase().as_str())).unwrap_or(false)).collect();
+            let mut fs: Vec<PathBuf> = std::fs::read_dir(&pb)
+                .map_err(|e| e.to_string())?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|f| {
+                    f.extension()
+                        .map(|e| MEDIA_EXT.contains(&e.to_string_lossy().to_lowercase().as_str()))
+                        .unwrap_or(false)
+                })
+                .collect();
             fs.sort();
             files.extend(fs);
         } else {
@@ -472,12 +749,26 @@ fn assets_import(st: &Studio, v: &Value) -> R<Out> {
             Err(e) => errs.push(format!("{}: {e}", f.display())),
         }
     }
-    out(format!("Imported {} assets{}", ok.len(), if errs.is_empty() { String::new() } else { format!(", {} failed", errs.len()) }), json!({"assets": ok, "errors": errs}))
+    out(
+        format!(
+            "Imported {} assets{}",
+            ok.len(),
+            if errs.is_empty() {
+                String::new()
+            } else {
+                format!(", {} failed", errs.len())
+            }
+        ),
+        json!({"assets": ok, "errors": errs}),
+    )
 }
 
 fn assets_list(st: &Studio, _v: &Value) -> R<Out> {
     let a = st.with(|ws| Ok(summary_of(&ws.project)["assets"].clone()))?;
-    out(format!("{} assets", a.as_array().map(|x| x.len()).unwrap_or(0)), a)
+    out(
+        format!("{} assets", a.as_array().map(|x| x.len()).unwrap_or(0)),
+        a,
+    )
 }
 
 fn assets_providers(_st: &Studio, _v: &Value) -> R<Out> {
@@ -487,24 +778,57 @@ fn assets_providers(_st: &Studio, _v: &Value) -> R<Out> {
 
 fn assets_search(st: &Studio, v: &Value) -> R<Out> {
     let orientation = s(v, "orientation").map(String::from).or_else(|| {
-        st.with(|ws| Ok(if ws.project.settings.height > ws.project.settings.width { "portrait" } else { "landscape" }.to_string())).ok()
+        st.with(|ws| {
+            Ok(if ws.project.settings.height > ws.project.settings.width {
+                "portrait"
+            } else {
+                "landscape"
+            }
+            .to_string())
+        })
+        .ok()
     });
-    let q = cm_assets::Query { query: req_s(v, "query")?.into(), kind: s(v, "kind").unwrap_or("video").into(), orientation, limit: f(v, "limit").unwrap_or(8.0) as u32, provider: s(v, "provider").map(String::from) };
+    let q = cm_assets::Query {
+        query: req_s(v, "query")?.into(),
+        kind: s(v, "kind").unwrap_or("video").into(),
+        orientation,
+        limit: f(v, "limit").unwrap_or(8.0) as u32,
+        provider: s(v, "provider").map(String::from),
+    };
     let (hits, errors) = cm_assets::search(&q);
     let mut cache = st.hits.lock().unwrap();
     for h in &hits {
         cache.insert(format!("{}:{}", h.provider, h.id), h.clone());
     }
     let list: Vec<Value> = hits.iter().map(|h| json!({"ref": format!("{}:{}", h.provider, h.id), "title": h.title, "kind": h.kind, "duration": h.duration, "size": h.width.zip(h.height).map(|(w,h)| format!("{w}x{h}")), "thumbnail": h.thumbnail, "license": h.license.id, "commercial_ok": h.license.commercial_ok, "author": h.author})).collect();
-    out(format!("{} hits{}", list.len(), if errors.is_empty() { String::new() } else { format!(" ({})", errors.join("; ")) }), json!({"hits": list, "errors": errors}))
+    out(
+        format!(
+            "{} hits{}",
+            list.len(),
+            if errors.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", errors.join("; "))
+            }
+        ),
+        json!({"hits": list, "errors": errors}),
+    )
 }
 
 fn assets_fetch(st: &Studio, v: &Value) -> R<Out> {
-    let refs = strs(v, "refs").into_iter().chain(s(v, "ref").map(String::from)).collect::<Vec<_>>();
+    let refs = strs(v, "refs")
+        .into_iter()
+        .chain(s(v, "ref").map(String::from))
+        .collect::<Vec<_>>();
     if refs.is_empty() {
         return Err("give 'refs' from assets_search (e.g. \"pexels:12345\")".into());
     }
-    let (dir, ledger) = st.with(|ws| Ok((ws.dir.join("assets").join("stock"), ws.dir.join("licenses.json"))))?;
+    let (dir, ledger) = st.with(|ws| {
+        Ok((
+            ws.dir.join("assets").join("stock"),
+            ws.dir.join("licenses.json"),
+        ))
+    })?;
     let mut ok = vec![];
     let mut errs = vec![];
     for r in refs {
@@ -514,57 +838,101 @@ fn assets_fetch(st: &Studio, v: &Value) -> R<Out> {
             continue;
         };
         if !hit.license.commercial_ok && !b(v, "allow_non_commercial").unwrap_or(false) {
-            errs.push(format!("{r}: license {} is non-commercial; skipped", hit.license.id));
+            errs.push(format!(
+                "{r}: license {} is non-commercial; skipped",
+                hit.license.id
+            ));
             continue;
         }
-        match cm_assets::fetch(&hit, &dir, &ledger).and_then(|p| import_one(st, &p, Some(hit.license.clone()))) {
+        match cm_assets::fetch(&hit, &dir, &ledger)
+            .and_then(|p| import_one(st, &p, Some(hit.license.clone())))
+        {
             Ok(i) => ok.push(i),
             Err(e) => errs.push(format!("{r}: {e}")),
         }
     }
-    out(format!("Fetched {} assets", ok.len()), json!({"assets": ok, "errors": errs}))
+    out(
+        format!("Fetched {} assets", ok.len()),
+        json!({"assets": ok, "errors": errs}),
+    )
 }
 
 // ---------- analysis ----------
 
 fn analyze_transcribe(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
-    let (path, work) = st.with(|ws| Ok((ws.asset_path(id)?, ws.cm_dir().join("tmp").join(format!("asr-{id}")))))?;
-    let tr = cm_analysis::transcribe::transcribe(&path, s(v, "language"), &work).map_err(media_err)?;
+    let (path, work) = st.with(|ws| {
+        Ok((
+            ws.asset_path(id)?,
+            ws.cm_dir().join("tmp").join(format!("asr-{id}")),
+        ))
+    })?;
+    let tr =
+        cm_analysis::transcribe::transcribe(&path, s(v, "language"), &work).map_err(media_err)?;
     let n = tr.words.len();
     let preview: String = tr.text.chars().take(400).collect();
     update_asset_analysis(st, id, "transcript", serde_json::to_value(&tr).unwrap())?;
-    out(format!("Transcribed {n} words via {}", tr.backend), json!({"words": n, "backend": tr.backend, "text": preview, "fillers": cm_analysis::filler_ranges(&tr.words).len()}))
+    out(
+        format!("Transcribed {n} words via {}", tr.backend),
+        json!({"words": n, "backend": tr.backend, "text": preview, "fillers": cm_analysis::filler_ranges(&tr.words).len()}),
+    )
 }
 
 fn analyze_silence(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
     let th = f(v, "threshold_db").unwrap_or(-35.0);
     let md = f(v, "min_duration").unwrap_or(0.4);
-    let r = cached_or(st, id, &format!("silence_{th}_{md}"), |p| cm_analysis::silence(p, th, md).map(|v| v.into_iter().map(|r| (r.start, if r.end.is_finite() { r.end } else { 1e9 })).collect::<Vec<(f64, f64)>>()).map_err(media_err))?;
+    let r = cached_or(st, id, &format!("silence_{th}_{md}"), |p| {
+        cm_analysis::silence(p, th, md)
+            .map(|v| {
+                v.into_iter()
+                    .map(|r| (r.start, if r.end.is_finite() { r.end } else { 1e9 }))
+                    .collect::<Vec<(f64, f64)>>()
+            })
+            .map_err(media_err)
+    })?;
     let total: f64 = r.iter().map(|(a, b)| (b.min(1e6) - a).max(0.0)).sum();
-    out(format!("{} silent ranges, {total:.1}s total", r.len()), json!({"ranges": r}))
+    out(
+        format!("{} silent ranges, {total:.1}s total", r.len()),
+        json!({"ranges": r}),
+    )
 }
 
 fn analyze_scenes(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
     let th = f(v, "threshold").unwrap_or(0.35);
-    let r = cached_or(st, id, "scenes", |p| cm_analysis::scenes(p, th).map_err(media_err))?;
+    let r = cached_or(st, id, "scenes", |p| {
+        cm_analysis::scenes(p, th).map_err(media_err)
+    })?;
     out(format!("{} shot changes", r.len()), json!({"cuts": r}))
 }
 
 fn analyze_beats(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
-    let r = cached_or(st, id, "beats", |p| cm_analysis::beats(p).map(|b| serde_json::to_value(b).unwrap()).map_err(media_err))?;
+    let r = cached_or(st, id, "beats", |p| {
+        cm_analysis::beats(p)
+            .map(|b| serde_json::to_value(b).unwrap())
+            .map_err(media_err)
+    })?;
     let beats = r["beats"].as_array().map(|a| a.len()).unwrap_or(0);
-    out(format!("{} BPM, {beats} beats, {} drops", r["bpm"], r["drops"].as_array().map(|a| a.len()).unwrap_or(0)), json!({"bpm": r["bpm"], "beats": beats, "downbeats": r["downbeats"], "drops": r["drops"], "first_beats": r["beats"].as_array().map(|a| a.iter().take(16).cloned().collect::<Vec<_>>())}))
+    out(
+        format!(
+            "{} BPM, {beats} beats, {} drops",
+            r["bpm"],
+            r["drops"].as_array().map(|a| a.len()).unwrap_or(0)
+        ),
+        json!({"bpm": r["bpm"], "beats": beats, "downbeats": r["downbeats"], "drops": r["drops"], "first_beats": r["beats"].as_array().map(|a| a.iter().take(16).cloned().collect::<Vec<_>>())}),
+    )
 }
 
 fn analyze_loudness(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
     let path = st.with(|ws| ws.asset_path(id))?;
     let l = cm_analysis::loudness(&path).map_err(media_err)?;
-    out(format!("{:.1} LUFS, peak {:.1} dBTP", l.integrated, l.true_peak), serde_json::to_value(l).unwrap())
+    out(
+        format!("{:.1} LUFS, peak {:.1} dBTP", l.integrated, l.true_peak),
+        serde_json::to_value(l).unwrap(),
+    )
 }
 
 fn analyze_reframe(st: &Studio, v: &Value) -> R<Out> {
@@ -583,7 +951,11 @@ fn analyze_reframe(st: &Studio, v: &Value) -> R<Out> {
                     return None;
                 }
                 let mid = (c.source_in() + c.source_out()).as_f64() / 2.0;
-                Some((c.clone(), ws.resolve(&a.path), if a.kind == AssetKind::Image { 0.0 } else { mid }))
+                Some((
+                    c.clone(),
+                    ws.resolve(&a.path),
+                    if a.kind == AssetKind::Image { 0.0 } else { mid },
+                ))
             })
             .collect::<Vec<_>>())
     })?;
@@ -598,7 +970,10 @@ fn analyze_reframe(st: &Studio, v: &Value) -> R<Out> {
         }
     }
     let n = ops.len();
-    st.apply(Operation::Batch { label: "auto reframe".into(), ops })?;
+    st.apply(Operation::Batch {
+        label: "auto reframe".into(),
+        ops,
+    })?;
     out(format!("Set reframe focus on {n} clips"), json!(res))
 }
 
@@ -607,7 +982,10 @@ fn analyze_reframe(st: &Studio, v: &Value) -> R<Out> {
 fn timeline_add_clip(st: &Studio, v: &Value) -> R<Out> {
     let asset_id = req_s(v, "asset_id")?;
     let (kind, dur) = st.with(|ws| {
-        let a = ws.project.assets.get(asset_id).ok_or_else(|| format!("no asset '{asset_id}'. Call assets_list or assets_import."))?;
+        let a =
+            ws.project.assets.get(asset_id).ok_or_else(|| {
+                format!("no asset '{asset_id}'. Call assets_list or assets_import.")
+            })?;
         Ok((a.kind, a.duration))
     })?;
     let track_kind = match (kind, s(v, "track_kind")) {
@@ -617,7 +995,17 @@ fn timeline_add_clip(st: &Studio, v: &Value) -> R<Out> {
     };
     let track_id = match s(v, "track_id") {
         Some(t) => t.to_string(),
-        None => ensure_track(st, track_kind, if track_kind == TrackKind::Overlay { "Overlay" } else if track_kind == TrackKind::Audio { "Audio" } else { "Main" })?,
+        None => ensure_track(
+            st,
+            track_kind,
+            if track_kind == TrackKind::Overlay {
+                "Overlay"
+            } else if track_kind == TrackKind::Audio {
+                "Audio"
+            } else {
+                "Main"
+            },
+        )?,
     };
     let source_in = t(v, "source_in")?.unwrap_or(Rational::ZERO);
     let speed = f(v, "speed").unwrap_or(1.0);
@@ -631,13 +1019,25 @@ fn timeline_add_clip(st: &Studio, v: &Value) -> R<Out> {
     let fps = st.with(|ws| Ok(ws.project.settings.fps))?;
     let start = match t(v, "start")? {
         Some(s0) => s0,
-        None => st.with(|ws| Ok(ws.project.track(&track_id).map(|t| t.end()).unwrap_or(Rational::ZERO)))?,
+        None => st.with(|ws| {
+            Ok(ws
+                .project
+                .track(&track_id)
+                .map(|t| t.end())
+                .unwrap_or(Rational::ZERO))
+        })?,
     };
-    let mut c = Clip::media(asset_id, source_in, start.snap_to_frame(fps), duration.snap_to_frame(fps));
+    let mut c = Clip::media(
+        asset_id,
+        source_in,
+        start.snap_to_frame(fps),
+        duration.snap_to_frame(fps),
+    );
     c.speed = speed;
     c.label = s(v, "label").map(String::from);
     if let Some(fit) = s(v, "fit") {
-        c.fit = serde_json::from_value(json!(fit)).map_err(|_| "fit: fill, fit, blur_fill, stretch")?;
+        c.fit =
+            serde_json::from_value(json!(fit)).map_err(|_| "fit: fill, fit, blur_fill, stretch")?;
     }
     if track_kind == TrackKind::Overlay {
         if let Some(sc) = f(v, "scale") {
@@ -645,7 +1045,14 @@ fn timeline_add_clip(st: &Studio, v: &Value) -> R<Out> {
         }
     }
     let id = place_clip(st, &track_id, c, b(v, "ripple").unwrap_or(false))?;
-    out(format!("Added clip {id} at {:.2}s for {:.2}s", start.as_f64(), duration.as_f64()), json!({"clip_id": id, "track_id": track_id, "start": ms(start), "duration": ms(duration)}))
+    out(
+        format!(
+            "Added clip {id} at {:.2}s for {:.2}s",
+            start.as_f64(),
+            duration.as_f64()
+        ),
+        json!({"clip_id": id, "track_id": track_id, "start": ms(start), "duration": ms(duration)}),
+    )
 }
 
 fn timeline_add_text(st: &Studio, v: &Value) -> R<Out> {
@@ -655,12 +1062,25 @@ fn timeline_add_text(st: &Studio, v: &Value) -> R<Out> {
     apply_text_overrides(&mut style, v)?;
     let start = t(v, "start")?.unwrap_or(Rational::ZERO);
     let words = text.split_whitespace().count() as f64;
-    let duration = t(v, "duration")?.unwrap_or(Rational::from_secs_f64((1.2 + words * 0.32).max(1.5)));
+    let duration =
+        t(v, "duration")?.unwrap_or(Rational::from_secs_f64((1.2 + words * 0.32).max(1.5)));
     let track = match s(v, "track_id") {
         Some(id) => id.to_string(),
         None => {
             // First text track free at that time, else a new one.
-            let free = st.with(|ws| Ok(ws.project.tracks.iter().filter(|t| t.kind == TrackKind::Text).find(|t| t.clips.iter().all(|c| c.end() <= start || c.start >= start + duration)).map(|t| t.id.clone())))?;
+            let free = st.with(|ws| {
+                Ok(ws
+                    .project
+                    .tracks
+                    .iter()
+                    .filter(|t| t.kind == TrackKind::Text)
+                    .find(|t| {
+                        t.clips
+                            .iter()
+                            .all(|c| c.end() <= start || c.start >= start + duration)
+                    })
+                    .map(|t| t.id.clone()))
+            })?;
             match free {
                 Some(id) => id,
                 None => {
@@ -673,9 +1093,23 @@ fn timeline_add_text(st: &Studio, v: &Value) -> R<Out> {
             }
         }
     };
-    let clip = Clip::with_source(ClipSource::Text(TextSpec { text: text.into(), style }), start, duration);
+    let clip = Clip::with_source(
+        ClipSource::Text(TextSpec {
+            text: text.into(),
+            style,
+        }),
+        start,
+        duration,
+    );
     let id = place_clip(st, &track, clip, false)?;
-    out(format!("Text '{text}' at {:.2}s for {:.2}s", start.as_f64(), duration.as_f64()), json!({"clip_id": id, "track_id": track}))
+    out(
+        format!(
+            "Text '{text}' at {:.2}s for {:.2}s",
+            start.as_f64(),
+            duration.as_f64()
+        ),
+        json!({"clip_id": id, "track_id": track}),
+    )
 }
 
 fn timeline_add_color(st: &Studio, v: &Value) -> R<Out> {
@@ -687,33 +1121,63 @@ fn timeline_add_color(st: &Studio, v: &Value) -> R<Out> {
     let duration = t(v, "duration")?.unwrap_or(Rational::from_secs(2));
     let start = match t(v, "start")? {
         Some(x) => x,
-        None => st.with(|ws| Ok(ws.project.track(&track).map(|t| t.end()).unwrap_or(Rational::ZERO)))?,
+        None => st.with(|ws| {
+            Ok(ws
+                .project
+                .track(&track)
+                .map(|t| t.end())
+                .unwrap_or(Rational::ZERO))
+        })?,
     };
-    let clip = Clip::with_source(ClipSource::Color { color: color.into() }, start, duration);
+    let clip = Clip::with_source(
+        ClipSource::Color {
+            color: color.into(),
+        },
+        start,
+        duration,
+    );
     let id = place_clip(st, &track, clip, b(v, "ripple").unwrap_or(false))?;
-    out(format!("Color card {color} at {:.2}s", start.as_f64()), json!({"clip_id": id}))
+    out(
+        format!("Color card {color} at {:.2}s", start.as_f64()),
+        json!({"clip_id": id}),
+    )
 }
 
 fn timeline_add_track(st: &Studio, v: &Value) -> R<Out> {
-    let kind: TrackKind = serde_json::from_value(json!(req_s(v, "kind")?)).map_err(|_| "kind: video, audio, text, overlay")?;
-    let mut t = Track::new(kind, s(v, "name").unwrap_or(match kind {
-        TrackKind::Video => "Video",
-        TrackKind::Audio => "Audio",
-        TrackKind::Text => "Text",
-        TrackKind::Overlay => "Overlay",
-    }));
+    let kind: TrackKind = serde_json::from_value(json!(req_s(v, "kind")?))
+        .map_err(|_| "kind: video, audio, text, overlay")?;
+    let mut t = Track::new(
+        kind,
+        s(v, "name").unwrap_or(match kind {
+            TrackKind::Video => "Video",
+            TrackKind::Audio => "Audio",
+            TrackKind::Text => "Text",
+            TrackKind::Overlay => "Overlay",
+        }),
+    );
     if let Some(r) = s(v, "role") {
         t.role = Some(r.into());
     }
     let id = t.id.clone();
     let n = st.with(|ws| Ok(ws.project.tracks.len()))?;
-    st.apply(Operation::AddTrack { track: t, index: f(v, "index").map(|i| i as usize).unwrap_or(n) })?;
-    out(format!("Added {kind:?} track {id}"), json!({"track_id": id}))
+    st.apply(Operation::AddTrack {
+        track: t,
+        index: f(v, "index").map(|i| i as usize).unwrap_or(n),
+    })?;
+    out(
+        format!("Added {kind:?} track {id}"),
+        json!({"track_id": id}),
+    )
 }
 
 fn timeline_set_track(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "track_id")?;
-    let mut t = st.with(|ws| ws.project.track(id).cloned().ok_or_else(|| format!("no track '{id}'")))?;
+    let mut t = st.with(|ws| {
+        ws.project
+            .track(id)
+            .cloned()
+            .ok_or_else(|| format!("no track '{id}'"))
+    })?;
     if let Some(x) = b(v, "muted") {
         t.muted = x;
     }
@@ -742,7 +1206,10 @@ fn timeline_split(st: &Studio, v: &Value) -> R<Out> {
     let at = req_t(v, "at")?;
     let (op, right) = st.with(|ws| edit::split(&ws.project, id, at).map_err(|e| e.to_string()))?;
     st.apply(op)?;
-    out(format!("Split {id} at {:.2}s → {right}", at.as_f64()), json!({"left": id, "right": right}))
+    out(
+        format!("Split {id} at {:.2}s → {right}", at.as_f64()),
+        json!({"left": id, "right": right}),
+    )
 }
 
 fn timeline_trim(st: &Studio, v: &Value) -> R<Out> {
@@ -752,14 +1219,37 @@ fn timeline_trim(st: &Studio, v: &Value) -> R<Out> {
     let delta = match (t(v, "delta")?, t(v, "to")?) {
         (Some(d), _) => d,
         (None, Some(to)) => {
-            let c = st.with(|ws| ws.project.clip(id).cloned().ok_or_else(|| format!("no clip '{id}'")))?;
-            if edge == "start" { to - c.start } else { c.end() - to }
+            let c = st.with(|ws| {
+                ws.project
+                    .clip(id)
+                    .cloned()
+                    .ok_or_else(|| format!("no clip '{id}'"))
+            })?;
+            if edge == "start" {
+                to - c.start
+            } else {
+                c.end() - to
+            }
         }
-        _ => return Err("give 'delta' (seconds to remove; negative extends) or 'to' (new edge time)".into()),
+        _ => {
+            return Err(
+                "give 'delta' (seconds to remove; negative extends) or 'to' (new edge time)".into(),
+            )
+        }
     };
-    let op = st.with(|ws| if edge == "start" { edit::trim_start(&ws.project, id, delta, ripple) } else { edit::trim_end(&ws.project, id, delta, ripple) }.map_err(|e| e.to_string()))?;
+    let op = st.with(|ws| {
+        if edge == "start" {
+            edit::trim_start(&ws.project, id, delta, ripple)
+        } else {
+            edit::trim_end(&ws.project, id, delta, ripple)
+        }
+        .map_err(|e| e.to_string())
+    })?;
     st.apply(op)?;
-    out(format!("Trimmed {edge} of {id} by {:.2}s", delta.as_f64()), json!({}))
+    out(
+        format!("Trimmed {edge} of {id} by {:.2}s", delta.as_f64()),
+        json!({}),
+    )
 }
 
 fn timeline_move(st: &Studio, v: &Value) -> R<Out> {
@@ -767,20 +1257,47 @@ fn timeline_move(st: &Studio, v: &Value) -> R<Out> {
     let start = req_t(v, "start")?;
     let track = match s(v, "track_id") {
         Some(t) => t.to_string(),
-        None => st.with(|ws| ws.project.find_clip(id).map(|(ti, _)| ws.project.tracks[ti].id.clone()).ok_or_else(|| format!("no clip '{id}'")))?,
+        None => st.with(|ws| {
+            ws.project
+                .find_clip(id)
+                .map(|(ti, _)| ws.project.tracks[ti].id.clone())
+                .ok_or_else(|| format!("no clip '{id}'"))
+        })?,
     };
-    st.apply(Operation::MoveClip { clip_id: id.into(), track_id: track, start })?;
+    st.apply(Operation::MoveClip {
+        clip_id: id.into(),
+        track_id: track,
+        start,
+    })?;
     out(format!("Moved {id} to {:.2}s", start.as_f64()), json!({}))
 }
 
 fn timeline_delete(st: &Studio, v: &Value) -> R<Out> {
-    let ids = strs(v, "clip_ids").into_iter().chain(s(v, "clip_id").map(String::from)).collect::<Vec<_>>();
+    let ids = strs(v, "clip_ids")
+        .into_iter()
+        .chain(s(v, "clip_id").map(String::from))
+        .collect::<Vec<_>>();
     let ripple = b(v, "ripple").unwrap_or(true);
     for id in &ids {
-        let op = st.with(|ws| if ripple { edit::ripple_delete(&ws.project, id).map_err(|e| e.to_string()) } else { Ok(Operation::RemoveClip { clip_id: id.clone() }) })?;
+        let op = st.with(|ws| {
+            if ripple {
+                edit::ripple_delete(&ws.project, id).map_err(|e| e.to_string())
+            } else {
+                Ok(Operation::RemoveClip {
+                    clip_id: id.clone(),
+                })
+            }
+        })?;
         st.apply(op)?;
     }
-    out(format!("Deleted {} clips{}", ids.len(), if ripple { " (rippled)" } else { "" }), json!({}))
+    out(
+        format!(
+            "Deleted {} clips{}",
+            ids.len(),
+            if ripple { " (rippled)" } else { "" }
+        ),
+        json!({}),
+    )
 }
 
 fn timeline_roll(st: &Studio, v: &Value) -> R<Out> {
@@ -788,7 +1305,10 @@ fn timeline_roll(st: &Studio, v: &Value) -> R<Out> {
     let d = req_t(v, "delta")?;
     let op = st.with(|ws| edit::roll(&ws.project, id, d).map_err(|e| e.to_string()))?;
     st.apply(op)?;
-    out(format!("Rolled cut after {id} by {:.2}s", d.as_f64()), json!({}))
+    out(
+        format!("Rolled cut after {id} by {:.2}s", d.as_f64()),
+        json!({}),
+    )
 }
 
 fn timeline_slip(st: &Studio, v: &Value) -> R<Out> {
@@ -810,14 +1330,22 @@ fn timeline_slide(st: &Studio, v: &Value) -> R<Out> {
 fn timeline_set_speed(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "clip_id")?;
     let sp = f(v, "speed").ok_or("missing 'speed' (e.g. 0.5 slow motion, 2 fast)")?;
-    let op = st.with(|ws| edit::set_speed(&ws.project, id, sp, b(v, "ripple").unwrap_or(true)).map_err(|e| e.to_string()))?;
+    let op = st.with(|ws| {
+        edit::set_speed(&ws.project, id, sp, b(v, "ripple").unwrap_or(true))
+            .map_err(|e| e.to_string())
+    })?;
     st.apply(op)?;
     out(format!("Speed of {id} = {sp}x"), json!({}))
 }
 
 fn timeline_update_clip(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "clip_id")?;
-    let clip = st.with(|ws| ws.project.clip(id).cloned().ok_or_else(|| format!("no clip '{id}'")))?;
+    let clip = st.with(|ws| {
+        ws.project
+            .clip(id)
+            .cloned()
+            .ok_or_else(|| format!("no clip '{id}'"))
+    })?;
     let mut cv = serde_json::to_value(&clip).unwrap();
     let patch = v.get("patch").cloned().unwrap_or_else(|| {
         let mut p = v.clone();
@@ -836,7 +1364,8 @@ fn timeline_update_clip(st: &Studio, v: &Value) -> R<Out> {
     }
     merge(&mut cv, &patch);
     cv["id"] = json!(id);
-    let n: Clip = serde_json::from_value(cv).map_err(|e| format!("patch does not fit the Clip schema: {e}"))?;
+    let n: Clip = serde_json::from_value(cv)
+        .map_err(|e| format!("patch does not fit the Clip schema: {e}"))?;
     st.apply(Operation::UpdateClip { clip: n })?;
     out(format!("Updated {id}"), json!({"changed": patch}))
 }
@@ -852,8 +1381,13 @@ fn timeline_close_gaps(st: &Studio, v: &Value) -> R<Out> {
 }
 
 fn ranges_arg(v: &Value) -> R<Vec<(Rational, Rational)>> {
-    let a = v.get("ranges").and_then(|r| r.as_array()).ok_or("give 'ranges': [{\"start\":1.0,\"end\":2.5}]")?;
-    a.iter().map(|r| Ok((req_t(r, "start")?, req_t(r, "end")?))).collect()
+    let a = v
+        .get("ranges")
+        .and_then(|r| r.as_array())
+        .ok_or("give 'ranges': [{\"start\":1.0,\"end\":2.5}]")?;
+    a.iter()
+        .map(|r| Ok((req_t(r, "start")?, req_t(r, "end")?)))
+        .collect()
 }
 
 fn timeline_remove_ranges(st: &Studio, v: &Value) -> R<Out> {
@@ -861,7 +1395,10 @@ fn timeline_remove_ranges(st: &Studio, v: &Value) -> R<Out> {
     let total: f64 = rs.iter().map(|(a, b)| (*b - *a).as_f64()).sum();
     let op = st.with(|ws| edit::remove_ranges(&ws.project, &rs).map_err(|e| e.to_string()))?;
     st.apply(op)?;
-    out(format!("Removed {} ranges ({total:.2}s)", rs.len()), json!({}))
+    out(
+        format!("Removed {} ranges ({total:.2}s)", rs.len()),
+        json!({}),
+    )
 }
 
 fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
@@ -871,8 +1408,23 @@ fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
     let assets: Vec<String> = match s(v, "asset_id") {
         Some(a) => vec![a.into()],
         None => st.with(|ws| {
-            let mut ids: Vec<String> = ws.project.main_track().map(|t| t.clips.iter().filter_map(|c| c.asset_id().map(String::from)).collect()).unwrap_or_default();
-            ids.retain(|i| ws.project.assets.get(i).map(|a| a.has_audio).unwrap_or(false));
+            let mut ids: Vec<String> = ws
+                .project
+                .main_track()
+                .map(|t| {
+                    t.clips
+                        .iter()
+                        .filter_map(|c| c.asset_id().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default();
+            ids.retain(|i| {
+                ws.project
+                    .assets
+                    .get(i)
+                    .map(|a| a.has_audio)
+                    .unwrap_or(false)
+            });
             ids.sort();
             ids.dedup();
             Ok(ids)
@@ -880,7 +1432,15 @@ fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
     };
     let mut ranges = vec![];
     for a in &assets {
-        let sil: Vec<(f64, f64)> = cached_or(st, a, &format!("silence_{th}_{md}"), |p| cm_analysis::silence(p, th, md).map(|v| v.into_iter().map(|r| (r.start, if r.end.is_finite() { r.end } else { 1e9 })).collect()).map_err(media_err))?;
+        let sil: Vec<(f64, f64)> = cached_or(st, a, &format!("silence_{th}_{md}"), |p| {
+            cm_analysis::silence(p, th, md)
+                .map(|v| {
+                    v.into_iter()
+                        .map(|r| (r.start, if r.end.is_finite() { r.end } else { 1e9 }))
+                        .collect()
+                })
+                .map_err(media_err)
+        })?;
         for (s0, e0) in sil {
             let (s1, e1) = (s0 + pad, e0 - pad);
             if e1 - s1 > 0.05 {
@@ -894,7 +1454,10 @@ fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
     let total: f64 = ranges.iter().map(|(a, b)| (*b - *a).as_f64()).sum();
     let op = st.with(|ws| edit::remove_ranges(&ws.project, &ranges).map_err(|e| e.to_string()))?;
     st.apply(op)?;
-    out(format!("Removed {} silences ({total:.1}s)", ranges.len()), json!({"removed_seconds": total}))
+    out(
+        format!("Removed {} silences ({total:.1}s)", ranges.len()),
+        json!({"removed_seconds": total}),
+    )
 }
 
 fn timeline_remove_fillers(st: &Studio, _v: &Value) -> R<Out> {
@@ -903,13 +1466,21 @@ fn timeline_remove_fillers(st: &Studio, _v: &Value) -> R<Out> {
         for a in ws.project.assets.values() {
             let words = transcript_words(a);
             for fr in cm_analysis::filler_ranges(&words) {
-                r.extend(source_to_timeline(&ws.project, &a.id, fr.start - 0.02, fr.end + 0.02));
+                r.extend(source_to_timeline(
+                    &ws.project,
+                    &a.id,
+                    fr.start - 0.02,
+                    fr.end + 0.02,
+                ));
             }
         }
         Ok(r)
     })?;
     if ranges.is_empty() {
-        return out("No filler words found (transcribe speech first with analyze_transcribe)", json!({}));
+        return out(
+            "No filler words found (transcribe speech first with analyze_transcribe)",
+            json!({}),
+        );
     }
     let op = st.with(|ws| edit::remove_ranges(&ws.project, &ranges).map_err(|e| e.to_string()))?;
     st.apply(op)?;
@@ -920,13 +1491,32 @@ fn timeline_cut_to_beats(st: &Studio, v: &Value) -> R<Out> {
     let music = req_s(v, "music_asset_id")?;
     let shots = strs(v, "asset_ids");
     if shots.is_empty() {
-        return Err("give 'asset_ids': the shots to cut, in order (they repeat if the music is longer)".into());
+        return Err(
+            "give 'asset_ids': the shots to cut, in order (they repeat if the music is longer)"
+                .into(),
+        );
     }
     let every = f(v, "every_n_beats").unwrap_or(2.0).max(1.0) as usize;
     let max_dur = f(v, "max_duration");
-    let beats = cached_or(st, music, "beats", |p| cm_analysis::beats(p).map(|b| serde_json::to_value(b).unwrap()).map_err(media_err))?;
-    let grid: Vec<f64> = beats["beats"].as_array().cloned().unwrap_or_default().iter().filter_map(|x| x.as_f64()).collect();
-    let drops: Vec<f64> = beats["drops"].as_array().cloned().unwrap_or_default().iter().filter_map(|x| x.as_f64()).collect();
+    let beats = cached_or(st, music, "beats", |p| {
+        cm_analysis::beats(p)
+            .map(|b| serde_json::to_value(b).unwrap())
+            .map_err(media_err)
+    })?;
+    let grid: Vec<f64> = beats["beats"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|x| x.as_f64())
+        .collect();
+    let drops: Vec<f64> = beats["drops"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|x| x.as_f64())
+        .collect();
     if grid.len() < 4 {
         return Err("could not find a beat grid in that music; pick a track with a clear rhythm or use timeline_add_clip".into());
     }
@@ -936,7 +1526,9 @@ fn timeline_cut_to_beats(st: &Studio, v: &Value) -> R<Out> {
     while i < grid.len() {
         let t = grid[i] - first;
         // Double the cut rate for 8 beats after each drop.
-        let near_drop = drops.iter().any(|d| t >= d - first && t < d - first + 8.0 * 60.0 / beats["bpm"].as_f64().unwrap_or(120.0));
+        let near_drop = drops.iter().any(|d| {
+            t >= d - first && t < d - first + 8.0 * 60.0 / beats["bpm"].as_f64().unwrap_or(120.0)
+        });
         if max_dur.map(|m| t > m).unwrap_or(false) {
             break;
         }
@@ -950,14 +1542,33 @@ fn timeline_cut_to_beats(st: &Studio, v: &Value) -> R<Out> {
         let infos: Vec<(String, f64, AssetKind, Vec<f64>)> = shots
             .iter()
             .map(|id| {
-                let a = ws.project.assets.get(id).ok_or_else(|| format!("no asset '{id}'"))?;
-                let scenes: Vec<f64> = a.analysis.get("scenes").and_then(|s| serde_json::from_value(s.clone()).ok()).unwrap_or_default();
-                Ok((id.clone(), a.duration.map(|d| d.as_f64()).unwrap_or(1e9), a.kind, scenes))
+                let a = ws
+                    .project
+                    .assets
+                    .get(id)
+                    .ok_or_else(|| format!("no asset '{id}'"))?;
+                let scenes: Vec<f64> = a
+                    .analysis
+                    .get("scenes")
+                    .and_then(|s| serde_json::from_value(s.clone()).ok())
+                    .unwrap_or_default();
+                Ok((
+                    id.clone(),
+                    a.duration.map(|d| d.as_f64()).unwrap_or(1e9),
+                    a.kind,
+                    scenes,
+                ))
             })
             .collect::<R<_>>()?;
         Ok((main, ws.project.settings.fps, infos))
     })?;
-    let base = st.with(|ws| Ok(ws.project.track(&main).map(|t| t.end()).unwrap_or(Rational::ZERO)))?;
+    let base = st.with(|ws| {
+        Ok(ws
+            .project
+            .track(&main)
+            .map(|t| t.end())
+            .unwrap_or(Rational::ZERO))
+    })?;
     let mut ops = vec![];
     let mut used: std::collections::HashMap<String, f64> = Default::default();
     for (k, w) in cuts.windows(2).enumerate() {
@@ -967,35 +1578,82 @@ fn timeline_cut_to_beats(st: &Studio, v: &Value) -> R<Out> {
         }
         let (id, dur, kind, scenes) = &infos[k % infos.len()];
         // Start each reuse of a shot further in, preferring scene starts.
-        let off = used.get(id).copied().unwrap_or_else(|| scenes.first().copied().unwrap_or((dur * 0.15).min(1.0)));
-        let src_in = if *kind == AssetKind::Image { 0.0 } else if off + len > *dur { 0.0 } else { off };
+        let off = used
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| scenes.first().copied().unwrap_or((dur * 0.15).min(1.0)));
+        let src_in = if *kind == AssetKind::Image || off + len > *dur {
+            0.0
+        } else {
+            off
+        };
         used.insert(id.clone(), src_in + len);
         let start = (base + Rational::from_secs_f64(w[0])).snap_to_frame(fps);
         let stop = (base + Rational::from_secs_f64(w[1])).snap_to_frame(fps);
-        let mut c = Clip::media(id.clone(), Rational::from_secs_f64(src_in), start, stop - start);
+        let mut c = Clip::media(
+            id.clone(),
+            Rational::from_secs_f64(src_in),
+            start,
+            stop - start,
+        );
         c.label = Some(format!("beat cut {}", k + 1));
         if *kind == AssetKind::Image {
-            c.effects.push(Effect::Zoom { from: 1.0, to: 1.08, easing: Easing::EaseInOut });
+            c.effects.push(Effect::Zoom {
+                from: 1.0,
+                to: 1.08,
+                easing: Easing::EaseInOut,
+            });
         }
-        ops.push(Operation::InsertClip { track_id: main.clone(), clip: c });
+        ops.push(Operation::InsertClip {
+            track_id: main.clone(),
+            clip: c,
+        });
     }
     let n = ops.len();
     // Music aligned so the first beat lands on the first cut.
     let audio = ensure_track(st, TrackKind::Audio, "Music")?;
     let music_len = Rational::from_secs_f64(end);
-    let mut mc = Clip::media(music, Rational::from_secs_f64(first.max(0.0)), base, music_len.snap_to_frame(fps));
+    let mut mc = Clip::media(
+        music,
+        Rational::from_secs_f64(first.max(0.0)),
+        base,
+        music_len.snap_to_frame(fps),
+    );
     mc.fade_out = Rational::from_secs_f64(1.5f64.min(end / 4.0));
     mc.label = Some("music".into());
-    let has_music = st.with(|ws| Ok(ws.project.track(&audio).map(|t| t.clips.iter().any(|c| c.asset_id() == Some(music))).unwrap_or(false)))?;
+    let has_music = st.with(|ws| {
+        Ok(ws
+            .project
+            .track(&audio)
+            .map(|t| t.clips.iter().any(|c| c.asset_id() == Some(music)))
+            .unwrap_or(false))
+    })?;
     if !has_music {
-        ops.push(Operation::InsertClip { track_id: audio, clip: mc });
+        ops.push(Operation::InsertClip {
+            track_id: audio,
+            clip: mc,
+        });
     }
-    st.apply(Operation::Batch { label: format!("cut {n} shots to the beat"), ops })?;
-    out(format!("Cut {n} shots to {} BPM (every {every} beats), {:.1}s", beats["bpm"], end), json!({"shots": n, "bpm": beats["bpm"], "duration": end, "drops": drops}))
+    st.apply(Operation::Batch {
+        label: format!("cut {n} shots to the beat"),
+        ops,
+    })?;
+    out(
+        format!(
+            "Cut {n} shots to {} BPM (every {every} beats), {:.1}s",
+            beats["bpm"], end
+        ),
+        json!({"shots": n, "bpm": beats["bpm"], "duration": end, "drops": drops}),
+    )
 }
 
 fn timeline_add_marker(st: &Studio, v: &Value) -> R<Out> {
-    let m = Marker { id: new_id("mk"), time: req_t(v, "time")?, label: s(v, "label").unwrap_or("").into(), color: s(v, "color").map(String::from) };
+    let m = Marker {
+        id: new_id("mk"),
+        time: req_t(v, "time")?,
+        label: s(v, "label").unwrap_or("").into(),
+        color: s(v, "color").map(String::from),
+    };
     st.apply(Operation::AddMarker { marker: m })?;
     out("Marker added", json!({}))
 }
@@ -1026,9 +1684,25 @@ fn fx_list(_st: &Studio, _v: &Value) -> R<Out> {
 }
 
 fn target_clips(st: &Studio, v: &Value) -> R<Vec<String>> {
-    let ids = strs(v, "clip_ids").into_iter().chain(s(v, "clip_id").map(String::from)).collect::<Vec<_>>();
+    let ids = strs(v, "clip_ids")
+        .into_iter()
+        .chain(s(v, "clip_id").map(String::from))
+        .collect::<Vec<_>>();
     if ids.iter().any(|i| i == "all") || (ids.is_empty() && b(v, "all").unwrap_or(false)) {
-        return st.with(|ws| Ok(ws.project.tracks.iter().filter(|t| matches!(t.kind, TrackKind::Video | TrackKind::Overlay)).flat_map(|t| t.clips.iter().filter(|c| c.asset_id().is_some()).map(|c| c.id.clone())).collect()));
+        return st.with(|ws| {
+            Ok(ws
+                .project
+                .tracks
+                .iter()
+                .filter(|t| matches!(t.kind, TrackKind::Video | TrackKind::Overlay))
+                .flat_map(|t| {
+                    t.clips
+                        .iter()
+                        .filter(|c| c.asset_id().is_some())
+                        .map(|c| c.id.clone())
+                })
+                .collect())
+        });
     }
     if ids.is_empty() {
         return Err("give 'clip_id', 'clip_ids', or \"all\"".into());
@@ -1040,23 +1714,36 @@ fn with_clips(st: &Studio, ids: &[String], label: &str, mut f: impl FnMut(&mut C
     let ops = st.with(|ws| {
         ids.iter()
             .map(|id| {
-                let mut c = ws.project.clip(id).cloned().ok_or_else(|| format!("no clip '{id}'"))?;
+                let mut c = ws
+                    .project
+                    .clip(id)
+                    .cloned()
+                    .ok_or_else(|| format!("no clip '{id}'"))?;
                 f(&mut c);
                 Ok(Operation::UpdateClip { clip: c })
             })
             .collect::<R<Vec<_>>>()
     })?;
     let n = ops.len();
-    st.apply(Operation::Batch { label: label.into(), ops })?;
+    st.apply(Operation::Batch {
+        label: label.into(),
+        ops,
+    })?;
     Ok(n)
 }
 
 fn fx_apply(st: &Studio, v: &Value) -> R<Out> {
-    let e: Effect = serde_json::from_value(v.get("effect").cloned().ok_or("give 'effect', e.g. {\"type\":\"vignette\",\"strength\":0.3}")?).map_err(|e| format!("effect: {e}. See fx_list."))?;
+    let e: Effect = serde_json::from_value(
+        v.get("effect")
+            .cloned()
+            .ok_or("give 'effect', e.g. {\"type\":\"vignette\",\"strength\":0.3}")?,
+    )
+    .map_err(|e| format!("effect: {e}. See fx_list."))?;
     let ids = target_clips(st, v)?;
     let n = with_clips(st, &ids, "apply effect", |c| {
         let tag = serde_json::to_value(&e).unwrap()["type"].clone();
-        c.effects.retain(|x| serde_json::to_value(x).unwrap()["type"] != tag);
+        c.effects
+            .retain(|x| serde_json::to_value(x).unwrap()["type"] != tag);
         c.effects.push(e.clone());
     })?;
     out(format!("Applied effect to {n} clips"), json!({}))
@@ -1065,14 +1752,24 @@ fn fx_apply(st: &Studio, v: &Value) -> R<Out> {
 fn fx_remove(st: &Studio, v: &Value) -> R<Out> {
     let ty = req_s(v, "type")?.to_string();
     let ids = target_clips(st, v)?;
-    let n = with_clips(st, &ids, "remove effect", |c| c.effects.retain(|x| serde_json::to_value(x).unwrap()["type"] != json!(ty)))?;
+    let n = with_clips(st, &ids, "remove effect", |c| {
+        c.effects
+            .retain(|x| serde_json::to_value(x).unwrap()["type"] != json!(ty))
+    })?;
     out(format!("Removed '{ty}' from {n} clips"), json!({}))
 }
 
 fn fx_apply_look(st: &Studio, v: &Value) -> R<Out> {
     let name = req_s(v, "name")?.to_string();
     if cm_media::fx::look(&name).is_none() {
-        return Err(format!("unknown look '{name}'. Looks: {}", cm_media::fx::LOOKS.iter().map(|l| l.name).collect::<Vec<_>>().join(", ")));
+        return Err(format!(
+            "unknown look '{name}'. Looks: {}",
+            cm_media::fx::LOOKS
+                .iter()
+                .map(|l| l.name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     let strength = f(v, "strength").unwrap_or(0.85);
     let mut v2 = v.clone();
@@ -1082,9 +1779,15 @@ fn fx_apply_look(st: &Studio, v: &Value) -> R<Out> {
     let ids = target_clips(st, &v2)?;
     let n = with_clips(st, &ids, &format!("look {name}"), |c| {
         c.effects.retain(|x| !matches!(x, Effect::Look { .. }));
-        c.effects.push(Effect::Look { name: name.clone(), strength });
+        c.effects.push(Effect::Look {
+            name: name.clone(),
+            strength,
+        });
     })?;
-    out(format!("Look '{name}' at {:.0}% on {n} clips", strength * 100.0), json!({}))
+    out(
+        format!("Look '{name}' at {:.0}% on {n} clips", strength * 100.0),
+        json!({}),
+    )
 }
 
 fn fx_color_grade(st: &Studio, v: &Value) -> R<Out> {
@@ -1100,7 +1803,8 @@ fn fx_color_grade(st: &Studio, v: &Value) -> R<Out> {
     };
     let ids = target_clips(st, v)?;
     let n = with_clips(st, &ids, "color grade", |c| {
-        c.effects.retain(|x| !matches!(x, Effect::ColorGrade { .. }));
+        c.effects
+            .retain(|x| !matches!(x, Effect::ColorGrade { .. }));
         c.effects.insert(0, g.clone());
     })?;
     out(format!("Graded {n} clips"), json!({}))
@@ -1120,12 +1824,17 @@ fn fx_set_keyframes(st: &Studio, v: &Value) -> R<Out> {
                 property: prop.clone(),
                 time: req_t(k, "time")?,
                 value: f(k, "value").ok_or("keyframe needs 'value'")?,
-                easing: k.get("easing").map(|e| serde_json::from_value(e.clone())).transpose().map_err(|_| "easing: linear, ease_in, ease_out, ease_in_out".to_string())?.unwrap_or_default(),
+                easing: k
+                    .get("easing")
+                    .map(|e| serde_json::from_value(e.clone()))
+                    .transpose()
+                    .map_err(|_| "easing: linear, ease_in, ease_out, ease_in_out".to_string())?
+                    .unwrap_or_default(),
             })
         })
         .collect::<R<_>>()?;
     let n = parsed.len();
-    with_clips(st, &[id.clone()], "keyframes", |c| {
+    with_clips(st, std::slice::from_ref(&id), "keyframes", |c| {
         c.keyframes.retain(|k| k.property != prop);
         c.keyframes.extend(parsed.clone());
     })?;
@@ -1136,14 +1845,30 @@ fn transition_apply(st: &Studio, v: &Value) -> R<Out> {
     let kind = s(v, "kind").unwrap_or("dissolve").to_string();
     let d = t(v, "duration")?.unwrap_or(Rational::new(2, 5));
     let ids = if s(v, "clip_id") == Some("all") || b(v, "all_cuts").unwrap_or(false) {
-        st.with(|ws| Ok(ws.project.main_track().map(|t| t.clips.iter().skip(1).map(|c| c.id.clone()).collect()).unwrap_or_default()))?
+        st.with(|ws| {
+            Ok(ws
+                .project
+                .main_track()
+                .map(|t| t.clips.iter().skip(1).map(|c| c.id.clone()).collect())
+                .unwrap_or_default())
+        })?
     } else {
         target_clips(st, v)?
     };
     let n = with_clips(st, &ids, &format!("transition {kind}"), |c| {
-        c.transition_in = if kind == "cut" || kind == "none" { None } else { Some(Transition { kind: kind.clone(), duration: d.min(c.duration) }) };
+        c.transition_in = if kind == "cut" || kind == "none" {
+            None
+        } else {
+            Some(Transition {
+                kind: kind.clone(),
+                duration: d.min(c.duration),
+            })
+        };
     })?;
-    out(format!("{kind} ({:.2}s) into {n} clips", d.as_f64()), json!({}))
+    out(
+        format!("{kind} ({:.2}s) into {n} clips", d.as_f64()),
+        json!({}),
+    )
 }
 
 // ---------- text / captions ----------
@@ -1151,7 +1876,15 @@ fn transition_apply(st: &Studio, v: &Value) -> R<Out> {
 fn text_add_captions(st: &Studio, v: &Value) -> R<Out> {
     let assets: Vec<String> = match s(v, "asset_id") {
         Some(a) => vec![a.into()],
-        None => st.with(|ws| Ok(ws.project.assets.values().filter(|a| a.analysis.contains_key("transcript")).map(|a| a.id.clone()).collect()))?,
+        None => st.with(|ws| {
+            Ok(ws
+                .project
+                .assets
+                .values()
+                .filter(|a| a.analysis.contains_key("transcript"))
+                .map(|a| a.id.clone())
+                .collect())
+        })?,
     };
     if assets.is_empty() {
         return Err("no transcripts yet: run analyze_transcribe on the speech asset first".into());
@@ -1159,16 +1892,24 @@ fn text_add_captions(st: &Studio, v: &Value) -> R<Out> {
     let mut words = vec![];
     st.with(|ws| {
         for id in &assets {
-            let a = ws.project.assets.get(id).ok_or_else(|| format!("no asset '{id}'"))?;
+            let a = ws
+                .project
+                .assets
+                .get(id)
+                .ok_or_else(|| format!("no asset '{id}'"))?;
             for w in transcript_words(a) {
                 for (t0, t1) in source_to_timeline(&ws.project, id, w.start, w.end) {
-                    words.push(Word { text: w.text.clone(), start: t0, end: t1 });
+                    words.push(Word {
+                        text: w.text.clone(),
+                        start: t0,
+                        end: t1,
+                    });
                 }
             }
         }
         Ok(())
     })?;
-    words.sort_by(|a, b| a.start.cmp(&b.start));
+    words.sort_by_key(|w| w.start);
     if words.is_empty() {
         return Err("the transcribed asset is not on the timeline (or its words fall outside the used ranges)".into());
     }
@@ -1188,16 +1929,38 @@ fn text_add_captions(st: &Studio, v: &Value) -> R<Out> {
     }
     apply_text_overrides(&mut style.text, v)?;
     let n = words.len();
-    let cap = CaptionTrack { id: s(v, "captions_id").map(String::from).unwrap_or_else(|| new_id("cap")), name: "Captions".into(), words, style, hidden: false };
+    let cap = CaptionTrack {
+        id: s(v, "captions_id")
+            .map(String::from)
+            .unwrap_or_else(|| new_id("cap")),
+        name: "Captions".into(),
+        words,
+        style,
+        hidden: false,
+    };
     let id = cap.id.clone();
     st.apply(Operation::SetCaptions { captions: cap })?;
-    out(format!("Captions {id}: {n} words"), json!({"captions_id": id, "words": n}))
+    out(
+        format!("Captions {id}: {n} words"),
+        json!({"captions_id": id, "words": n}),
+    )
 }
 
 fn text_style_captions(st: &Studio, v: &Value) -> R<Out> {
     let mut cap = st.with(|ws| match s(v, "captions_id") {
-        Some(id) => ws.project.captions.iter().find(|c| c.id == id).cloned().ok_or_else(|| format!("no captions '{id}'")),
-        None => ws.project.captions.first().cloned().ok_or_else(|| "no captions yet; text_add_captions first".to_string()),
+        Some(id) => ws
+            .project
+            .captions
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+            .ok_or_else(|| format!("no captions '{id}'")),
+        None => ws
+            .project
+            .captions
+            .first()
+            .cloned()
+            .ok_or_else(|| "no captions yet; text_add_captions first".to_string()),
     })?;
     if let Some(p) = s(v, "preset") {
         cap.style.preset = p.into();
@@ -1219,27 +1982,57 @@ fn text_style_captions(st: &Studio, v: &Value) -> R<Out> {
 
 fn text_set_words(st: &Studio, v: &Value) -> R<Out> {
     // Direct caption authoring/correction: replace the words of a caption track.
-    let words: Vec<Word> = serde_json::from_value(v.get("words").cloned().ok_or("give 'words': [{text,start,end}]")?).map_err(|e| e.to_string())?;
-    let mut cap = st.with(|ws| Ok(match s(v, "captions_id") {
-        Some(id) => ws.project.captions.iter().find(|c| c.id == id).cloned(),
-        None => ws.project.captions.first().cloned(),
-    }))?
-    .unwrap_or(CaptionTrack { id: new_id("cap"), name: "Captions".into(), words: vec![], style: CaptionStyle::default(), hidden: false });
+    let words: Vec<Word> = serde_json::from_value(
+        v.get("words")
+            .cloned()
+            .ok_or("give 'words': [{text,start,end}]")?,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut cap = st
+        .with(|ws| {
+            Ok(match s(v, "captions_id") {
+                Some(id) => ws.project.captions.iter().find(|c| c.id == id).cloned(),
+                None => ws.project.captions.first().cloned(),
+            })
+        })?
+        .unwrap_or(CaptionTrack {
+            id: new_id("cap"),
+            name: "Captions".into(),
+            words: vec![],
+            style: CaptionStyle::default(),
+            hidden: false,
+        });
     let n = words.len();
     cap.words = words;
     let id = cap.id.clone();
     st.apply(Operation::SetCaptions { captions: cap })?;
-    out(format!("Captions {id}: {n} words"), json!({"captions_id": id}))
+    out(
+        format!("Captions {id}: {n} words"),
+        json!({"captions_id": id}),
+    )
 }
 
 // ---------- audio ----------
 
 fn audio_add_music(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
-    let (adur, pdur) = st.with(|ws| Ok((ws.project.assets.get(id).and_then(|a| a.duration).ok_or_else(|| format!("no audio asset '{id}'"))?, ws.project.duration())))?;
+    let (adur, pdur) = st.with(|ws| {
+        Ok((
+            ws.project
+                .assets
+                .get(id)
+                .and_then(|a| a.duration)
+                .ok_or_else(|| format!("no audio asset '{id}'"))?,
+            ws.project.duration(),
+        ))
+    })?;
     let start = t(v, "start")?.unwrap_or(Rational::ZERO);
     let src_in = t(v, "source_in")?.unwrap_or(Rational::ZERO);
-    let want = t(v, "duration")?.unwrap_or(if pdur.is_positive() { pdur - start } else { adur - src_in });
+    let want = t(v, "duration")?.unwrap_or(if pdur.is_positive() {
+        pdur - start
+    } else {
+        adur - src_in
+    });
     let dur = want.min(adur - src_in);
     let track = match s(v, "track_id") {
         Some(t) => t.to_string(),
@@ -1251,7 +2044,14 @@ fn audio_add_music(st: &Studio, v: &Value) -> R<Out> {
     c.fade_out = t(v, "fade_out")?.unwrap_or(Rational::from_secs(2)).min(dur);
     c.label = Some("music".into());
     let cid = place_clip(st, &track, c, false)?;
-    out(format!("Music {cid}: {:.1}s at {} dB", dur.as_f64(), f(v, "gain_db").unwrap_or(-10.0)), json!({"clip_id": cid, "duration": ms(dur)}))
+    out(
+        format!(
+            "Music {cid}: {:.1}s at {} dB",
+            dur.as_f64(),
+            f(v, "gain_db").unwrap_or(-10.0)
+        ),
+        json!({"clip_id": cid, "duration": ms(dur)}),
+    )
 }
 
 fn audio_set_gain(st: &Studio, v: &Value) -> R<Out> {
@@ -1266,8 +2066,21 @@ fn audio_set_gain(st: &Studio, v: &Value) -> R<Out> {
 
 fn audio_duck(st: &Studio, v: &Value) -> R<Out> {
     let on = b(v, "enabled").unwrap_or(true);
-    st.apply(Operation::SetMetadata { key: "ducking".into(), value: Some(if on { "on" } else { "off" }.into()) })?;
-    out(format!("Ducking {}", if on { "on: music dips under dialogue" } else { "off" }), json!({}))
+    st.apply(Operation::SetMetadata {
+        key: "ducking".into(),
+        value: Some(if on { "on" } else { "off" }.into()),
+    })?;
+    out(
+        format!(
+            "Ducking {}",
+            if on {
+                "on: music dips under dialogue"
+            } else {
+                "off"
+            }
+        ),
+        json!({}),
+    )
 }
 
 fn audio_normalize(st: &Studio, v: &Value) -> R<Out> {
@@ -1279,76 +2092,157 @@ fn audio_normalize(st: &Studio, v: &Value) -> R<Out> {
 // ---------- review ----------
 
 fn frame_path(ws: &Workspace, tag: &str) -> PathBuf {
-    ws.cm_dir().join("frames").join(format!("{tag}-{}.jpg", chrono::Utc::now().timestamp_millis()))
+    ws.cm_dir().join("frames").join(format!(
+        "{tag}-{}.jpg",
+        chrono::Utc::now().timestamp_millis()
+    ))
 }
 
 fn review_render_frame(st: &Studio, v: &Value) -> R<Out> {
     let tt = req_t(v, "time")?;
     let scale = f(v, "scale").unwrap_or(0.5);
-    let (p, dir, file) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "frame"))))?;
+    let (p, dir, file) =
+        st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "frame"))))?;
     cm_media::render_frame(&p, &dir, tt, &file, scale, st.fonts_dir.clone()).map_err(media_err)?;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
-    Ok(Out { summary: format!("Frame at {:.2}s", tt.as_f64()), data: json!({"path": file, "url": format!("/files/{rel}")}), image: Some(file) })
+    Ok(Out {
+        summary: format!("Frame at {:.2}s", tt.as_f64()),
+        data: json!({"path": file, "url": format!("/files/{rel}")}),
+        image: Some(file),
+    })
 }
 
 fn review_contact_sheet(st: &Studio, v: &Value) -> R<Out> {
-    let (p, dir, file) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "sheet"))))?;
+    let (p, dir, file) =
+        st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "sheet"))))?;
     let times: Vec<Rational> = match v.get("times").and_then(|t| t.as_array()) {
-        Some(a) => a.iter().filter_map(|x| serde_json::from_value(x.clone()).ok()).collect(),
+        Some(a) => a
+            .iter()
+            .filter_map(|x| serde_json::from_value(x.clone()).ok())
+            .collect(),
         None => {
             // A frame a little into each shot (not on the cut itself).
             let fps = p.settings.fps;
-            p.main_track().map(|t| t.clips.iter().map(|c| (c.start + (c.duration * Rational::new(1, 3)).min(Rational::new(1, 2))).snap_to_frame(fps)).collect()).unwrap_or_default()
+            p.main_track()
+                .map(|t| {
+                    t.clips
+                        .iter()
+                        .map(|c| {
+                            (c.start + (c.duration * Rational::new(1, 3)).min(Rational::new(1, 2)))
+                                .snap_to_frame(fps)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
         }
     };
     cm_media::contact_sheet(&p, &dir, &times, &file, st.fonts_dir.clone()).map_err(media_err)?;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
-    Ok(Out { summary: format!("Contact sheet of {} frames", times.len().min(36)), data: json!({"path": file, "url": format!("/files/{rel}"), "times": times.iter().map(|t| ms(*t)).collect::<Vec<_>>()}), image: Some(file) })
+    Ok(Out {
+        summary: format!("Contact sheet of {} frames", times.len().min(36)),
+        data: json!({"path": file, "url": format!("/files/{rel}"), "times": times.iter().map(|t| ms(*t)).collect::<Vec<_>>()}),
+        image: Some(file),
+    })
 }
 
 fn review_render_preview(st: &Studio, v: &Value) -> R<Out> {
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let a = t(v, "start")?.unwrap_or(Rational::ZERO);
     let b2 = t(v, "end")?.unwrap_or(p.duration());
-    let file = dir.join("renders").join(format!("preview-{}.mp4", chrono::Utc::now().timestamp_millis()));
+    let file = dir.join("renders").join(format!(
+        "preview-{}.mp4",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let r = cm_media::render(
         &p,
-        &cm_media::RenderRequest { range: Some((a, b2)), output: file.clone(), kind: cm_media::Output::Video { codec: cm_media::Codec::H264, quality: cm_media::Quality::Draft }, scale: f(v, "scale").unwrap_or(0.5), loudnorm: true, project_dir: dir, fonts_dir: st.fonts_dir.clone() },
+        &cm_media::RenderRequest {
+            range: Some((a, b2)),
+            output: file.clone(),
+            kind: cm_media::Output::Video {
+                codec: cm_media::Codec::H264,
+                quality: cm_media::Quality::Draft,
+            },
+            scale: f(v, "scale").unwrap_or(0.5),
+            loudnorm: true,
+            project_dir: dir,
+            fonts_dir: st.fonts_dir.clone(),
+        },
     )
     .map_err(media_err)?;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
-    out(format!("Preview {:.1}s rendered in {:.1}s", r.duration, r.seconds_taken), json!({"path": file, "url": format!("/files/{rel}"), "seconds_taken": r.seconds_taken}))
+    out(
+        format!(
+            "Preview {:.1}s rendered in {:.1}s",
+            r.duration, r.seconds_taken
+        ),
+        json!({"path": file, "url": format!("/files/{rel}"), "seconds_taken": r.seconds_taken}),
+    )
 }
 
 fn review_run_critic(st: &Studio, v: &Value) -> R<Out> {
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let render = if b(v, "render").unwrap_or(false) && p.duration().is_positive() {
         let file = dir.join(".cinemind").join("tmp").join("critic.mp4");
-        cm_media::render(&p, &cm_media::RenderRequest { range: None, output: file.clone(), kind: cm_media::Output::Video { codec: cm_media::Codec::H264, quality: cm_media::Quality::Draft }, scale: 0.33, loudnorm: true, project_dir: dir.clone(), fonts_dir: st.fonts_dir.clone() }).map_err(media_err)?;
+        cm_media::render(
+            &p,
+            &cm_media::RenderRequest {
+                range: None,
+                output: file.clone(),
+                kind: cm_media::Output::Video {
+                    codec: cm_media::Codec::H264,
+                    quality: cm_media::Quality::Draft,
+                },
+                scale: 0.33,
+                loudnorm: true,
+                project_dir: dir.clone(),
+                fonts_dir: st.fonts_dir.clone(),
+            },
+        )
+        .map_err(media_err)?;
         Some(file)
     } else {
         None
     };
     let r = cm_critic::report(&p, render.as_deref());
     st.bus.emit(json!({"type": "critic", "report": r}));
-    out(format!("Score {}/100, {} — {} findings", r.score, if r.passed { "PASS" } else { "FAIL" }, r.findings.len()), serde_json::to_value(r).unwrap())
+    out(
+        format!(
+            "Score {}/100, {} — {} findings",
+            r.score,
+            if r.passed { "PASS" } else { "FAIL" },
+            r.findings.len()
+        ),
+        serde_json::to_value(r).unwrap(),
+    )
 }
 
 // ---------- export ----------
 
 fn export_presets(_st: &Studio, _v: &Value) -> R<Out> {
     let v: Vec<Value> = cm_critic::PLATFORMS.iter().map(|p| json!({"platform": p.name, "aspect": p.aspect, "ideal_seconds": p.ideal_s, "lufs": p.lufs})).collect();
-    out("Platform presets; codecs: h264, h265, av1, vp9, prores, gif; quality: draft|standard|high", json!(v))
+    out(
+        "Platform presets; codecs: h264, h265, av1, vp9, prores, gif; quality: draft|standard|high",
+        json!(v),
+    )
 }
 
 fn export_credits(st: &Studio, _v: &Value) -> R<Out> {
-    let (md, path) = st.with(|ws| Ok((cm_assets::credits_markdown(&ws.project), ws.dir.join("credits.md"))))?;
+    let (md, path) = st.with(|ws| {
+        Ok((
+            cm_assets::credits_markdown(&ws.project),
+            ws.dir.join("credits.md"),
+        ))
+    })?;
     std::fs::write(&path, &md).map_err(|e| e.to_string())?;
-    out(format!("Wrote {}", path.display()), json!({"path": path, "markdown": md}))
+    out(
+        format!("Wrote {}", path.display()),
+        json!({"path": path, "markdown": md}),
+    )
 }
 
 fn export_render(st: &Studio, v: &Value) -> R<Out> {
-    let codec = cm_media::Codec::parse(s(v, "codec").unwrap_or("h264")).ok_or("codec: h264, h265, av1, vp9, prores, gif")?;
+    let codec = cm_media::Codec::parse(s(v, "codec").unwrap_or("h264"))
+        .ok_or("codec: h264, h265, av1, vp9, prores, gif")?;
     let quality = match s(v, "quality").unwrap_or("standard") {
         "draft" => cm_media::Quality::Draft,
         "high" => cm_media::Quality::High,
@@ -1356,18 +2250,41 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
     };
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     // Legal gate: block export when licenses are unknown or incompatible.
-    let blockers: Vec<String> = cm_critic::review_project(&p).into_iter().filter(|f| f.category == "legal" && f.severity == cm_critic::Severity::Error).map(|f| f.message).collect();
+    let blockers: Vec<String> = cm_critic::review_project(&p)
+        .into_iter()
+        .filter(|f| f.category == "legal" && f.severity == cm_critic::Severity::Error)
+        .map(|f| f.message)
+        .collect();
     if !blockers.is_empty() && !b(v, "force").unwrap_or(false) {
         return Err(format!("Export blocked by license problems: {}. Fix them (or pass force=true for a private draft).", blockers.join(" ")));
     }
-    let mut aspects: Vec<Option<Aspect>> = strs(v, "aspects").iter().map(|a| Aspect::parse(a).map(Some).ok_or(format!("bad aspect {a}"))).collect::<R<_>>()?;
+    let mut aspects: Vec<Option<Aspect>> = strs(v, "aspects")
+        .iter()
+        .map(|a| Aspect::parse(a).map(Some).ok_or(format!("bad aspect {a}")))
+        .collect::<R<_>>()?;
     if b(v, "all_aspects").unwrap_or(false) {
-        aspects = vec![Some(Aspect::Vertical), Some(Aspect::Square), Some(Aspect::Portrait), Some(Aspect::Landscape)];
+        aspects = vec![
+            Some(Aspect::Vertical),
+            Some(Aspect::Square),
+            Some(Aspect::Portrait),
+            Some(Aspect::Landscape),
+        ];
     }
     if aspects.is_empty() {
         aspects.push(None);
     }
-    let stem = s(v, "name").map(String::from).unwrap_or_else(|| p.name.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect());
+    let stem = s(v, "name").map(String::from).unwrap_or_else(|| {
+        p.name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect()
+    });
     let mut files = vec![];
     for asp in aspects {
         let mut pp = p.clone();
@@ -1382,33 +2299,70 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
         };
         let file = match (s(v, "output"), asp) {
             (Some(o), None) => PathBuf::from(o),
-            _ => dir.join("renders").join(format!("{stem}{tag}.{}", codec.extension())),
+            _ => dir
+                .join("renders")
+                .join(format!("{stem}{tag}.{}", codec.extension())),
         };
         st.bus.emit(json!({"type": "export_started", "file": file}));
-        let r = cm_media::render(&pp, &cm_media::RenderRequest { range: None, output: file.clone(), kind: cm_media::Output::Video { codec, quality }, scale: 1.0, loudnorm: b(v, "loudnorm").unwrap_or(true), project_dir: dir.clone(), fonts_dir: st.fonts_dir.clone() }).map_err(media_err)?;
+        let r = cm_media::render(
+            &pp,
+            &cm_media::RenderRequest {
+                range: None,
+                output: file.clone(),
+                kind: cm_media::Output::Video { codec, quality },
+                scale: 1.0,
+                loudnorm: b(v, "loudnorm").unwrap_or(true),
+                project_dir: dir.clone(),
+                fonts_dir: st.fonts_dir.clone(),
+            },
+        )
+        .map_err(media_err)?;
         let rel = st.with(|ws| Ok(ws.rel(&file)))?;
         files.push(json!({"path": file, "url": format!("/files/{rel}"), "width": r.width, "height": r.height, "duration": r.duration, "seconds_taken": r.seconds_taken}));
     }
     let credits = export_credits(st, &json!({}))?;
     st.bus.emit(json!({"type": "export_done", "files": files}));
-    out(format!("Exported {} file(s) + credits.md", files.len()), json!({"files": files, "credits": credits.data["path"]}))
+    out(
+        format!("Exported {} file(s) + credits.md", files.len()),
+        json!({"files": files, "credits": credits.data["path"]}),
+    )
 }
 
 // ---------- skills ----------
 
 fn skills_list(st: &Studio, _v: &Value) -> R<Out> {
-    out(format!("{} skills", st.skills.len()), serde_json::to_value(&st.skills).unwrap())
+    out(
+        format!("{} skills", st.skills.len()),
+        serde_json::to_value(&st.skills).unwrap(),
+    )
 }
 
 fn skills_read(st: &Studio, v: &Value) -> R<Out> {
     let n = req_s(v, "name")?;
-    let sk = st.skills.iter().find(|s| s.name == n).ok_or_else(|| format!("no skill '{n}'. Call skills_list."))?;
-    out(format!("Skill {n}"), json!({"name": sk.name, "markdown": sk.body, "tools": sk.tools}))
+    let sk = st
+        .skills
+        .iter()
+        .find(|s| s.name == n)
+        .ok_or_else(|| format!("no skill '{n}'. Call skills_list."))?;
+    out(
+        format!("Skill {n}"),
+        json!({"name": sk.name, "markdown": sk.body, "tools": sk.tools}),
+    )
 }
 
 fn skills_recommend(st: &Studio, v: &Value) -> R<Out> {
     let r = cm_skills::recommend(&st.skills, req_s(v, "brief")?);
-    out(format!("Recommended: {}", r.skills.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(", ")), serde_json::to_value(r).unwrap())
+    out(
+        format!(
+            "Recommended: {}",
+            r.skills
+                .iter()
+                .map(|x| x.0.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        serde_json::to_value(r).unwrap(),
+    )
 }
 
 // ---------- UI (operate the editor tab) ----------
@@ -1417,7 +2371,13 @@ const UI_TIMEOUT: Duration = Duration::from_secs(15);
 
 fn ui(st: &Studio, action: &str, v: &Value) -> R<Out> {
     let r = st.ui.request(&st.bus, action, v.clone(), UI_TIMEOUT)?;
-    out(format!("ui {action}: {}", r.get("summary").and_then(|s| s.as_str()).unwrap_or("ok")), r)
+    out(
+        format!(
+            "ui {action}: {}",
+            r.get("summary").and_then(|s| s.as_str()).unwrap_or("ok")
+        ),
+        r,
+    )
 }
 fn ui_navigate(st: &Studio, v: &Value) -> R<Out> {
     ui(st, "navigate", v)
@@ -1444,7 +2404,8 @@ fn ui_point(st: &Studio, v: &Value) -> R<Out> {
     ui(st, "point", v)
 }
 fn ui_say(st: &Studio, v: &Value) -> R<Out> {
-    st.bus.emit(json!({"type": "agent_say", "text": req_s(v, "text")?}));
+    st.bus
+        .emit(json!({"type": "agent_say", "text": req_s(v, "text")?}));
     out("said", json!({}))
 }
 fn ui_seek(st: &Studio, v: &Value) -> R<Out> {
@@ -1455,7 +2416,12 @@ fn ui_seek(st: &Studio, v: &Value) -> R<Out> {
 
 macro_rules! tool {
     ($name:literal, $desc:literal, $schema:expr, $run:expr) => {
-        Tool { name: $name, description: $desc, schema: || $schema, run: $run }
+        Tool {
+            name: $name,
+            description: $desc,
+            schema: || $schema,
+            run: $run,
+        }
     };
 }
 
@@ -1560,11 +2526,16 @@ pub fn registry() -> Vec<Tool> {
 pub fn call(st: &Studio, name: &str, args: &Value, actor: &str) -> R<Out> {
     let tools = registry();
     let tool = tools.iter().find(|t| t.name == name).ok_or_else(|| {
-        let close: Vec<&str> = tools.iter().map(|t| t.name).filter(|n| n.split('_').next() == name.split('_').next()).collect();
+        let close: Vec<&str> = tools
+            .iter()
+            .map(|t| t.name)
+            .filter(|n| n.split('_').next() == name.split('_').next())
+            .collect();
         format!("unknown tool '{name}'. Similar: {}", close.join(", "))
     })?;
     if !name.starts_with("ui_") {
-        st.bus.emit(json!({"type": "tool_started", "tool": name, "actor": actor}));
+        st.bus
+            .emit(json!({"type": "tool_started", "tool": name, "actor": actor}));
     }
     let r = (tool.run)(st, args);
     match &r {

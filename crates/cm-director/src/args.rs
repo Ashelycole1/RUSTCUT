@@ -13,7 +13,10 @@ pub fn req_s<'a>(v: &'a Value, k: &str) -> R<&'a str> {
     s(v, k).ok_or_else(|| format!("missing required string '{k}'"))
 }
 pub fn f(v: &Value, k: &str) -> Option<f64> {
-    v.get(k).and_then(|x| x.as_f64().or_else(|| x.as_str().and_then(|s| s.parse().ok())))
+    v.get(k).and_then(|x| {
+        x.as_f64()
+            .or_else(|| x.as_str().and_then(|s| s.parse().ok()))
+    })
 }
 pub fn b(v: &Value, k: &str) -> Option<bool> {
     v.get(k).and_then(|x| x.as_bool())
@@ -21,7 +24,9 @@ pub fn b(v: &Value, k: &str) -> Option<bool> {
 pub fn t(v: &Value, k: &str) -> R<Option<Rational>> {
     match v.get(k) {
         None | Some(Value::Null) => Ok(None),
-        Some(x) => serde_json::from_value::<Rational>(x.clone()).map(Some).map_err(|e| format!("'{k}': {e}")),
+        Some(x) => serde_json::from_value::<Rational>(x.clone())
+            .map(Some)
+            .map_err(|e| format!("'{k}': {e}")),
     }
 }
 pub fn req_t(v: &Value, k: &str) -> R<Rational> {
@@ -29,7 +34,10 @@ pub fn req_t(v: &Value, k: &str) -> R<Rational> {
 }
 pub fn strs(v: &Value, k: &str) -> Vec<String> {
     match v.get(k) {
-        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(String::from)).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| x.as_str().map(String::from))
+            .collect(),
         Some(Value::String(s)) => vec![s.clone()],
         _ => vec![],
     }

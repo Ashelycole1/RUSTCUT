@@ -110,25 +110,58 @@ pub fn waveform(src: &Path, buckets: usize) -> MediaResult<Vec<f32>> {
         st("f32le"),
         st("-"),
     ])?;
-    let samples: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let samples: Vec<f32> = raw
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
     let buckets = buckets.max(1);
     let per = (samples.len() / buckets).max(1);
-    Ok(samples.chunks(per).take(buckets).map(|c| c.iter().fold(0f32, |m, s| m.max(s.abs())).min(1.0)).collect())
+    Ok(samples
+        .chunks(per)
+        .take(buckets)
+        .map(|c| c.iter().fold(0f32, |m, s| m.max(s.abs())).min(1.0))
+        .collect())
 }
 
 /// Render the composite frame at timeline time `t` to a PNG/JPEG.
-pub fn render_frame(p: &Project, project_dir: &Path, t: Rational, out: &Path, scale: f64, fonts_dir: Option<PathBuf>) -> MediaResult<RenderResult> {
-    let t = t.max(Rational::ZERO).min((p.duration() - Rational::from_frames(1, p.settings.fps)).max(Rational::ZERO));
+pub fn render_frame(
+    p: &Project,
+    project_dir: &Path,
+    t: Rational,
+    out: &Path,
+    scale: f64,
+    fonts_dir: Option<PathBuf>,
+) -> MediaResult<RenderResult> {
+    let t = t
+        .max(Rational::ZERO)
+        .min((p.duration() - Rational::from_frames(1, p.settings.fps)).max(Rational::ZERO));
     render(
         p,
-        &RenderRequest { range: Some((t, t)), output: out.to_path_buf(), kind: Output::Frame, scale, loudnorm: false, project_dir: project_dir.to_path_buf(), fonts_dir },
+        &RenderRequest {
+            range: Some((t, t)),
+            output: out.to_path_buf(),
+            kind: Output::Frame,
+            scale,
+            loudnorm: false,
+            project_dir: project_dir.to_path_buf(),
+            fonts_dir,
+        },
     )
 }
 
 /// Grid of composite frames at the given times (e.g. cut points), so an agent
 /// can see its edit at a glance. Returns the image path.
-pub fn contact_sheet(p: &Project, project_dir: &Path, times: &[Rational], out: &Path, fonts_dir: Option<PathBuf>) -> MediaResult<PathBuf> {
-    let tmp = project_dir.join(".cinemind").join("tmp").join(format!("cs-{}", std::process::id()));
+pub fn contact_sheet(
+    p: &Project,
+    project_dir: &Path,
+    times: &[Rational],
+    out: &Path,
+    fonts_dir: Option<PathBuf>,
+) -> MediaResult<PathBuf> {
+    let tmp = project_dir
+        .join(".cinemind")
+        .join("tmp")
+        .join(format!("cs-{}", std::process::id()));
     std::fs::create_dir_all(&tmp)?;
     let scale = (360.0 / p.settings.width.max(p.settings.height) as f64).min(1.0);
     let times: Vec<Rational> = times.iter().take(36).copied().collect();
@@ -136,7 +169,14 @@ pub fn contact_sheet(p: &Project, project_dir: &Path, times: &[Rational], out: &
         return Err(MediaError::Other("no frames: timeline is empty".into()));
     }
     for (i, t) in times.iter().enumerate() {
-        render_frame(p, project_dir, *t, &tmp.join(format!("cs-{i:03}.png")), scale, fonts_dir.clone())?;
+        render_frame(
+            p,
+            project_dir,
+            *t,
+            &tmp.join(format!("cs-{i:03}.png")),
+            scale,
+            fonts_dir.clone(),
+        )?;
     }
     let n = times.len() as u32;
     let cols = (n as f64).sqrt().ceil() as u32;
@@ -163,7 +203,14 @@ pub fn contact_sheet(p: &Project, project_dir: &Path, times: &[Rational], out: &
 }
 
 /// Generate a synthetic test clip (color bars + tone). Used by tests and the demo.
-pub fn generate_test_clip(out: &Path, seconds: f64, w: u32, h: u32, pattern: &str, freq: u32) -> MediaResult<()> {
+pub fn generate_test_clip(
+    out: &Path,
+    seconds: f64,
+    w: u32,
+    h: u32,
+    pattern: &str,
+    freq: u32,
+) -> MediaResult<()> {
     if let Some(p) = out.parent() {
         std::fs::create_dir_all(p)?;
     }

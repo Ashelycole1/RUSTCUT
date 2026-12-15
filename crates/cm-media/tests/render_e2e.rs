@@ -29,27 +29,83 @@ fn setup(dir: &Path) -> Project {
 
     let main = p.tracks[0].id.clone();
     let mut c0 = Clip::media("a0", r(0.5), r(0.0), r(3.0));
-    c0.effects.push(Effect::Look { name: "teal_orange".into(), strength: 1.0 });
-    c0.effects.push(Effect::Zoom { from: 1.0, to: 1.2, easing: Easing::EaseInOut });
+    c0.effects.push(Effect::Look {
+        name: "teal_orange".into(),
+        strength: 1.0,
+    });
+    c0.effects.push(Effect::Zoom {
+        from: 1.0,
+        to: 1.2,
+        easing: Easing::EaseInOut,
+    });
     let mut c1 = Clip::media("a1", r(0.0), r(3.0), r(3.0));
-    c1.transition_in = Some(Transition { kind: "whip_left".into(), duration: r(0.5) });
+    c1.transition_in = Some(Transition {
+        kind: "whip_left".into(),
+        duration: r(0.5),
+    });
     c1.fit = Fit::BlurFill;
     let mut c2 = Clip::media("a2", r(0.0), r(6.0), r(2.0));
     c2.speed = 1.5;
-    c2.transition_in = Some(Transition { kind: "dissolve".into(), duration: r(0.4) });
+    c2.transition_in = Some(Transition {
+        kind: "dissolve".into(),
+        duration: r(0.4),
+    });
     for c in [c0, c1, c2] {
-        Operation::InsertClip { track_id: main.clone(), clip: c }.apply(&mut p).unwrap();
+        Operation::InsertClip {
+            track_id: main.clone(),
+            clip: c,
+        }
+        .apply(&mut p)
+        .unwrap();
     }
     let titles = p.tracks[1].id.clone();
-    let title = Clip::with_source(ClipSource::Text(TextSpec { text: "Cinemind".into(), style: TextStyle { animation: TextAnimation::Pop, ..Default::default() } }), r(0.2), r(2.0));
-    Operation::InsertClip { track_id: titles, clip: title }.apply(&mut p).unwrap();
+    let title = Clip::with_source(
+        ClipSource::Text(TextSpec {
+            text: "Cinemind".into(),
+            style: TextStyle {
+                animation: TextAnimation::Pop,
+                ..Default::default()
+            },
+        }),
+        r(0.2),
+        r(2.0),
+    );
+    Operation::InsertClip {
+        track_id: titles,
+        clip: title,
+    }
+    .apply(&mut p)
+    .unwrap();
     let music_t = p.tracks[2].id.clone();
     let mut mc = Clip::media("music", r(0.0), r(0.0), r(8.0));
     mc.gain_db = -6.0;
     mc.fade_out = r(1.0);
-    Operation::InsertClip { track_id: music_t, clip: mc }.apply(&mut p).unwrap();
-    let words = ["agents", "edit", "like", "directors"].iter().enumerate().map(|(i, t)| Word { text: t.to_string(), start: r(3.2 + i as f64 * 0.4), end: r(3.55 + i as f64 * 0.4) }).collect();
-    Operation::SetCaptions { captions: CaptionTrack { id: "cap".into(), name: "auto".into(), words, style: CaptionStyle::default(), hidden: false } }.apply(&mut p).unwrap();
+    Operation::InsertClip {
+        track_id: music_t,
+        clip: mc,
+    }
+    .apply(&mut p)
+    .unwrap();
+    let words = ["agents", "edit", "like", "directors"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| Word {
+            text: t.to_string(),
+            start: r(3.2 + i as f64 * 0.4),
+            end: r(3.55 + i as f64 * 0.4),
+        })
+        .collect();
+    Operation::SetCaptions {
+        captions: CaptionTrack {
+            id: "cap".into(),
+            name: "auto".into(),
+            words,
+            style: CaptionStyle::default(),
+            hidden: false,
+        },
+    }
+    .apply(&mut p)
+    .unwrap();
     p
 }
 
@@ -64,7 +120,22 @@ fn renders_full_timeline_and_frames() {
     assert_eq!(p.duration(), r(8.0));
 
     let out = dir.path().join("out.mp4");
-    let res = render(&p, &RenderRequest { range: None, output: out.clone(), kind: Output::Video { codec: Codec::H264, quality: Quality::Draft }, scale: 1.0, loudnorm: true, project_dir: dir.path().into(), fonts_dir: None }).unwrap();
+    let res = render(
+        &p,
+        &RenderRequest {
+            range: None,
+            output: out.clone(),
+            kind: Output::Video {
+                codec: Codec::H264,
+                quality: Quality::Draft,
+            },
+            scale: 1.0,
+            loudnorm: true,
+            project_dir: dir.path().into(),
+            fonts_dir: None,
+        },
+    )
+    .unwrap();
     let a = probe(&out).unwrap();
     let d = a.duration.unwrap().as_f64();
     assert!((d - 8.0).abs() < 0.15, "duration {d}");
@@ -74,7 +145,22 @@ fn renders_full_timeline_and_frames() {
 
     // Range render (preview) in the middle of a transition.
     let part = dir.path().join("part.mp4");
-    render(&p, &RenderRequest { range: Some((r(2.5), r(4.0))), output: part.clone(), kind: Output::Video { codec: Codec::H264, quality: Quality::Draft }, scale: 0.5, loudnorm: false, project_dir: dir.path().into(), fonts_dir: None }).unwrap();
+    render(
+        &p,
+        &RenderRequest {
+            range: Some((r(2.5), r(4.0))),
+            output: part.clone(),
+            kind: Output::Video {
+                codec: Codec::H264,
+                quality: Quality::Draft,
+            },
+            scale: 0.5,
+            loudnorm: false,
+            project_dir: dir.path().into(),
+            fonts_dir: None,
+        },
+    )
+    .unwrap();
     let pa = probe(&part).unwrap();
     assert!((pa.duration.unwrap().as_f64() - 1.5).abs() < 0.15);
 
@@ -84,7 +170,14 @@ fn renders_full_timeline_and_frames() {
         render_frame(&p, dir.path(), r(t), &f, 0.5, None).unwrap();
         assert!(std::fs::metadata(&f).unwrap().len() > 1000);
     }
-    let sheet = contact_sheet(&p, dir.path(), &p.cut_points(), &dir.path().join("sheet.jpg"), None).unwrap();
+    let sheet = contact_sheet(
+        &p,
+        dir.path(),
+        &p.cut_points(),
+        &dir.path().join("sheet.jpg"),
+        None,
+    )
+    .unwrap();
     assert!(sheet.exists());
 
     if std::env::var("CINEMIND_KEEP_TEST_OUTPUT").is_ok() {

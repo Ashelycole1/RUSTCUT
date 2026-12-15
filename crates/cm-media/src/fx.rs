@@ -54,14 +54,30 @@ pub fn ease_expr(var: &str, a: f64, b: f64, easing: Easing) -> String {
 /// project rate, (w, h) the frame size.
 pub fn video_chain(e: &Effect, dur: f64, fps: f64, w: u32, h: u32) -> Option<String> {
     Some(match e {
-        Effect::ColorGrade { exposure, contrast, saturation, temperature, tint, lift, gamma, gain } => {
+        Effect::ColorGrade {
+            exposure,
+            contrast,
+            saturation,
+            temperature,
+            tint,
+            lift,
+            gamma,
+            gain,
+        } => {
             let mut parts = vec![];
             if exposure.abs() > 1e-3 {
-                parts.push(format!("exposure=exposure={:.3}", clamp(*exposure, -3.0, 3.0)));
+                parts.push(format!(
+                    "exposure=exposure={:.3}",
+                    clamp(*exposure, -3.0, 3.0)
+                ));
             }
             if temperature.abs() > 1e-3 {
                 // Positive = warmer image (lower simulated light temperature tint).
-                let k = clamp(6500.0 + 3500.0 * clamp(*temperature, -1.0, 1.0), 1000.0, 40000.0);
+                let k = clamp(
+                    6500.0 + 3500.0 * clamp(*temperature, -1.0, 1.0),
+                    1000.0,
+                    40000.0,
+                );
                 parts.push(format!("colortemperature=temperature={k:.0}:mix=0.8"));
             }
             if tint.abs() > 1e-3 {
@@ -72,14 +88,20 @@ pub fn video_chain(e: &Effect, dur: f64, fps: f64, w: u32, h: u32) -> Option<Str
                 let l = clamp(*lift, -1.0, 1.0) * 0.15;
                 let g = clamp(*gain, -1.0, 1.0) * 0.15;
                 let (x0, y0) = if l >= 0.0 { (0.0, l) } else { (-l, 0.0) };
-                let (x1, y1) = if g >= 0.0 { (1.0 - g, 1.0) } else { (1.0, 1.0 + g) };
+                let (x1, y1) = if g >= 0.0 {
+                    (1.0 - g, 1.0)
+                } else {
+                    (1.0, 1.0 + g)
+                };
                 parts.push(format!("curves=master='{x0:.3}/{y0:.3} {x1:.3}/{y1:.3}'"));
             }
             let c = 1.0 + clamp(*contrast, -1.0, 1.0) * 0.6;
             let s = clamp(1.0 + *saturation, 0.0, 3.0);
             let gm = clamp(1.0 + *gamma * 0.5, 0.1, 10.0);
             if (c - 1.0).abs() > 1e-3 || (s - 1.0).abs() > 1e-3 || (gm - 1.0).abs() > 1e-3 {
-                parts.push(format!("eq=contrast={c:.3}:saturation={s:.3}:gamma={gm:.3}"));
+                parts.push(format!(
+                    "eq=contrast={c:.3}:saturation={s:.3}:gamma={gm:.3}"
+                ));
             }
             if parts.is_empty() {
                 return None;
@@ -98,10 +120,25 @@ pub fn video_chain(e: &Effect, dur: f64, fps: f64, w: u32, h: u32) -> Option<Str
         Effect::Lut { path } => format!("lut3d=file='{}'", filter_path(Path::new(path))),
         Effect::Blur { radius } => format!("gblur=sigma={:.2}", clamp(*radius, 0.0, 200.0)),
         Effect::Sharpen { amount } => format!("unsharp=5:5:{:.2}", clamp(*amount, 0.0, 3.0)),
-        Effect::Vignette { strength } => format!("vignette=angle={:.3}", 0.15 + 0.55 * clamp(*strength, 0.0, 1.0)),
-        Effect::FilmGrain { amount } => format!("noise=alls={:.0}:allf=t+u", 4.0 + 26.0 * clamp(*amount, 0.0, 1.0)),
-        Effect::ChromaKey { color, similarity, blend } => {
-            format!("format=yuva420p,chromakey=color=0x{}:similarity={:.3}:blend={:.3}", color.trim_start_matches('#'), clamp(*similarity, 0.01, 1.0), clamp(*blend, 0.0, 1.0))
+        Effect::Vignette { strength } => format!(
+            "vignette=angle={:.3}",
+            0.15 + 0.55 * clamp(*strength, 0.0, 1.0)
+        ),
+        Effect::FilmGrain { amount } => format!(
+            "noise=alls={:.0}:allf=t+u",
+            4.0 + 26.0 * clamp(*amount, 0.0, 1.0)
+        ),
+        Effect::ChromaKey {
+            color,
+            similarity,
+            blend,
+        } => {
+            format!(
+                "format=yuva420p,chromakey=color=0x{}:similarity={:.3}:blend={:.3}",
+                color.trim_start_matches('#'),
+                clamp(*similarity, 0.01, 1.0),
+                clamp(*blend, 0.0, 1.0)
+            )
         }
         Effect::Letterbox { ratio } => {
             let target_h = (w as f64 / ratio.max(0.1)).min(h as f64);
@@ -181,17 +218,32 @@ pub fn xfade_name(kind: &str) -> &'static str {
 
 /// Transitions the agent can choose from, with when-to-use guidance.
 pub const TRANSITIONS: &[(&str, &str)] = &[
-    ("dissolve", "Soft passage of time or mood blend. Use sparingly; a cut is usually better."),
-    ("fade_black", "Ending a sequence or a big time jump. Classic act break."),
-    ("fade_white", "Flash, memory, revelation, or a hard energy reset."),
+    (
+        "dissolve",
+        "Soft passage of time or mood blend. Use sparingly; a cut is usually better.",
+    ),
+    (
+        "fade_black",
+        "Ending a sequence or a big time jump. Classic act break.",
+    ),
+    (
+        "fade_white",
+        "Flash, memory, revelation, or a hard energy reset.",
+    ),
     ("wipe_left", "Playful scene change, retro feel."),
     ("wipe_right", "Playful scene change, retro feel."),
-    ("slide_left", "Swipe-style move between ideas; social-native."),
+    (
+        "slide_left",
+        "Swipe-style move between ideas; social-native.",
+    ),
     ("slide_up", "Vertical feed energy; next item in a list."),
     ("zoom_in", "Punch into the next idea; energetic short-form."),
     ("circle_open", "Reveal, iris-in, vintage or comic tone."),
     ("whip_left", "Fast whip pan between locations; high energy."),
-    ("whip_right", "Fast whip pan between locations; high energy."),
+    (
+        "whip_right",
+        "Fast whip pan between locations; high energy.",
+    ),
     ("pixelize", "Digital, gaming, tech glitch moment."),
     ("radial", "Clock-wipe, countdowns, time passing."),
     ("glitch", "Slice glitch for music drops and edgy content."),

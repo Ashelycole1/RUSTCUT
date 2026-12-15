@@ -36,7 +36,9 @@ impl std::fmt::Debug for Credential {
 }
 
 fn home() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
 }
 
 /// `~/.cinemind/config.json`.
@@ -45,7 +47,10 @@ pub fn config_path() -> Option<PathBuf> {
 }
 
 pub fn read_config() -> Value {
-    config_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| json!({}))
+    config_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({}))
 }
 
 /// Merge `patch` into the config file (keys with null values are removed).
@@ -70,7 +75,10 @@ fn dotenv(root: &Path, key: &str) -> Option<String> {
         if let Ok(s) = std::fs::read_to_string(root.join(f)) {
             for line in s.lines() {
                 let line = line.trim().trim_start_matches("export ");
-                if let Some(v) = line.strip_prefix(key).and_then(|r| r.trim_start().strip_prefix('=')) {
+                if let Some(v) = line
+                    .strip_prefix(key)
+                    .and_then(|r| r.trim_start().strip_prefix('='))
+                {
                     let v = v.trim().trim_matches('"').trim_matches('\'');
                     if !v.is_empty() {
                         return Some(v.to_string());
@@ -87,16 +95,35 @@ fn dotenv(root: &Path, key: &str) -> Option<String> {
 pub fn find_credential(root: &Path) -> Option<Credential> {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
     if let Some(k) = env("ANTHROPIC_API_KEY") {
-        return Some(Credential { secret: k, bearer: false, source: "env" });
+        return Some(Credential {
+            secret: k,
+            bearer: false,
+            source: "env",
+        });
     }
     if let Some(k) = env("ANTHROPIC_AUTH_TOKEN") {
-        return Some(Credential { secret: k, bearer: true, source: "env" });
+        return Some(Credential {
+            secret: k,
+            bearer: true,
+            source: "env",
+        });
     }
     if let Some(k) = dotenv(root, "ANTHROPIC_API_KEY") {
-        return Some(Credential { secret: k, bearer: false, source: ".env.local" });
+        return Some(Credential {
+            secret: k,
+            bearer: false,
+            source: ".env.local",
+        });
     }
-    if let Some(k) = read_config()["anthropic_api_key"].as_str().filter(|s| !s.is_empty()) {
-        return Some(Credential { secret: k.to_string(), bearer: false, source: "config" });
+    if let Some(k) = read_config()["anthropic_api_key"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+    {
+        return Some(Credential {
+            secret: k.to_string(),
+            bearer: false,
+            source: "config",
+        });
     }
     None
 }
@@ -108,7 +135,11 @@ pub fn key_status(root: &Path) -> Value {
 }
 
 fn model_from_env() -> String {
-    std::env::var("CINEMIND_MODEL").ok().filter(|s| !s.is_empty()).or_else(|| read_config()["model"].as_str().map(String::from)).unwrap_or_else(|| DEFAULT_MODEL.into())
+    std::env::var("CINEMIND_MODEL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .or_else(|| read_config()["model"].as_str().map(String::from))
+        .unwrap_or_else(|| DEFAULT_MODEL.into())
 }
 
 // ---------------------------------------------------------------- transport
@@ -126,8 +157,12 @@ pub struct CurlTransport {
 
 impl CurlTransport {
     pub fn new(cred: Credential) -> Self {
-        let base_url = std::env::var("ANTHROPIC_BASE_URL").unwrap_or_else(|_| "https://api.anthropic.com".into());
-        CurlTransport { cred, base_url: base_url.trim_end_matches('/').to_string() }
+        let base_url = std::env::var("ANTHROPIC_BASE_URL")
+            .unwrap_or_else(|_| "https://api.anthropic.com".into());
+        CurlTransport {
+            cred,
+            base_url: base_url.trim_end_matches('/').to_string(),
+        }
     }
 
     fn once(&self, body: &Value) -> Result<(u16, String), String> {
@@ -135,13 +170,25 @@ impl CurlTransport {
         std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
         let hdr = tmp.join("h");
         let req = tmp.join("b.json");
-        let auth = if self.cred.bearer { format!("Authorization: Bearer {}", self.cred.secret) } else { format!("x-api-key: {}", self.cred.secret) };
+        let auth = if self.cred.bearer {
+            format!("Authorization: Bearer {}", self.cred.secret)
+        } else {
+            format!("x-api-key: {}", self.cred.secret)
+        };
         let headers = format!("{auth}\ncontent-type: application/json\nanthropic-version: {API_VERSION}\nanthropic-beta: {FALLBACK_BETA}\n");
         let r = (|| {
             std::fs::write(&hdr, headers).map_err(|e| e.to_string())?;
             std::fs::write(&req, serde_json::to_vec(body).unwrap()).map_err(|e| e.to_string())?;
             let o = Command::new("curl")
-                .args(["-sS", "--max-time", "900", "-X", "POST", "-w", "\n%{http_code}"])
+                .args([
+                    "-sS",
+                    "--max-time",
+                    "900",
+                    "-X",
+                    "POST",
+                    "-w",
+                    "\n%{http_code}",
+                ])
                 .arg("-H")
                 .arg(format!("@{}", hdr.display()))
                 .arg("--data-binary")
@@ -150,7 +197,10 @@ impl CurlTransport {
                 .output()
                 .map_err(|e| format!("curl not available: {e}"))?;
             if !o.status.success() && o.stdout.is_empty() {
-                return Err(format!("network error: {}", String::from_utf8_lossy(&o.stderr).trim()));
+                return Err(format!(
+                    "network error: {}",
+                    String::from_utf8_lossy(&o.stderr).trim()
+                ));
             }
             let text = String::from_utf8_lossy(&o.stdout).to_string();
             let (b, code) = text.rsplit_once('\n').unwrap_or(("", &text));
@@ -162,7 +212,10 @@ impl CurlTransport {
 }
 
 fn uniq() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
 }
 
 impl Transport for CurlTransport {
@@ -171,9 +224,14 @@ impl Transport for CurlTransport {
         let mut last = String::new();
         for attempt in 0..5 {
             match self.once(body) {
-                Ok((200, b)) => return serde_json::from_str(&b).map_err(|e| format!("bad API response: {e}")),
+                Ok((200, b)) => {
+                    return serde_json::from_str(&b).map_err(|e| format!("bad API response: {e}"))
+                }
                 Ok((code, b)) => {
-                    let msg = serde_json::from_str::<Value>(&b).ok().and_then(|v| v["error"]["message"].as_str().map(String::from)).unwrap_or_else(|| b.chars().take(300).collect());
+                    let msg = serde_json::from_str::<Value>(&b)
+                        .ok()
+                        .and_then(|v| v["error"]["message"].as_str().map(String::from))
+                        .unwrap_or_else(|| b.chars().take(300).collect());
                     last = format!("API {code}: {msg}");
                     if !matches!(code, 0 | 408 | 429 | 500 | 502 | 503 | 504 | 529) {
                         return Err(match code {
@@ -268,7 +326,12 @@ impl Agent {
 
     /// Run one user turn to completion: model ↔ tools until the model stops.
     /// Progress streams to the studio bus as `agent` events.
-    pub fn run(&mut self, st: &Studio, user: &str, cancel: &AtomicBool) -> Result<TurnResult, String> {
+    pub fn run(
+        &mut self,
+        st: &Studio,
+        user: &str,
+        cancel: &AtomicBool,
+    ) -> Result<TurnResult, String> {
         let emit = |kind: &str, extra: Value| {
             let mut e = json!({"type": "agent", "kind": kind});
             if let (Some(o), Some(x)) = (e.as_object_mut(), extra.as_object()) {
@@ -277,14 +340,22 @@ impl Agent {
             st.bus.emit(e);
         };
         let content = format!("{}\n\n{user}", state_note(st));
-        self.messages.push(json!({"role": "user", "content": content}));
+        self.messages
+            .push(json!({"role": "user", "content": content}));
         emit("status", json!({"text": "thinking"}));
 
         let mut final_text = String::new();
         for step in 1..=self.max_steps {
             if cancel.load(Ordering::Relaxed) {
-                emit("done", json!({"text": "Stopped.", "stop_reason": "cancelled"}));
-                return Ok(TurnResult { text: "Stopped.".into(), steps: step - 1, stop_reason: "cancelled".into() });
+                emit(
+                    "done",
+                    json!({"text": "Stopped.", "stop_reason": "cancelled"}),
+                );
+                return Ok(TurnResult {
+                    text: "Stopped.".into(),
+                    steps: step - 1,
+                    stop_reason: "cancelled".into(),
+                });
             }
             let resp = match self.transport.send(&self.request_body()) {
                 Ok(r) => r,
@@ -300,7 +371,8 @@ impl Agent {
             let blocks = resp["content"].as_array().cloned().unwrap_or_default();
             let stop = resp["stop_reason"].as_str().unwrap_or("").to_string();
             // Append the full content unchanged (thinking and fallback blocks included).
-            self.messages.push(json!({"role": "assistant", "content": blocks}));
+            self.messages
+                .push(json!({"role": "assistant", "content": blocks}));
 
             let mut calls = vec![];
             for b in &blocks {
@@ -328,20 +400,31 @@ impl Agent {
 
             match stop.as_str() {
                 "refusal" => {
-                    let why = resp["stop_details"]["explanation"].as_str().unwrap_or("The model declined this request.");
+                    let why = resp["stop_details"]["explanation"]
+                        .as_str()
+                        .unwrap_or("The model declined this request.");
                     emit("done", json!({"text": why, "stop_reason": "refusal"}));
-                    return Ok(TurnResult { text: why.into(), steps: step, stop_reason: stop });
+                    return Ok(TurnResult {
+                        text: why.into(),
+                        steps: step,
+                        stop_reason: stop,
+                    });
                 }
                 "pause_turn" => continue,
                 _ => {}
             }
             if calls.is_empty() {
                 if stop == "max_tokens" {
-                    self.messages.push(json!({"role": "user", "content": "Continue."}));
+                    self.messages
+                        .push(json!({"role": "user", "content": "Continue."}));
                     continue;
                 }
                 emit("done", json!({"text": final_text, "stop_reason": stop}));
-                return Ok(TurnResult { text: final_text, steps: step, stop_reason: stop });
+                return Ok(TurnResult {
+                    text: final_text,
+                    steps: step,
+                    stop_reason: stop,
+                });
             }
 
             // Run every call and return all results in one user message.
@@ -355,33 +438,62 @@ impl Agent {
                     continue;
                 }
                 emit("tool", json!({"id": id, "name": name, "input": input}));
-                let r = if cancel.load(Ordering::Relaxed) { Err("Stopped by the user.".to_string()) } else { crate::tools::call(st, name, &input, "agent") };
+                let r = if cancel.load(Ordering::Relaxed) {
+                    Err("Stopped by the user.".to_string())
+                } else {
+                    crate::tools::call(st, name, &input, "agent")
+                };
                 match r {
                     Ok(o) => {
-                        emit("tool_result", json!({"id": id, "name": name, "ok": true, "summary": o.summary}));
-                        let mut text = format!("{}\n{}", o.summary, serde_json::to_string(&o.data).unwrap_or_default());
+                        emit(
+                            "tool_result",
+                            json!({"id": id, "name": name, "ok": true, "summary": o.summary}),
+                        );
+                        let mut text = format!(
+                            "{}\n{}",
+                            o.summary,
+                            serde_json::to_string(&o.data).unwrap_or_default()
+                        );
                         if text.len() > MAX_RESULT_CHARS {
-                            let cut = (0..=MAX_RESULT_CHARS).rev().find(|i| text.is_char_boundary(*i)).unwrap_or(0);
+                            let cut = (0..=MAX_RESULT_CHARS)
+                                .rev()
+                                .find(|i| text.is_char_boundary(*i))
+                                .unwrap_or(0);
                             text.truncate(cut);
-                            text.push_str("\n…[truncated; use project_inspect or narrower queries]");
+                            text.push_str(
+                                "\n…[truncated; use project_inspect or narrower queries]",
+                            );
                         }
                         let mut content = vec![json!({"type": "text", "text": text})];
                         if let Some(img) = o.image.as_ref().and_then(|p| image_block(p)) {
                             content.push(img);
                         }
-                        results.push(json!({"type": "tool_result", "tool_use_id": id, "content": content}));
+                        results.push(
+                            json!({"type": "tool_result", "tool_use_id": id, "content": content}),
+                        );
                     }
                     Err(e) => {
-                        emit("tool_result", json!({"id": id, "name": name, "ok": false, "summary": e}));
+                        emit(
+                            "tool_result",
+                            json!({"id": id, "name": name, "ok": false, "summary": e}),
+                        );
                         results.push(json!({"type": "tool_result", "tool_use_id": id, "is_error": true, "content": e}));
                     }
                 }
             }
-            self.messages.push(json!({"role": "user", "content": results}));
+            self.messages
+                .push(json!({"role": "user", "content": results}));
         }
-        let t = format!("Stopped after {} steps. Say \"continue\" to keep going.", self.max_steps);
+        let t = format!(
+            "Stopped after {} steps. Say \"continue\" to keep going.",
+            self.max_steps
+        );
         emit("done", json!({"text": t, "stop_reason": "max_steps"}));
-        Ok(TurnResult { text: t, steps: self.max_steps, stop_reason: "max_steps".into() })
+        Ok(TurnResult {
+            text: t,
+            steps: self.max_steps,
+            stop_reason: "max_steps".into(),
+        })
     }
 }
 
@@ -391,7 +503,16 @@ fn state_note(st: &Studio) -> String {
     let proj = st.ws.lock().unwrap().as_ref().map(|ws| {
         let p = &ws.project;
         let clips: usize = p.tracks.iter().map(|t| t.clips.len()).sum();
-        format!("project \"{}\" at {} ({}x{}, {} tracks, {} clips, {} assets)", p.name, ws.file.display(), p.settings.width, p.settings.height, p.tracks.len(), clips, p.assets.len())
+        format!(
+            "project \"{}\" at {} ({}x{}, {} tracks, {} clips, {} assets)",
+            p.name,
+            ws.file.display(),
+            p.settings.width,
+            p.settings.height,
+            p.tracks.len(),
+            clips,
+            p.assets.len()
+        )
     });
     let tabs = *st.ui.tabs.lock().unwrap();
     format!(
@@ -409,7 +530,11 @@ fn image_block(p: &Path) -> Option<Value> {
 
 /// Downscale an image to fit 1024 px and base64 it: `(mime, data)`.
 pub fn encode_image(p: &Path) -> Option<(&'static str, String)> {
-    let tmp = std::env::temp_dir().join(format!("cinemind-img-{}-{}.jpg", std::process::id(), uniq()));
+    let tmp = std::env::temp_dir().join(format!(
+        "cinemind-img-{}-{}.jpg",
+        std::process::id(),
+        uniq()
+    ));
     let scaled = cm_media::ffmpeg::run(&[
         "-y".into(),
         "-i".into(),
@@ -423,7 +548,11 @@ pub fn encode_image(p: &Path) -> Option<(&'static str, String)> {
         tmp.display().to_string(),
     ])
     .is_ok();
-    let (bytes, mime) = if scaled { (std::fs::read(&tmp).ok()?, "image/jpeg") } else { (std::fs::read(p).ok()?, "image/png") };
+    let (bytes, mime) = if scaled {
+        (std::fs::read(&tmp).ok()?, "image/jpeg")
+    } else {
+        (std::fs::read(p).ok()?, "image/png")
+    };
     let _ = std::fs::remove_file(&tmp);
     if bytes.len() > 4_500_000 {
         return None;
@@ -436,11 +565,21 @@ pub fn b64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -449,7 +588,15 @@ pub fn b64(data: &[u8]) -> String {
 mod tests {
     #[test]
     fn base64_matches_rfc4648_vectors() {
-        for (i, o) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")] {
+        for (i, o) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
             assert_eq!(super::b64(i.as_bytes()), o);
         }
     }

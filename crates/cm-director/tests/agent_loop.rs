@@ -31,9 +31,14 @@ fn agent_calls_tools_and_finishes() {
         ]}),
         json!({"stop_reason": "end_turn", "content": [{"type": "text", "text": "Done: vertical project ready."}]}),
     ];
-    let mut agent = Agent::new(Box::new(Scripted { replies, seen: seen.clone() }));
+    let mut agent = Agent::new(Box::new(Scripted {
+        replies,
+        seen: seen.clone(),
+    }));
     let rx = st.bus.subscribe();
-    let r = agent.run(&st, "make me a vertical project", &AtomicBool::new(false)).unwrap();
+    let r = agent
+        .run(&st, "make me a vertical project", &AtomicBool::new(false))
+        .unwrap();
     assert_eq!(r.text, "Done: vertical project ready.");
     assert_eq!(r.steps, 2);
     assert!(st.ws.lock().unwrap().is_some(), "project_create ran");
@@ -44,7 +49,10 @@ fn agent_calls_tools_and_finishes() {
     assert_eq!(first["thinking"]["type"], "adaptive");
     assert!(first.get("temperature").is_none());
     assert!(first["tools"].as_array().unwrap().len() > 60);
-    assert!(first["messages"][0]["content"].as_str().unwrap().contains("<editor_state>"));
+    assert!(first["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("<editor_state>"));
     // Second request: assistant turn echoed unchanged, then ONE user message with both results.
     let msgs = bodies[1]["messages"].as_array().unwrap();
     assert_eq!(msgs[1]["content"][0]["type"], "thinking");
@@ -54,7 +62,12 @@ fn agent_calls_tools_and_finishes() {
     assert!(results[0].get("is_error").is_none());
     assert_eq!(results[1]["is_error"], true);
 
-    let kinds: Vec<String> = rx.try_iter().filter_map(|s| serde_json::from_str::<Value>(&s).ok()).filter(|e| e["type"] == "agent").map(|e| e["kind"].as_str().unwrap().to_string()).collect();
+    let kinds: Vec<String> = rx
+        .try_iter()
+        .filter_map(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|e| e["type"] == "agent")
+        .map(|e| e["kind"].as_str().unwrap().to_string())
+        .collect();
     for k in ["thinking", "text", "tool", "tool_result", "done"] {
         assert!(kinds.iter().any(|x| x == k), "missing {k} in {kinds:?}");
     }

@@ -28,11 +28,21 @@ pub struct Tools {
 }
 
 fn exe(name: &str) -> String {
-    if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
 }
 
 fn works(p: &Path) -> bool {
-    Command::new(p).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new(p)
+        .arg("-version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 fn candidates() -> Vec<PathBuf> {
@@ -47,7 +57,10 @@ fn candidates() -> Vec<PathBuf> {
     }
     // WinGet installs that have not reached this process's PATH yet.
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        let pk = PathBuf::from(local).join("Microsoft").join("WinGet").join("Packages");
+        let pk = PathBuf::from(local)
+            .join("Microsoft")
+            .join("WinGet")
+            .join("Packages");
         if let Ok(rd) = std::fs::read_dir(&pk) {
             for e in rd.flatten() {
                 if e.file_name().to_string_lossy().starts_with("Gyan.FFmpeg") {
@@ -60,7 +73,11 @@ fn candidates() -> Vec<PathBuf> {
             }
         }
     }
-    for p in ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"] {
+    for p in [
+        "/opt/homebrew/bin/ffmpeg",
+        "/usr/local/bin/ffmpeg",
+        "/usr/bin/ffmpeg",
+    ] {
         v.push(PathBuf::from(p));
     }
     v
@@ -74,7 +91,10 @@ pub fn tools() -> MediaResult<&'static Tools> {
             if ff.is_file() && works(&ff) {
                 let probe = ff.with_file_name(exe("ffprobe"));
                 if probe.is_file() {
-                    return Some(Tools { ffmpeg: ff, ffprobe: probe });
+                    return Some(Tools {
+                        ffmpeg: ff,
+                        ffprobe: probe,
+                    });
                 }
             }
         }
@@ -88,14 +108,25 @@ pub fn tools() -> MediaResult<&'static Tools> {
 pub fn version() -> MediaResult<String> {
     let t = tools()?;
     let out = Command::new(&t.ffmpeg).arg("-version").output()?;
-    Ok(String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("").to_string())
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()
+        .unwrap_or("")
+        .to_string())
 }
 
 /// Whether this FFmpeg build has a filter (e.g. "whisper", "subtitles").
 pub fn has_filter(name: &str) -> bool {
     let Ok(t) = tools() else { return false };
-    let Ok(out) = Command::new(&t.ffmpeg).args(["-hide_banner", "-filters"]).output() else { return false };
-    String::from_utf8_lossy(&out.stdout).lines().any(|l| l.split_whitespace().nth(1) == Some(name))
+    let Ok(out) = Command::new(&t.ffmpeg)
+        .args(["-hide_banner", "-filters"])
+        .output()
+    else {
+        return false;
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|l| l.split_whitespace().nth(1) == Some(name))
 }
 
 /// Run ffmpeg with arguments; returns stderr (where FFmpeg writes its logs).
@@ -104,10 +135,22 @@ pub fn run(args: &[String]) -> MediaResult<String> {
     if std::env::var_os("CINEMIND_DEBUG").is_some() {
         eprintln!("[ffmpeg] {}", args.join(" "));
     }
-    let out = Command::new(&t.ffmpeg).arg("-hide_banner").arg("-nostdin").args(args).stdin(Stdio::null()).output()?;
+    let out = Command::new(&t.ffmpeg)
+        .arg("-hide_banner")
+        .arg("-nostdin")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()?;
     let err = String::from_utf8_lossy(&out.stderr).to_string();
     if !out.status.success() {
-        let tail: Vec<&str> = err.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect();
+        let tail: Vec<&str> = err
+            .lines()
+            .rev()
+            .take(25)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         return Err(MediaError::Ffmpeg(tail.join("\n")));
     }
     Ok(err)
@@ -116,10 +159,17 @@ pub fn run(args: &[String]) -> MediaResult<String> {
 /// Run ffmpeg and capture raw stdout bytes (for PCM analysis pipes).
 pub fn run_stdout(args: &[String]) -> MediaResult<Vec<u8>> {
     let t = tools()?;
-    let out = Command::new(&t.ffmpeg).arg("-hide_banner").arg("-nostdin").args(args).stdin(Stdio::null()).output()?;
+    let out = Command::new(&t.ffmpeg)
+        .arg("-hide_banner")
+        .arg("-nostdin")
+        .args(args)
+        .stdin(Stdio::null())
+        .output()?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        return Err(MediaError::Ffmpeg(err.lines().rev().take(15).collect::<Vec<_>>().join("\n")));
+        return Err(MediaError::Ffmpeg(
+            err.lines().rev().take(15).collect::<Vec<_>>().join("\n"),
+        ));
     }
     Ok(out.stdout)
 }

@@ -18,10 +18,15 @@ use std::path::Path;
 
 /// Load a `*.cinemind.json` project.
 pub fn load(path: &Path) -> Result<Project, String> {
-    let s = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let p: Project = serde_json::from_str(&s).map_err(|e| format!("{} is not a valid Cinemind project: {e}", path.display()))?;
+    let s = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let p: Project = serde_json::from_str(&s)
+        .map_err(|e| format!("{} is not a valid Cinemind project: {e}", path.display()))?;
     if p.schema_version > SCHEMA_VERSION {
-        return Err(format!("project schema v{} is newer than this build (v{SCHEMA_VERSION}); update cinemind", p.schema_version));
+        return Err(format!(
+            "project schema v{} is newer than this build (v{SCHEMA_VERSION}); update cinemind",
+            p.schema_version
+        ));
     }
     Ok(p)
 }

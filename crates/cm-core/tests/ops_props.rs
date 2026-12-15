@@ -30,14 +30,26 @@ fn base_project() -> Project {
     }
     let main = p.tracks[0].id.clone();
     for i in 0..3 {
-        let c = Clip::media(format!("a{i}"), Rational::from_secs(1), Rational::from_secs(4 * i), Rational::from_secs(4));
-        Operation::InsertClip { track_id: main.clone(), clip: c }.apply(&mut p).unwrap();
+        let c = Clip::media(
+            format!("a{i}"),
+            Rational::from_secs(1),
+            Rational::from_secs(4 * i),
+            Rational::from_secs(4),
+        );
+        Operation::InsertClip {
+            track_id: main.clone(),
+            clip: c,
+        }
+        .apply(&mut p)
+        .unwrap();
     }
     p
 }
 
 fn no_overlaps(p: &Project) -> bool {
-    p.tracks.iter().all(|t| t.clips.windows(2).all(|w| w[0].end() <= w[1].start))
+    p.tracks
+        .iter()
+        .all(|t| t.clips.windows(2).all(|w| w[0].end() <= w[1].start))
 }
 
 #[derive(Debug, Clone)]
@@ -133,8 +145,18 @@ fn split_keeps_source_continuous() {
 fn overlap_is_rejected_with_actionable_error() {
     let mut p = base_project();
     let main = p.tracks[0].id.clone();
-    let c = Clip::media("a0", Rational::ZERO, Rational::from_secs(1), Rational::from_secs(2));
-    let err = Operation::InsertClip { track_id: main, clip: c }.apply(&mut p).unwrap_err();
+    let c = Clip::media(
+        "a0",
+        Rational::ZERO,
+        Rational::from_secs(1),
+        Rational::from_secs(2),
+    );
+    let err = Operation::InsertClip {
+        track_id: main,
+        clip: c,
+    }
+    .apply(&mut p)
+    .unwrap_err();
     assert!(err.to_string().contains("ripple insert"), "{err}");
 }
 
@@ -143,8 +165,14 @@ fn batch_rolls_back_on_failure() {
     let mut p = base_project();
     let before = p.clone();
     let good = edit::close_gaps(&p, &p.tracks[0].id.clone()).unwrap();
-    let bad = Operation::RemoveClip { clip_id: "nope".into() };
-    let r = Operation::Batch { label: "x".into(), ops: vec![good, bad] }.apply(&mut p);
+    let bad = Operation::RemoveClip {
+        clip_id: "nope".into(),
+    };
+    let r = Operation::Batch {
+        label: "x".into(),
+        ops: vec![good, bad],
+    }
+    .apply(&mut p);
     assert!(r.is_err());
     assert_eq!(p, before);
 }

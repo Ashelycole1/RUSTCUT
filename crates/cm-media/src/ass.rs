@@ -14,11 +14,20 @@ pub fn ass_color(hex: &str) -> String {
 
 fn ts(t: f64) -> String {
     let cs = (t.max(0.0) * 100.0).round() as i64;
-    format!("{}:{:02}:{:02}.{:02}", cs / 360_000, (cs / 6000) % 60, (cs / 100) % 60, cs % 100)
+    format!(
+        "{}:{:02}:{:02}.{:02}",
+        cs / 360_000,
+        (cs / 6000) % 60,
+        (cs / 100) % 60,
+        cs % 100
+    )
 }
 
 fn esc(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('{', "(").replace('}', ")").replace('\n', "\\N")
+    s.replace('\\', "\\\\")
+        .replace('{', "(")
+        .replace('}', ")")
+        .replace('\n', "\\N")
 }
 
 pub struct AssBuilder {
@@ -45,7 +54,12 @@ fn place(pos: TextPosition, w: u32, h: u32) -> (u8, f64, f64) {
 
 impl AssBuilder {
     pub fn new(w: u32, h: u32) -> Self {
-        AssBuilder { w, h, styles: vec![], events: vec![] }
+        AssBuilder {
+            w,
+            h,
+            styles: vec![],
+            events: vec![],
+        }
     }
 
     fn style(&mut self, st: &TextStyle) -> String {
@@ -53,7 +67,11 @@ impl AssBuilder {
         let size = (st.size * self.h as f64).round().max(8.0);
         let k = self.h as f64 / 1080.0;
         let boxed = st.box_color.is_some();
-        let outline_c = if boxed { st.box_color.clone().unwrap() } else { st.outline_color.clone().unwrap_or("#000000".into()) };
+        let outline_c = if boxed {
+            st.box_color.clone().unwrap()
+        } else {
+            st.outline_color.clone().unwrap_or("#000000".into())
+        };
         self.styles.push(format!(
             "Style: {name},{font},{size},{pc},{sc},{oc},{bc},{b},{i},0,0,100,100,{sp:.1},0,{bs},{ol:.1},{sh:.1},5,0,0,0,1",
             font = st.font,
@@ -84,7 +102,10 @@ impl AssBuilder {
                 if e >= 190 {
                     format!("\\fad(0,{fo})")
                 } else if e > 0 {
-                    format!("\\fscx95\\fscy95\\t(0,{},\\fscx100\\fscy100)\\fad(0,{fo})", 190 - e)
+                    format!(
+                        "\\fscx95\\fscy95\\t(0,{},\\fscx100\\fscy100)\\fad(0,{fo})",
+                        190 - e
+                    )
                 } else {
                     format!("\\fscx70\\fscy70\\t(0,110,\\fscx108\\fscy108)\\t(110,190,\\fscx100\\fscy100)\\fad(60,{fo})")
                 }
@@ -95,14 +116,24 @@ impl AssBuilder {
                     format!("\\fad(0,{fo})")
                 } else {
                     let left = 1.0 - e as f64 / 260.0;
-                    format!("\\move({x:.0},{:.0},{x:.0},{y:.0},0,{})\\fad({},{fo})", y + dy * left, 260 - e, (160 - e).max(0))
+                    format!(
+                        "\\move({x:.0},{:.0},{x:.0},{y:.0},0,{})\\fad({},{fo})",
+                        y + dy * left,
+                        260 - e,
+                        (160 - e).max(0)
+                    )
                 }
             }
             TextAnimation::Blur => {
                 if e >= 320 {
                     format!("\\fad(0,{fo})")
                 } else {
-                    format!("\\blur{:.1}\\t(0,{},\\blur0)\\fad({},{fo})", 12.0 * (1.0 - e as f64 / 320.0), 320 - e, (120 - e).max(0))
+                    format!(
+                        "\\blur{:.1}\\t(0,{},\\blur0)\\fad({},{fo})",
+                        12.0 * (1.0 - e as f64 / 320.0),
+                        320 - e,
+                        (120 - e).max(0)
+                    )
                 }
             }
             TextAnimation::Typewriter => format!("\\fad(0,{fo})"),
@@ -116,7 +147,11 @@ impl AssBuilder {
         let (an, x, y) = place(st.position, self.w, self.h);
         let dur_ms = ((end - start) * 1000.0) as i64;
         let e = ((-start).max(0.0) * 1000.0).round() as i64;
-        let txt = if st.uppercase { spec.text.to_uppercase() } else { spec.text.clone() };
+        let txt = if st.uppercase {
+            spec.text.to_uppercase()
+        } else {
+            spec.text.clone()
+        };
         let body = if st.animation == TextAnimation::Typewriter {
             let chars: Vec<char> = txt.chars().collect();
             let per = (dur_ms as f64 * 0.5 / chars.len().max(1) as f64).clamp(20.0, 90.0);
@@ -125,14 +160,25 @@ impl AssBuilder {
                 .enumerate()
                 .map(|(i, c)| {
                     let t0 = ((i as f64 * per) as i64 - e).max(0);
-                    format!("{{\\alpha&HFF&\\t({t0},{},\\alpha&H00&)}}{}", t0 + 1, esc(&c.to_string()))
+                    format!(
+                        "{{\\alpha&HFF&\\t({t0},{},\\alpha&H00&)}}{}",
+                        t0 + 1,
+                        esc(&c.to_string())
+                    )
                 })
                 .collect::<String>()
         } else {
             esc(&txt)
         };
-        let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){}}}", self.anim_tags(st, x, y, dur_ms, e));
-        self.events.push(format!("Dialogue: 1,{},{},{style},,0,0,0,,{tags}{body}", ts(start), ts(end)));
+        let tags = format!(
+            "{{\\an{an}\\pos({x:.0},{y:.0}){}}}",
+            self.anim_tags(st, x, y, dur_ms, e)
+        );
+        self.events.push(format!(
+            "Dialogue: 1,{},{},{style},,0,0,0,,{tags}{body}",
+            ts(start),
+            ts(end)
+        ));
     }
 
     /// Caption track: words are grouped into readable pages, then styled per preset.
@@ -149,28 +195,61 @@ impl AssBuilder {
             if p1 <= 0.0 || p0 >= range_len {
                 continue;
             }
-            let word = |w: &Word| if st.text.uppercase { w.text.to_uppercase() } else { w.text.clone() };
-            let lines = line_break(&page.iter().map(|w| word(w)).collect::<Vec<_>>(), st.max_chars as usize);
+            let word = |w: &Word| {
+                if st.text.uppercase {
+                    w.text.to_uppercase()
+                } else {
+                    w.text.clone()
+                }
+            };
+            let lines = line_break(
+                &page.iter().map(word).collect::<Vec<_>>(),
+                st.max_chars as usize,
+            );
             match st.preset.as_str() {
                 "pop" => {
                     for (i, w) in page.iter().enumerate() {
                         let s = w.start.as_f64() - offset;
-                        let e = page.get(i + 1).map(|n| n.start.as_f64() - offset).unwrap_or(p1).max(s + 0.08);
-                        let pop = if s >= 0.0 { "\\fscx70\\fscy70\\t(0,90,\\fscx112\\fscy112)\\t(90,160,\\fscx100\\fscy100)" } else { "" };
+                        let e = page
+                            .get(i + 1)
+                            .map(|n| n.start.as_f64() - offset)
+                            .unwrap_or(p1)
+                            .max(s + 0.08);
+                        let pop = if s >= 0.0 {
+                            "\\fscx70\\fscy70\\t(0,90,\\fscx112\\fscy112)\\t(90,160,\\fscx100\\fscy100)"
+                        } else {
+                            ""
+                        };
                         let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){pop}}}");
-                        self.events.push(format!("Dialogue: 2,{},{},{style},,0,0,0,,{tags}{}", ts(s), ts(e), esc(&word(w))));
+                        self.events.push(format!(
+                            "Dialogue: 2,{},{},{style},,0,0,0,,{tags}{}",
+                            ts(s),
+                            ts(e),
+                            esc(&word(w))
+                        ));
                     }
                 }
                 "phrase" | "bold_box" => {
                     let text = lines.iter().map(|l| esc(l)).collect::<Vec<_>>().join("\\N");
                     let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0})\\fad(80,80)}}");
-                    self.events.push(format!("Dialogue: 2,{},{},{style},,0,0,0,,{tags}{text}", ts(p0), ts(p1)));
+                    self.events.push(format!(
+                        "Dialogue: 2,{},{},{style},,0,0,0,,{tags}{text}",
+                        ts(p0),
+                        ts(p1)
+                    ));
                 }
                 _ => {
                     // karaoke: whole page visible, active word highlighted and lifted.
                     for (i, w) in page.iter().enumerate() {
-                        let s = if i == 0 { p0 } else { w.start.as_f64() - offset };
-                        let e = page.get(i + 1).map(|n| n.start.as_f64() - offset).unwrap_or(p1);
+                        let s = if i == 0 {
+                            p0
+                        } else {
+                            w.start.as_f64() - offset
+                        };
+                        let e = page
+                            .get(i + 1)
+                            .map(|n| n.start.as_f64() - offset)
+                            .unwrap_or(p1);
                         if e <= s {
                             continue;
                         }
@@ -188,9 +267,18 @@ impl AssBuilder {
                             }
                             out_lines.push(parts.join(" "));
                         }
-                        let intro = if i == 0 && p0 >= 0.0 { "\\fscx85\\fscy85\\t(0,100,\\fscx100\\fscy100)" } else { "" };
+                        let intro = if i == 0 && p0 >= 0.0 {
+                            "\\fscx85\\fscy85\\t(0,100,\\fscx100\\fscy100)"
+                        } else {
+                            ""
+                        };
                         let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){intro}}}");
-                        self.events.push(format!("Dialogue: 2,{},{},{style},,0,0,0,,{tags}{}", ts(s), ts(e), out_lines.join("\\N")));
+                        self.events.push(format!(
+                            "Dialogue: 2,{},{},{style},,0,0,0,,{tags}{}",
+                            ts(s),
+                            ts(e),
+                            out_lines.join("\\N")
+                        ));
                     }
                 }
             }
@@ -221,9 +309,17 @@ pub fn paginate(words: &[Word], max_chars: usize, max_lines: usize) -> Vec<Vec<W
     let mut len = 0usize;
     for w in words {
         let wl = w.text.chars().count() + 1;
-        let gap = cur.last().map(|l: &Word| (w.start - l.end).as_f64()).unwrap_or(0.0);
-        let sentence_end = cur.last().map(|l| l.text.ends_with(['.', '!', '?'])).unwrap_or(false);
-        if !cur.is_empty() && (len + wl > budget || gap > 0.6 || (sentence_end && len > max_chars / 2)) {
+        let gap = cur
+            .last()
+            .map(|l: &Word| (w.start - l.end).as_f64())
+            .unwrap_or(0.0);
+        let sentence_end = cur
+            .last()
+            .map(|l| l.text.ends_with(['.', '!', '?']))
+            .unwrap_or(false);
+        if !cur.is_empty()
+            && (len + wl > budget || gap > 0.6 || (sentence_end && len > max_chars / 2))
+        {
             pages.push(std::mem::take(&mut cur));
             len = 0;
         }
@@ -260,7 +356,11 @@ mod tests {
     use super::*;
 
     fn w(t: &str, a: f64, b: f64) -> Word {
-        Word { text: t.into(), start: Rational::from_secs_f64(a), end: Rational::from_secs_f64(b) }
+        Word {
+            text: t.into(),
+            start: Rational::from_secs_f64(a),
+            end: Rational::from_secs_f64(b),
+        }
     }
 
     #[test]
@@ -271,7 +371,12 @@ mod tests {
 
     #[test]
     fn pages_break_on_pause_and_length() {
-        let words = vec![w("hello", 0.0, 0.3), w("world.", 0.3, 0.6), w("next", 2.0, 2.3), w("page", 2.3, 2.6)];
+        let words = vec![
+            w("hello", 0.0, 0.3),
+            w("world.", 0.3, 0.6),
+            w("next", 2.0, 2.3),
+            w("page", 2.3, 2.6),
+        ];
         let pages = paginate(&words, 20, 2);
         assert_eq!(pages.len(), 2);
     }
@@ -279,7 +384,13 @@ mod tests {
     #[test]
     fn mid_title_frames_are_not_stuck_in_fade_in() {
         // Regression: a preview frame 0.8s into a pop title rendered it invisible.
-        let spec = TextSpec { text: "Hi".into(), style: TextStyle { animation: TextAnimation::Pop, ..Default::default() } };
+        let spec = TextSpec {
+            text: "Hi".into(),
+            style: TextStyle {
+                animation: TextAnimation::Pop,
+                ..Default::default()
+            },
+        };
         let mut b = AssBuilder::new(540, 960);
         b.text(&spec, -0.8, 1.2);
         let s = b.build();
@@ -289,7 +400,13 @@ mod tests {
 
     #[test]
     fn builds_karaoke_script() {
-        let cap = CaptionTrack { id: "c".into(), name: "c".into(), words: vec![w("hi", 0.0, 0.5), w("there", 0.5, 1.0)], style: CaptionStyle::default(), hidden: false };
+        let cap = CaptionTrack {
+            id: "c".into(),
+            name: "c".into(),
+            words: vec![w("hi", 0.0, 0.5), w("there", 0.5, 1.0)],
+            style: CaptionStyle::default(),
+            hidden: false,
+        };
         let mut b = AssBuilder::new(1080, 1920);
         b.captions(&cap, 0.0, 10.0);
         let s = b.build();

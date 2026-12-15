@@ -49,8 +49,21 @@ pub fn parse(text: &str, source: &str) -> Option<Skill> {
     let rest = t.strip_prefix("---")?;
     let end = rest.find("\n---")?;
     let (fm, body) = (&rest[..end], &rest[end + 4..]);
-    let get = |k: &str| fm.lines().find_map(|l| l.strip_prefix(&format!("{k}:")).map(|v| v.trim().to_string())).unwrap_or_default();
-    let list = |k: &str| get(k).split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
+    let get = |k: &str| {
+        fm.lines()
+            .find_map(|l| {
+                l.strip_prefix(&format!("{k}:"))
+                    .map(|v| v.trim().to_string())
+            })
+            .unwrap_or_default()
+    };
+    let list = |k: &str| {
+        get(k)
+            .split(',')
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+    };
     let name = get("name");
     if name.is_empty() {
         return None;
@@ -59,7 +72,11 @@ pub fn parse(text: &str, source: &str) -> Option<Skill> {
         name,
         description: get("description"),
         when_to_use: get("when_to_use"),
-        tools: get("tools").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+        tools: get("tools")
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
         tags: list("tags"),
         body: body.trim().to_string(),
         source: source.into(),
@@ -69,7 +86,10 @@ pub fn parse(text: &str, source: &str) -> Option<Skill> {
 /// All skills: built-in plus any in `extra_dir` (skill packs). Later ones with
 /// the same name override built-ins, so packs can refine core skills.
 pub fn load(extra_dir: Option<&Path>) -> Vec<Skill> {
-    let mut v: Vec<Skill> = BUILTIN.iter().filter_map(|(n, t)| parse(t, &format!("builtin:{n}"))).collect();
+    let mut v: Vec<Skill> = BUILTIN
+        .iter()
+        .filter_map(|(n, t)| parse(t, &format!("builtin:{n}")))
+        .collect();
     if let Some(dir) = extra_dir {
         if let Ok(rd) = std::fs::read_dir(dir) {
             for e in rd.flatten() {
@@ -95,7 +115,11 @@ pub struct Recommendation {
 }
 
 fn words(s: &str) -> Vec<String> {
-    s.to_lowercase().split(|c: char| !c.is_alphanumeric() && c != ':').filter(|w| w.len() > 1).map(String::from).collect()
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != ':')
+        .filter(|w| w.len() > 1)
+        .map(String::from)
+        .collect()
 }
 
 /// Rank skills for a brief by tag/keyword overlap; always include the core
@@ -124,15 +148,36 @@ pub fn recommend(skills: &[Skill], brief: &str) -> Recommendation {
         })
         .collect();
     scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
-    let picked: Vec<(String, f64, String)> = scored.iter().filter(|(sc, _)| *sc > 0.9).take(6).map(|(sc, s)| (s.name.clone(), *sc, s.description.clone())).collect();
-    let picked = if picked.len() < 3 { scored.iter().take(3).map(|(sc, s)| (s.name.clone(), *sc, s.description.clone())).collect() } else { picked };
-    let vertical = bw.iter().any(|w| ["tiktok", "reels", "shorts", "vertical", "9:16", "reel", "short"].contains(&w.as_str()));
+    let picked: Vec<(String, f64, String)> = scored
+        .iter()
+        .filter(|(sc, _)| *sc > 0.9)
+        .take(6)
+        .map(|(sc, s)| (s.name.clone(), *sc, s.description.clone()))
+        .collect();
+    let picked = if picked.len() < 3 {
+        scored
+            .iter()
+            .take(3)
+            .map(|(sc, s)| (s.name.clone(), *sc, s.description.clone()))
+            .collect()
+    } else {
+        picked
+    };
+    let vertical = bw.iter().any(|w| {
+        [
+            "tiktok", "reels", "shorts", "vertical", "9:16", "reel", "short",
+        ]
+        .contains(&w.as_str())
+    });
     let plan_skeleton = format!(
         "# Edit plan\n\n## Brief\n{brief}\n\n## Format\n- Platform / aspect: {}\n- Target length: \n- Pace (avg shot length): \n\n## Hook (0-2s)\n- \n\n## Structure\n1. Hook\n2. \n3. Payoff\n4. Ending (button / loop / CTA)\n\n## Shot list\n| # | Time | Shot | Source | Why |\n|---|---|---|---|---|\n\n## Music\n- Track, BPM, where the drop lands, cut density per section\n\n## Look\n- Grade / look and strength\n\n## Text & captions\n- Caption preset, hook title, lower thirds\n\n## Skills consulted\n{}\n",
         if vertical { "9:16 vertical" } else { "decide from brief" },
         picked.iter().map(|(n, _, _)| format!("- {n}")).collect::<Vec<_>>().join("\n")
     );
-    Recommendation { skills: picked, plan_skeleton }
+    Recommendation {
+        skills: picked,
+        plan_skeleton,
+    }
 }
 
 #[cfg(test)]
@@ -149,7 +194,10 @@ mod tests {
     #[test]
     fn recommends_short_form_for_tiktok() {
         let s = load(None);
-        let r = recommend(&s, "30 second TikTok about my coffee shop with music and captions");
+        let r = recommend(
+            &s,
+            "30 second TikTok about my coffee shop with music and captions",
+        );
         let names: Vec<&str> = r.skills.iter().map(|x| x.0.as_str()).collect();
         assert!(names.contains(&"short-form-playbook"), "{names:?}");
         assert!(r.skills.len() >= 3 && r.skills.len() <= 6);

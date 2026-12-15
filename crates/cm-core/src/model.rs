@@ -116,7 +116,13 @@ pub enum Aspect {
 }
 
 impl Aspect {
-    pub const ALL: [Aspect; 5] = [Aspect::Vertical, Aspect::Square, Aspect::Portrait, Aspect::Landscape, Aspect::Scope];
+    pub const ALL: [Aspect; 5] = [
+        Aspect::Vertical,
+        Aspect::Square,
+        Aspect::Portrait,
+        Aspect::Landscape,
+        Aspect::Scope,
+    ];
     pub fn resolution(self) -> (u32, u32) {
         match self {
             Aspect::Vertical => (1080, 1920),
@@ -247,10 +253,15 @@ impl Track {
         }
     }
     pub fn end(&self) -> Rational {
-        self.clips.iter().map(|c| c.end()).max().unwrap_or(Rational::ZERO)
+        self.clips
+            .iter()
+            .map(|c| c.end())
+            .max()
+            .unwrap_or(Rational::ZERO)
     }
     pub fn sort(&mut self) {
-        self.clips.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
+        self.clips
+            .sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
     }
 }
 
@@ -313,8 +324,20 @@ fn one() -> f64 {
 }
 
 impl Clip {
-    pub fn media(asset_id: impl Into<Id>, source_in: Rational, start: Rational, duration: Rational) -> Self {
-        Clip::with_source(ClipSource::Media { asset_id: asset_id.into(), source_in }, start, duration)
+    pub fn media(
+        asset_id: impl Into<Id>,
+        source_in: Rational,
+        start: Rational,
+        duration: Rational,
+    ) -> Self {
+        Clip::with_source(
+            ClipSource::Media {
+                asset_id: asset_id.into(),
+                source_in,
+            },
+            start,
+            duration,
+        )
     }
     pub fn with_source(source: ClipSource, start: Rational, duration: Rational) -> Self {
         Clip {
@@ -391,7 +414,16 @@ pub struct Transform {
 
 impl Default for Transform {
     fn default() -> Self {
-        Transform { x: 0.0, y: 0.0, scale: 1.0, rotation: 0.0, crop: [0.0; 4], focus: [0.5, 0.5], flip_h: false, flip_v: false }
+        Transform {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            rotation: 0.0,
+            crop: [0.0; 4],
+            focus: [0.5, 0.5],
+            flip_h: false,
+            flip_v: false,
+        }
     }
 }
 
@@ -462,11 +494,21 @@ pub enum Effect {
         strength: f64,
     },
     /// A .cube 3D LUT file.
-    Lut { path: String },
-    Blur { radius: f64 },
-    Sharpen { amount: f64 },
-    Vignette { strength: f64 },
-    FilmGrain { amount: f64 },
+    Lut {
+        path: String,
+    },
+    Blur {
+        radius: f64,
+    },
+    Sharpen {
+        amount: f64,
+    },
+    Vignette {
+        strength: f64,
+    },
+    FilmGrain {
+        amount: f64,
+    },
     ChromaKey {
         color: String,
         #[serde(default = "default_similarity")]
@@ -475,7 +517,9 @@ pub enum Effect {
         blend: f64,
     },
     /// Letterbox bars to a cinematic ratio, e.g. 2.39.
-    Letterbox { ratio: f64 },
+    Letterbox {
+        ratio: f64,
+    },
     /// Slow push-in / pull-out ("Ken Burns"). Scales from `from` to `to` over the clip.
     Zoom {
         from: f64,
@@ -484,13 +528,21 @@ pub enum Effect {
         easing: Easing,
     },
     /// Camera-shake style jitter for impact moments.
-    Shake { intensity: f64 },
+    Shake {
+        intensity: f64,
+    },
     /// RGB split / glitch accent.
-    Glitch { intensity: f64 },
+    Glitch {
+        intensity: f64,
+    },
     /// Audio: EQ preset ("voice_clarity", "warm", "telephone", "bass_cut").
-    AudioEq { preset: String },
+    AudioEq {
+        preset: String,
+    },
     /// Audio: noise reduction strength 0..1.
-    Denoise { strength: f64 },
+    Denoise {
+        strength: f64,
+    },
 }
 
 fn default_similarity() -> f64 {
@@ -604,7 +656,10 @@ pub enum TextPosition {
     /// Captions zone for vertical video (above platform UI).
     CaptionSafe,
     /// Explicit position as frame fractions of the text anchor (center).
-    Custom { x: f64, y: f64 },
+    Custom {
+        x: f64,
+        y: f64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -699,8 +754,19 @@ impl Project {
 
     /// Total length: the end of the last clip or caption.
     pub fn duration(&self) -> Rational {
-        let t = self.tracks.iter().map(|t| t.end()).max().unwrap_or(Rational::ZERO);
-        let c = self.captions.iter().flat_map(|c| c.words.last()).map(|w| w.end).max().unwrap_or(Rational::ZERO);
+        let t = self
+            .tracks
+            .iter()
+            .map(|t| t.end())
+            .max()
+            .unwrap_or(Rational::ZERO);
+        let c = self
+            .captions
+            .iter()
+            .flat_map(|c| c.words.last())
+            .map(|w| w.end)
+            .max()
+            .unwrap_or(Rational::ZERO);
         t.max(c)
     }
 
@@ -712,10 +778,16 @@ impl Project {
     }
     /// Find a clip and the index of its track.
     pub fn find_clip(&self, clip_id: &str) -> Option<(usize, usize)> {
-        self.tracks.iter().enumerate().find_map(|(ti, t)| t.clips.iter().position(|c| c.id == clip_id).map(|ci| (ti, ci)))
+        self.tracks.iter().enumerate().find_map(|(ti, t)| {
+            t.clips
+                .iter()
+                .position(|c| c.id == clip_id)
+                .map(|ci| (ti, ci))
+        })
     }
     pub fn clip(&self, clip_id: &str) -> Option<&Clip> {
-        self.find_clip(clip_id).map(|(t, c)| &self.tracks[t].clips[c])
+        self.find_clip(clip_id)
+            .map(|(t, c)| &self.tracks[t].clips[c])
     }
     /// The main storyline: first video track.
     pub fn main_track(&self) -> Option<&Track> {
@@ -735,7 +807,10 @@ impl Project {
 
     /// Cut points on the main track (clip boundaries), sorted.
     pub fn cut_points(&self) -> Vec<Rational> {
-        let mut v: Vec<Rational> = self.main_track().map(|t| t.clips.iter().map(|c| c.start).collect()).unwrap_or_default();
+        let mut v: Vec<Rational> = self
+            .main_track()
+            .map(|t| t.clips.iter().map(|c| c.start).collect())
+            .unwrap_or_default();
         v.sort();
         v.dedup();
         v

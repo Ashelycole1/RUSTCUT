@@ -11,19 +11,38 @@ const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", 
 pub fn probe(path: &Path) -> MediaResult<Asset> {
     let t = tools()?;
     if !path.is_file() {
-        return Err(MediaError::Probe { path: path.display().to_string(), reason: "file does not exist".into() });
+        return Err(MediaError::Probe {
+            path: path.display().to_string(),
+            reason: "file does not exist".into(),
+        });
     }
     let out = Command::new(&t.ffprobe)
-        .args(["-v", "error", "-show_streams", "-show_format", "-of", "json"])
+        .args([
+            "-v",
+            "error",
+            "-show_streams",
+            "-show_format",
+            "-of",
+            "json",
+        ])
         .arg(path)
         .output()?;
     if !out.status.success() {
-        return Err(MediaError::Probe { path: path.display().to_string(), reason: String::from_utf8_lossy(&out.stderr).trim().to_string() });
+        return Err(MediaError::Probe {
+            path: path.display().to_string(),
+            reason: String::from_utf8_lossy(&out.stderr).trim().to_string(),
+        });
     }
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| MediaError::Other(e.to_string()))?;
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| MediaError::Other(e.to_string()))?;
     let streams = v["streams"].as_array().cloned().unwrap_or_default();
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let video = streams.iter().find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1);
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let video = streams
+        .iter()
+        .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1);
     let audio = streams.iter().find(|s| s["codec_type"] == "audio");
     let is_image = IMAGE_EXT.contains(&ext.as_str());
     let kind = if is_image {
@@ -33,11 +52,24 @@ pub fn probe(path: &Path) -> MediaResult<Asset> {
     } else if audio.is_some() {
         AssetKind::Audio
     } else {
-        return Err(MediaError::Probe { path: path.display().to_string(), reason: "no audio or video streams".into() });
+        return Err(MediaError::Probe {
+            path: path.display().to_string(),
+            reason: "no audio or video streams".into(),
+        });
     };
-    let duration = v["format"]["duration"].as_str().and_then(|d| d.parse::<f64>().ok()).filter(|d| d.is_finite() && *d > 0.0).map(Rational::from_secs_f64);
-    let fps = video.and_then(|s| s["avg_frame_rate"].as_str()).and_then(|r| r.parse::<Rational>().ok()).filter(|r| r.is_positive());
-    let (mut width, mut height) = (video.and_then(|s| s["width"].as_u64()).map(|w| w as u32), video.and_then(|s| s["height"].as_u64()).map(|h| h as u32));
+    let duration = v["format"]["duration"]
+        .as_str()
+        .and_then(|d| d.parse::<f64>().ok())
+        .filter(|d| d.is_finite() && *d > 0.0)
+        .map(Rational::from_secs_f64);
+    let fps = video
+        .and_then(|s| s["avg_frame_rate"].as_str())
+        .and_then(|r| r.parse::<Rational>().ok())
+        .filter(|r| r.is_positive());
+    let (mut width, mut height) = (
+        video.and_then(|s| s["width"].as_u64()).map(|w| w as u32),
+        video.and_then(|s| s["height"].as_u64()).map(|h| h as u32),
+    );
     // Respect rotation metadata (phone footage).
     let rot = video
         .and_then(|s| s["side_data_list"].as_array())
@@ -48,7 +80,10 @@ pub fn probe(path: &Path) -> MediaResult<Asset> {
     }
     Ok(Asset {
         id: new_id("ast"),
-        name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default(),
         kind,
         path: path.to_string_lossy().to_string(),
         duration: if is_image { None } else { duration },

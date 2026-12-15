@@ -61,7 +61,10 @@ pub fn key(name: &str) -> Option<String> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let cfg = PathBuf::from(home).join(".cinemind").join("config.json");
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg).ok()?).ok()?;
-    v["keys"][name].as_str().filter(|s| !s.is_empty()).map(String::from)
+    v["keys"][name]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
 }
 
 fn curl_json(url: &str, header: Option<(&str, &str)>) -> Result<serde_json::Value, String> {
@@ -82,15 +85,28 @@ fn curl_json(url: &str, header: Option<(&str, &str)>) -> Result<serde_json::Valu
     }
     let out = out.map_err(|e| format!("curl not available: {e}"))?;
     if !out.status.success() {
-        return Err(format!("request failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        return Err(format!(
+            "request failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
-    serde_json::from_slice(&out.stdout).map_err(|e| format!("bad JSON from provider: {e}: {}", String::from_utf8_lossy(&out.stdout).chars().take(200).collect::<String>()))
+    serde_json::from_slice(&out.stdout).map_err(|e| {
+        format!(
+            "bad JSON from provider: {e}: {}",
+            String::from_utf8_lossy(&out.stdout)
+                .chars()
+                .take(200)
+                .collect::<String>()
+        )
+    })
 }
 
 fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             b' ' => "+".into(),
             _ => format!("%{b:02X}"),
         })
@@ -101,20 +117,55 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-fn lic(id: &str, provider: &str, author: Option<String>, url: Option<String>, commercial: bool, attribution: bool) -> License {
-    let attr = author.as_ref().map(|a| format!("{} by {a} via {provider}", url.clone().unwrap_or_default()));
-    License { id: id.into(), source_url: url, author, attribution: attr, provider: Some(provider.into()), fetched_at: Some(now()), commercial_ok: commercial, requires_attribution: attribution }
+fn lic(
+    id: &str,
+    provider: &str,
+    author: Option<String>,
+    url: Option<String>,
+    commercial: bool,
+    attribution: bool,
+) -> License {
+    let attr = author
+        .as_ref()
+        .map(|a| format!("{} by {a} via {provider}", url.clone().unwrap_or_default()));
+    License {
+        id: id.into(),
+        source_url: url,
+        author,
+        attribution: attr,
+        provider: Some(provider.into()),
+        fetched_at: Some(now()),
+        commercial_ok: commercial,
+        requires_attribution: attribution,
+    }
 }
 
 /// Creative Commons code (e.g. "by-nc", "cc0") → license record.
-fn cc(code: &str, version: &str, provider: &str, author: Option<String>, url: Option<String>) -> License {
+fn cc(
+    code: &str,
+    version: &str,
+    provider: &str,
+    author: Option<String>,
+    url: Option<String>,
+) -> License {
     let c = code.to_lowercase();
     let id = match c.as_str() {
         "cc0" => "CC0-1.0".to_string(),
         "pdm" => "Public-Domain".to_string(),
-        other => format!("CC-{}-{}", other.to_uppercase(), if version.is_empty() { "4.0" } else { version }),
+        other => format!(
+            "CC-{}-{}",
+            other.to_uppercase(),
+            if version.is_empty() { "4.0" } else { version }
+        ),
     };
-    lic(&id, provider, author, url, !c.contains("nc"), c.starts_with("by"))
+    lic(
+        &id,
+        provider,
+        author,
+        url,
+        !c.contains("nc"),
+        c.starts_with("by"),
+    )
 }
 
 pub struct ProviderInfo {
@@ -133,14 +184,29 @@ pub const PROVIDERS: &[ProviderInfo] = &[
 
 /// Providers usable now (keys present) for a kind.
 pub fn available(kind: &str) -> Vec<&'static ProviderInfo> {
-    PROVIDERS.iter().filter(|p| p.kinds.contains(&kind) || (kind == "music" && p.kinds.contains(&"audio"))).filter(|p| p.key_env.map(|k| key(k).is_some()).unwrap_or(true)).collect()
+    PROVIDERS
+        .iter()
+        .filter(|p| p.kinds.contains(&kind) || (kind == "music" && p.kinds.contains(&"audio")))
+        .filter(|p| p.key_env.map(|k| key(k).is_some()).unwrap_or(true))
+        .collect()
 }
 
 fn pexels(q: &Query) -> Result<Vec<Hit>, String> {
     let k = key("PEXELS_API_KEY").ok_or("PEXELS_API_KEY missing")?;
-    let orient = q.orientation.as_deref().map(|o| format!("&orientation={o}")).unwrap_or_default();
+    let orient = q
+        .orientation
+        .as_deref()
+        .map(|o| format!("&orientation={o}"))
+        .unwrap_or_default();
     if q.kind == "video" {
-        let v = curl_json(&format!("https://api.pexels.com/videos/search?query={}&per_page={}{orient}", enc(&q.query), q.limit), Some(("Authorization", &k)))?;
+        let v = curl_json(
+            &format!(
+                "https://api.pexels.com/videos/search?query={}&per_page={}{orient}",
+                enc(&q.query),
+                q.limit
+            ),
+            Some(("Authorization", &k)),
+        )?;
         Ok(v["videos"]
             .as_array()
             .cloned()
@@ -150,29 +216,63 @@ fn pexels(q: &Query) -> Result<Vec<Hit>, String> {
                 let mut files = x["video_files"].as_array()?.clone();
                 files.retain(|f| f["file_type"] == "video/mp4");
                 // Smallest file that is at least 1080 on the short side, else the largest.
-                files.sort_by_key(|f| f["width"].as_u64().unwrap_or(0) * f["height"].as_u64().unwrap_or(0));
-                let best = files.iter().find(|f| f["width"].as_u64().unwrap_or(0).min(f["height"].as_u64().unwrap_or(0)) >= 1080).or(files.last())?;
+                files.sort_by_key(|f| {
+                    f["width"].as_u64().unwrap_or(0) * f["height"].as_u64().unwrap_or(0)
+                });
+                let best = files
+                    .iter()
+                    .find(|f| {
+                        f["width"]
+                            .as_u64()
+                            .unwrap_or(0)
+                            .min(f["height"].as_u64().unwrap_or(0))
+                            >= 1080
+                    })
+                    .or(files.last())?;
                 let author = x["user"]["name"].as_str().map(String::from);
                 let page = x["url"].as_str().map(String::from);
                 Some(Hit {
                     provider: "pexels".into(),
                     id: x["id"].to_string(),
                     kind: "video".into(),
-                    title: page.clone().unwrap_or_default().rsplit('/').nth(1).unwrap_or("pexels video").replace('-', " "),
+                    title: page
+                        .clone()
+                        .unwrap_or_default()
+                        .rsplit('/')
+                        .nth(1)
+                        .unwrap_or("pexels video")
+                        .replace('-', " "),
                     thumbnail: x["image"].as_str().map(String::from),
-                    preview_url: files.first().and_then(|f| f["link"].as_str()).map(String::from),
+                    preview_url: files
+                        .first()
+                        .and_then(|f| f["link"].as_str())
+                        .map(String::from),
                     download_url: best["link"].as_str()?.to_string(),
                     duration: x["duration"].as_f64(),
                     width: best["width"].as_u64().map(|w| w as u32),
                     height: best["height"].as_u64().map(|h| h as u32),
-                    license: lic("Pexels", "Pexels", author.clone(), page.clone(), true, false),
+                    license: lic(
+                        "Pexels",
+                        "Pexels",
+                        author.clone(),
+                        page.clone(),
+                        true,
+                        false,
+                    ),
                     author,
                     page_url: page,
                 })
             })
             .collect())
     } else {
-        let v = curl_json(&format!("https://api.pexels.com/v1/search?query={}&per_page={}{orient}", enc(&q.query), q.limit), Some(("Authorization", &k)))?;
+        let v = curl_json(
+            &format!(
+                "https://api.pexels.com/v1/search?query={}&per_page={}{orient}",
+                enc(&q.query),
+                q.limit
+            ),
+            Some(("Authorization", &k)),
+        )?;
         Ok(v["photos"]
             .as_array()
             .cloned()
@@ -192,7 +292,14 @@ fn pexels(q: &Query) -> Result<Vec<Hit>, String> {
                     duration: None,
                     width: x["width"].as_u64().map(|w| w as u32),
                     height: x["height"].as_u64().map(|h| h as u32),
-                    license: lic("Pexels", "Pexels", author.clone(), page.clone(), true, false),
+                    license: lic(
+                        "Pexels",
+                        "Pexels",
+                        author.clone(),
+                        page.clone(),
+                        true,
+                        false,
+                    ),
                     author,
                     page_url: page,
                 })
@@ -211,7 +318,11 @@ fn pixabay(q: &Query) -> Result<Vec<Hit>, String> {
     let video = q.kind == "video";
     // Pixabay takes its key as a query parameter; it is not logged anywhere.
     let url = if video {
-        format!("https://pixabay.com/api/videos/?key={k}&q={}&per_page={}&safesearch=true", enc(&q.query), q.limit.max(3))
+        format!(
+            "https://pixabay.com/api/videos/?key={k}&q={}&per_page={}&safesearch=true",
+            enc(&q.query),
+            q.limit.max(3)
+        )
     } else {
         format!("https://pixabay.com/api/?key={k}&q={}&per_page={}&image_type=photo&safesearch=true{orient}", enc(&q.query), q.limit.max(3))
     };
@@ -224,16 +335,29 @@ fn pixabay(q: &Query) -> Result<Vec<Hit>, String> {
         .filter_map(|x| {
             let author = x["user"].as_str().map(String::from);
             let page = x["pageURL"].as_str().map(String::from);
-            let l = lic("Pixabay-Content-License", "Pixabay", author.clone(), page.clone(), true, false);
+            let l = lic(
+                "Pixabay-Content-License",
+                "Pixabay",
+                author.clone(),
+                page.clone(),
+                true,
+                false,
+            );
             if video {
                 let vids = &x["videos"];
-                let best = ["large", "medium", "small"].iter().map(|s| &vids[*s]).find(|f| f["url"].as_str().map(|u| !u.is_empty()).unwrap_or(false))?;
+                let best = ["large", "medium", "small"]
+                    .iter()
+                    .map(|s| &vids[*s])
+                    .find(|f| f["url"].as_str().map(|u| !u.is_empty()).unwrap_or(false))?;
                 Some(Hit {
                     provider: "pixabay".into(),
                     id: x["id"].to_string(),
                     kind: "video".into(),
                     title: x["tags"].as_str().unwrap_or("pixabay video").to_string(),
-                    thumbnail: vids["tiny"]["thumbnail"].as_str().or(vids["small"]["thumbnail"].as_str()).map(String::from),
+                    thumbnail: vids["tiny"]["thumbnail"]
+                        .as_str()
+                        .or(vids["small"]["thumbnail"].as_str())
+                        .map(String::from),
                     preview_url: vids["tiny"]["url"].as_str().map(String::from),
                     download_url: best["url"].as_str()?.to_string(),
                     duration: x["duration"].as_f64(),
@@ -267,8 +391,21 @@ fn pixabay(q: &Query) -> Result<Vec<Hit>, String> {
 fn openverse(q: &Query) -> Result<Vec<Hit>, String> {
     let audio = matches!(q.kind.as_str(), "audio" | "music" | "sfx");
     let ep = if audio { "audio" } else { "images" };
-    let extra = if q.kind == "sfx" { "&category=sound_effect" } else if q.kind == "music" { "&category=music" } else { "" };
-    let v = curl_json(&format!("https://api.openverse.org/v1/{ep}/?q={}&license_type=commercial&page_size={}{extra}", enc(&q.query), q.limit), None)?;
+    let extra = if q.kind == "sfx" {
+        "&category=sound_effect"
+    } else if q.kind == "music" {
+        "&category=music"
+    } else {
+        ""
+    };
+    let v = curl_json(
+        &format!(
+            "https://api.openverse.org/v1/{ep}/?q={}&license_type=commercial&page_size={}{extra}",
+            enc(&q.query),
+            q.limit
+        ),
+        None,
+    )?;
     Ok(v["results"]
         .as_array()
         .cloned()
@@ -277,14 +414,24 @@ fn openverse(q: &Query) -> Result<Vec<Hit>, String> {
         .filter_map(|x| {
             let author = x["creator"].as_str().map(String::from);
             let page = x["foreign_landing_url"].as_str().map(String::from);
-            let mut l = cc(x["license"].as_str().unwrap_or("unknown"), x["license_version"].as_str().unwrap_or(""), "Openverse", author.clone(), page.clone());
+            let mut l = cc(
+                x["license"].as_str().unwrap_or("unknown"),
+                x["license_version"].as_str().unwrap_or(""),
+                "Openverse",
+                author.clone(),
+                page.clone(),
+            );
             if let Some(a) = x["attribution"].as_str() {
                 l.attribution = Some(a.to_string());
             }
             Some(Hit {
                 provider: "openverse".into(),
                 id: x["id"].as_str()?.to_string(),
-                kind: if audio { "audio".into() } else { "image".into() },
+                kind: if audio {
+                    "audio".into()
+                } else {
+                    "image".into()
+                },
                 title: x["title"].as_str().unwrap_or("untitled").to_string(),
                 thumbnail: x["thumbnail"].as_str().map(String::from),
                 preview_url: x["url"].as_str().map(String::from),
@@ -381,16 +528,55 @@ pub fn search(q: &Query) -> (Vec<Hit>, Vec<String>) {
 /// Download a hit into `dir` and append it to the ledger. Returns the file path.
 pub fn fetch(hit: &Hit, dir: &Path, ledger: &Path) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let ext = hit.download_url.split('?').next().and_then(|u| u.rsplit('.').next()).filter(|e| e.len() <= 4).unwrap_or(match hit.kind.as_str() {
-        "video" => "mp4",
-        "audio" => "mp3",
-        _ => "jpg",
-    });
-    let safe: String = hit.title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect::<String>().split('-').filter(|s| !s.is_empty()).take(6).collect::<Vec<_>>().join("-");
-    let file = dir.join(format!("{}-{}-{}.{}", hit.provider, hit.id, safe, ext.to_lowercase()));
+    let ext = hit
+        .download_url
+        .split('?')
+        .next()
+        .and_then(|u| u.rsplit('.').next())
+        .filter(|e| e.len() <= 4)
+        .unwrap_or(match hit.kind.as_str() {
+            "video" => "mp4",
+            "audio" => "mp3",
+            _ => "jpg",
+        });
+    let safe: String = hit
+        .title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .take(6)
+        .collect::<Vec<_>>()
+        .join("-");
+    let file = dir.join(format!(
+        "{}-{}-{}.{}",
+        hit.provider,
+        hit.id,
+        safe,
+        ext.to_lowercase()
+    ));
     if !file.exists() {
         let mut cmd = Command::new("curl");
-        cmd.args(["-sS", "-L", "--fail", "--max-time", "300", "--max-filesize", "800000000", "-A", "cinemind/0.1", "-o"]).arg(&file);
+        cmd.args([
+            "-sS",
+            "-L",
+            "--fail",
+            "--max-time",
+            "300",
+            "--max-filesize",
+            "800000000",
+            "-A",
+            "cinemind/0.1",
+            "-o",
+        ])
+        .arg(&file);
         let hdr = if hit.provider == "freesound" {
             key("FREESOUND_API_KEY").map(|k| {
                 let f = std::env::temp_dir().join(format!("cm-fs-{}", std::process::id()));
@@ -411,16 +597,23 @@ pub fn fetch(hit: &Hit, dir: &Path, ledger: &Path) -> Result<PathBuf, String> {
             return Err(format!("download failed for {}", hit.download_url));
         }
     }
-    let mut entries: Vec<serde_json::Value> = std::fs::read_to_string(ledger).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut entries: Vec<serde_json::Value> = std::fs::read_to_string(ledger)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
     entries.retain(|e| e["file"] != file.display().to_string());
     entries.push(serde_json::json!({ "file": file.display().to_string(), "title": hit.title, "provider": hit.provider, "id": hit.id, "license": hit.license, "page_url": hit.page_url, "author": hit.author }));
-    std::fs::write(ledger, serde_json::to_string_pretty(&entries).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(ledger, serde_json::to_string_pretty(&entries).unwrap())
+        .map_err(|e| e.to_string())?;
     Ok(file)
 }
 
 /// credits.md from asset licenses.
 pub fn credits_markdown(project: &cm_core::Project) -> String {
-    let mut s = format!("# Credits\n\n**{}**\n\nMade with Cinemind.\n\n", project.name);
+    let mut s = format!(
+        "# Credits\n\n**{}**\n\nMade with Cinemind.\n\n",
+        project.name
+    );
     let mut rows = vec![];
     for a in project.assets.values() {
         if let Some(l) = &a.license {
@@ -443,7 +636,13 @@ pub fn credits_markdown(project: &cm_core::Project) -> String {
         s.push_str("| Asset | Author | Source | License | Link |\n|---|---|---|---|---|\n");
         s.push_str(&rows.join("\n"));
         s.push('\n');
-        let attrib: Vec<String> = project.assets.values().filter_map(|a| a.license.as_ref()).filter(|l| l.requires_attribution).filter_map(|l| l.attribution.clone()).collect();
+        let attrib: Vec<String> = project
+            .assets
+            .values()
+            .filter_map(|a| a.license.as_ref())
+            .filter(|l| l.requires_attribution)
+            .filter_map(|l| l.attribution.clone())
+            .collect();
         if !attrib.is_empty() {
             s.push_str("\n## Required attributions\n\n");
             for a in attrib {

@@ -55,13 +55,18 @@ impl Args {
         Args { pos, flags }
     }
     fn flag(&self, k: &str) -> Option<&str> {
-        self.flags.iter().find(|(n, _)| n == k).and_then(|(_, v)| v.as_deref())
+        self.flags
+            .iter()
+            .find(|(n, _)| n == k)
+            .and_then(|(_, v)| v.as_deref())
     }
     fn has(&self, k: &str) -> bool {
         self.flags.iter().any(|(n, _)| n == k)
     }
     fn port(&self) -> u16 {
-        self.flag("port").and_then(|p| p.parse().ok()).unwrap_or(DEFAULT_PORT)
+        self.flag("port")
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(DEFAULT_PORT)
     }
 }
 
@@ -115,7 +120,9 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             eprintln!("Cinemind is running at {url}  (Ctrl+C to stop)");
             let k = agent::key_status(&root());
             if k["configured"] != true {
-                eprintln!("  In-app agent: add an Anthropic key in Settings or run `cinemind key set`.");
+                eprintln!(
+                    "  In-app agent: add an Anthropic key in Settings or run `cinemind key set`."
+                );
             }
             eprintln!("  Agents: `cinemind mcp` connects Claude Code to this editor.");
             if a.has("open") {
@@ -130,7 +137,10 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         "agent" => {
             let msg = a.pos.join(" ");
             if msg.trim().is_empty() {
-                return Err("say what you want, e.g. cinemind agent \"cut my clips into a 30s reel\"".into());
+                return Err(
+                    "say what you want, e.g. cinemind agent \"cut my clips into a 30s reel\""
+                        .into(),
+                );
             }
             let st = studio_with(a.flag("project"))?;
             let mut ag = agent::Agent::from_env(&root())?;
@@ -142,10 +152,25 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                         continue;
                     }
                     match v["kind"].as_str().unwrap_or("") {
-                        "thinking" => eprintln!("\x1b[2m· {}\x1b[0m", first_line(v["text"].as_str().unwrap_or(""))),
+                        "thinking" => eprintln!(
+                            "\x1b[2m· {}\x1b[0m",
+                            first_line(v["text"].as_str().unwrap_or(""))
+                        ),
                         "text" => println!("\n{}", v["text"].as_str().unwrap_or("")),
-                        "tool" => eprintln!("\x1b[36m→ {}\x1b[0m {}", v["name"].as_str().unwrap_or(""), short(&v["input"])),
-                        "tool_result" => eprintln!("  {} {}", if v["ok"] == true { "\x1b[32m✓\x1b[0m" } else { "\x1b[31m✗\x1b[0m" }, first_line(v["summary"].as_str().unwrap_or(""))),
+                        "tool" => eprintln!(
+                            "\x1b[36m→ {}\x1b[0m {}",
+                            v["name"].as_str().unwrap_or(""),
+                            short(&v["input"])
+                        ),
+                        "tool_result" => eprintln!(
+                            "  {} {}",
+                            if v["ok"] == true {
+                                "\x1b[32m✓\x1b[0m"
+                            } else {
+                                "\x1b[31m✗\x1b[0m"
+                            },
+                            first_line(v["summary"].as_str().unwrap_or(""))
+                        ),
                         "error" => eprintln!("\x1b[31m{}\x1b[0m", v["text"].as_str().unwrap_or("")),
                         _ => {}
                     }
@@ -158,7 +183,11 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         }
         "demo" => {
             let dir = PathBuf::from(a.flag("dir").unwrap_or("cinemind-demo"));
-            eprintln!("Building the demo in {} (generates media, edits, critiques{})…", dir.display(), if a.has("no-export") { "" } else { ", exports" });
+            eprintln!(
+                "Building the demo in {} (generates media, edits, critiques{})…",
+                dir.display(),
+                if a.has("no-export") { "" } else { ", exports" }
+            );
             let st = Studio::new(root());
             let v = cm_director::run_demo(&st, &dir, !a.has("no-export"))?;
             println!("{}", serde_json::to_string_pretty(&v).unwrap());
@@ -176,13 +205,27 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         }
         "inspect" => {
             let st = studio_with(Some(a.pos.first().ok_or("project path required")?))?;
-            print_out(&cm_director::call(&st, "project_inspect", &json!({}), "user")?);
+            print_out(&cm_director::call(
+                &st,
+                "project_inspect",
+                &json!({}),
+                "user",
+            )?);
             Ok(())
         }
         "frame" => {
             let st = studio_with(Some(a.pos.first().ok_or("project path required")?))?;
-            let t: f64 = a.pos.get(1).and_then(|s| s.parse().ok()).ok_or("time in seconds required")?;
-            let o = cm_director::call(&st, "review_render_frame", &json!({"time": t, "scale": 1.0}), "user")?;
+            let t: f64 = a
+                .pos
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("time in seconds required")?;
+            let o = cm_director::call(
+                &st,
+                "review_render_frame",
+                &json!({"time": t, "scale": 1.0}),
+                "user",
+            )?;
             if let (Some(src), Some(out)) = (&o.image, a.flag("out")) {
                 std::fs::copy(src, out).map_err(|e| e.to_string())?;
                 println!("{out}");
@@ -214,7 +257,9 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         "call" => {
             let name = a.pos.first().ok_or("tool name required")?;
             let args: Value = match a.pos.get(1) {
-                Some(j) => serde_json::from_str(j).map_err(|e| format!("args must be JSON: {e}"))?,
+                Some(j) => {
+                    serde_json::from_str(j).map_err(|e| format!("args must be JSON: {e}"))?
+                }
                 None => json!({}),
             };
             let st = studio_with(a.flag("project"))?;
@@ -223,9 +268,16 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         }
         "key" => match a.pos.first().map(|s| s.as_str()).unwrap_or("status") {
             "set" => {
-                eprintln!("Paste your Anthropic API key and press Enter (it is stored in {}):", agent::config_path().map(|p| p.display().to_string()).unwrap_or_default());
+                eprintln!(
+                    "Paste your Anthropic API key and press Enter (it is stored in {}):",
+                    agent::config_path()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default()
+                );
                 let mut k = String::new();
-                std::io::stdin().read_line(&mut k).map_err(|e| e.to_string())?;
+                std::io::stdin()
+                    .read_line(&mut k)
+                    .map_err(|e| e.to_string())?;
                 let k = k.trim();
                 if k.len() < 20 {
                     return Err("that does not look like an API key".into());
@@ -240,7 +292,10 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 Ok(())
             }
             _ => {
-                println!("{}", serde_json::to_string_pretty(&agent::key_status(&root())).unwrap());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&agent::key_status(&root())).unwrap()
+                );
                 Ok(())
             }
         },
@@ -248,16 +303,31 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         "setup" => match a.pos.first().map(|s| s.as_str()) {
             Some("whisper") => {
                 let size = a.pos.get(1).map(|s| s.as_str()).unwrap_or("base");
-                if !matches!(size, "tiny" | "base" | "small" | "tiny.en" | "base.en" | "small.en") {
+                if !matches!(
+                    size,
+                    "tiny" | "base" | "small" | "tiny.en" | "base.en" | "small.en"
+                ) {
                     return Err("model must be tiny, base or small (optionally .en)".into());
                 }
                 let dir = cm_analysis::transcribe::models_dir();
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                 let out = dir.join(format!("ggml-{size}.bin"));
-                let url = format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{size}.bin");
+                let url = format!(
+                    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{size}.bin"
+                );
                 eprintln!("Downloading {url}\n  → {}", out.display());
-                let ok = std::process::Command::new("curl").args(["-L", "--fail", "-o"]).arg(&out).arg(&url).status().map(|s| s.success()).unwrap_or(false);
-                if ok { Ok(()) } else { Err("download failed".into()) }
+                let ok = std::process::Command::new("curl")
+                    .args(["-L", "--fail", "-o"])
+                    .arg(&out)
+                    .arg(&url)
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false);
+                if ok {
+                    Ok(())
+                } else {
+                    Err("download failed".into())
+                }
             }
             _ => Err("usage: cinemind setup whisper [tiny|base|small]".into()),
         },
@@ -266,27 +336,79 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
 }
 
 fn doctor() -> Result<(), String> {
-    let mark = |ok: bool| if ok { "\x1b[32m✓\x1b[0m" } else { "\x1b[33m!\x1b[0m" };
+    let mark = |ok: bool| {
+        if ok {
+            "\x1b[32m✓\x1b[0m"
+        } else {
+            "\x1b[33m!\x1b[0m"
+        }
+    };
     let ff = cm_media::tools();
-    println!("{} ffmpeg      {}", mark(ff.is_ok()), match &ff { Ok(t) => t.ffmpeg.display().to_string(), Err(e) => e.to_string() });
+    println!(
+        "{} ffmpeg      {}",
+        mark(ff.is_ok()),
+        match &ff {
+            Ok(t) => t.ffmpeg.display().to_string(),
+            Err(e) => e.to_string(),
+        }
+    );
     if ff.is_ok() {
         println!("  {}", cm_media::version().unwrap_or_default());
-        for f in ["subtitles", "xfade", "loudnorm", "sidechaincompress", "lut3d", "whisper", "zscale"] {
+        for f in [
+            "subtitles",
+            "xfade",
+            "loudnorm",
+            "sidechaincompress",
+            "lut3d",
+            "whisper",
+            "zscale",
+        ] {
             println!("  {} filter {f}", mark(cm_media::has_filter(f)));
         }
     }
     let model = cm_analysis::transcribe::find_model();
-    println!("{} whisper     {}", mark(model.is_some() || cm_media::has_filter("whisper")), model.map(|m| m.display().to_string()).unwrap_or_else(|| "no local model (run `cinemind setup whisper`)".into()));
+    println!(
+        "{} whisper     {}",
+        mark(model.is_some() || cm_media::has_filter("whisper")),
+        model
+            .map(|m| m.display().to_string())
+            .unwrap_or_else(|| "no local model (run `cinemind setup whisper`)".into())
+    );
     let k = agent::key_status(&root());
-    println!("{} agent key   {}", mark(k["configured"] == true), if k["configured"] == true { format!("from {} · model {}", k["source"].as_str().unwrap_or(""), k["model"].as_str().unwrap_or("")) } else { "not set (optional; `cinemind key set`)".into() });
-    let curl = std::process::Command::new("curl").arg("--version").output().is_ok();
-    println!("{} curl        {}", mark(curl), if curl { "available (agent + stock assets)" } else { "missing" });
+    println!(
+        "{} agent key   {}",
+        mark(k["configured"] == true),
+        if k["configured"] == true {
+            format!(
+                "from {} · model {}",
+                k["source"].as_str().unwrap_or(""),
+                k["model"].as_str().unwrap_or("")
+            )
+        } else {
+            "not set (optional; `cinemind key set`)".into()
+        }
+    );
+    let curl = std::process::Command::new("curl")
+        .arg("--version")
+        .output()
+        .is_ok();
+    println!(
+        "{} curl        {}",
+        mark(curl),
+        if curl {
+            "available (agent + stock assets)"
+        } else {
+            "missing"
+        }
+    );
     Ok(())
 }
 
 fn open_browser(url: &str) {
     let r = if cfg!(windows) {
-        std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn()
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", url])
+            .spawn()
     } else if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url).spawn()
     } else {
@@ -299,10 +421,18 @@ fn open_browser(url: &str) {
 
 fn first_line(s: &str) -> String {
     let l = s.lines().next().unwrap_or("");
-    if l.chars().count() > 140 { format!("{}…", l.chars().take(140).collect::<String>()) } else { l.to_string() }
+    if l.chars().count() > 140 {
+        format!("{}…", l.chars().take(140).collect::<String>())
+    } else {
+        l.to_string()
+    }
 }
 
 fn short(v: &Value) -> String {
     let s = v.to_string();
-    if s.chars().count() > 120 { format!("{}…", s.chars().take(120).collect::<String>()) } else { s }
+    if s.chars().count() > 120 {
+        format!("{}…", s.chars().take(120).collect::<String>())
+    } else {
+        s
+    }
 }
