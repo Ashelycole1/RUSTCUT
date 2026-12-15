@@ -1,0 +1,22 @@
+[package]
+name = "cm-director"
+description = "Cinemind director: the curated agent tool set over the engine, studio state, events and UI bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+cm-core.workspace = true
+cm-media.workspace = true
+cm-analysis.workspace = true
+cm-critic.workspace = true
+cm-skills.workspace = true
+cm-assets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
