@@ -291,7 +291,7 @@ fn update_asset_analysis(st: &Studio, asset_id: &str, key: &str, value: Value) -
             .ok_or_else(|| format!("no asset '{asset_id}'"))
     })?;
     a.analysis.insert(key.into(), value);
-    st.apply(Operation::UpdateAsset { asset: a })
+    st.apply_untracked(Operation::UpdateAsset { asset: a })
 }
 
 /// Snap a clip's two edges to frames, not its start and length separately, so
@@ -739,7 +739,8 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
                     }) {
                         asset.proxy = Some(format!(".cinemind/proxies/{job_id}.mp4"));
                         asset.analysis.insert("scene_scores".into(), json!(scores));
-                        let _ = st.apply(Operation::UpdateAsset { asset });
+                        let _ = st.apply_untracked(Operation::UpdateAsset { asset });
+                        st.changed("proxy ready");
                     }
                     st.bus.emit(json!({"type": "proxy_ready", "asset_id": job_id, "seconds": t0.elapsed().as_secs_f64()}));
                 }
@@ -943,8 +944,29 @@ fn analyze_transcribe(st: &Studio, v: &Value) -> R<Out> {
             ws.cm_dir().join("tmp").join(format!("asr-{id}")),
         ))
     })?;
-    let tr =
-        cm_analysis::transcribe::transcribe(&path, s(v, "language"), &work).map_err(media_err)?;
+    let tr = match (f(v, "start"), f(v, "end")) {
+        // A section: transcribe just that and merge it into what we have.
+        (Some(a), Some(b)) if b > a => {
+            let sec =
+                cm_analysis::transcribe::transcribe_range(&path, a, b, s(v, "language"), &work)
+                    .map_err(media_err)?;
+            let old = st.with(|ws| {
+                Ok(ws
+                    .project
+                    .assets
+                    .get(id)
+                    .and_then(|x| x.analysis.get("transcript").cloned()))
+            })?;
+            cm_analysis::transcribe::merge_section(
+                old.and_then(|o| serde_json::from_value(o).ok()),
+                sec,
+                a,
+                b,
+            )
+        }
+        _ => cm_analysis::transcribe::transcribe(&path, s(v, "language"), &work)
+            .map_err(media_err)?,
+    };
     let n = tr.words.len();
     let preview: String = tr.text.chars().take(400).collect();
     update_asset_analysis(st, id, "transcript", serde_json::to_value(&tr).unwrap())?;
@@ -2822,7 +2844,7 @@ pub fn registry() -> Vec<Tool> {
         tool!("assets_set_license", "Record the license of media you imported yourself (a film, a friend's footage, your own clips), so the critic's legal check and credits.md are right. Undoable.", obj(vec![("asset_id", st("asset"), true), ("license", st("CC0, CC-BY-4.0, CC-BY-SA-4.0, CC-BY-NC-4.0, Public-Domain or Own"), true), ("author", st("who made it"), false), ("source_url", st("where it came from"), false), ("title", st("the work's title, used in credits"), false), ("attribution", st("exact credit line, if the license asks for one"), false)]), assets_set_license),
         tool!("assets_fetch", "Download search hits into the project and record their licenses in the ledger.", obj(vec![("refs", arr("refs from assets_search, e.g. pexels:123", json!({"type": "string"})), true), ("allow_non_commercial", boo("only for non-commercial projects"), false)]), assets_fetch),
         // analysis
-        tool!("analyze_transcribe", "Speech to text with word timings (local Whisper first). Needed for captions, filler removal and transcript editing.", obj(vec![("asset_id", st("asset with speech"), true), ("language", st("ISO code, default auto"), false)]), analyze_transcribe),
+        tool!("analyze_transcribe", "Speech to text with word timings (local Whisper first). Needed for captions, filler removal and transcript editing.", obj(vec![("asset_id", st("asset with speech"), true), ("language", st("ISO code, default auto"), false), ("start", num("source seconds: transcribe only from here (long recordings: only the part you use)"), false), ("end", num("source seconds, with start"), false)]), analyze_transcribe),
         tool!("analyze_silence", "Find silent stretches in an asset.", obj(vec![("asset_id", st("asset"), true), ("threshold_db", num("default -35"), false), ("min_duration", num("seconds, default 0.4"), false)]), analyze_silence),
         tool!("reference_add", "Study a reference video the user wants the edit to follow: a local file or a link (YouTube, TikTok, Instagram, Vimeo... via yt-dlp, or a direct video URL). Measures pacing (shot count and lengths, first cut, whether it speeds up), cut-on-beat rate and tempo, brightness, saturation and loudness, and returns a contact sheet of its shots to look at. For study only: it can't go on the timeline.", obj(vec![("source", st("file path or URL"), true), ("name", st("short label"), false), ("note", st("what to take from it, e.g. 'the pacing and captions'"), false)]), reference_add),
         tool!("reference_list", "References in this project with their measured style.", obj(vec![]), reference_list),
@@ -2900,12 +2922,20 @@ pub fn registry() -> Vec<Tool> {
 pub fn call(st: &Studio, name: &str, args: &Value, actor: &str) -> R<Out> {
     let tools = registry();
     let tool = tools.iter().find(|t| t.name == name).ok_or_else(|| {
-        let close: Vec<&str> = tools
+        // Rank by shared words, so `history_undo` finds `project_undo`.
+        let want: Vec<&str> = name.split('_').filter(|w| !w.is_empty()).collect();
+        let mut close: Vec<(usize, &str)> = tools
             .iter()
-            .map(|t| t.name)
-            .filter(|n| n.split('_').next() == name.split('_').next())
+            .map(|t| (t.name.split('_').filter(|w| want.contains(w)).count(), t.name))
+            .filter(|(n, _)| *n > 0)
             .collect();
-        format!("unknown tool '{name}'. Similar: {}", close.join(", "))
+        close.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+        let close: Vec<&str> = close.into_iter().take(6).map(|(_, n)| n).collect();
+        if close.is_empty() {
+            format!("unknown tool '{name}'. See the tool list (cinemind tools, or tools/list over MCP).")
+        } else {
+            format!("unknown tool '{name}'. Similar: {}", close.join(", "))
+        }
     })?;
     if !name.starts_with("ui_") {
         st.bus

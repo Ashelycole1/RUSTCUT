@@ -312,6 +312,16 @@ impl Studio {
         Ok(())
     }
 
+    /// Apply and save an operation that is not an edit (cached analysis, a
+    /// finished proxy): it never becomes an undo step, so Ctrl+Z always undoes
+    /// something the user can see.
+    pub fn apply_untracked(&self, op: Operation) -> Result<(), String> {
+        self.with(|ws| {
+            op.apply(&mut ws.project).map_err(|e| e.to_string())?;
+            ws.save()
+        })
+    }
+
     /// Broadcast that the project changed.
     pub fn changed(&self, why: &str) {
         let info = self.with(|ws| Ok(json!({"hash": ws.project.content_hash(), "duration": ws.project.duration().as_f64(), "undo": ws.history.undo.len(), "redo": ws.history.redo.len()}))).unwrap_or(json!({}));
