@@ -168,6 +168,53 @@ fn cc(
     )
 }
 
+/// Parse a license someone states for media they imported ("CC-BY-3.0",
+/// "cc by-nc 4.0", "CC0", "public domain", "own"). Unknown strings are refused so
+/// the ledger never guesses.
+pub fn license_from_id(
+    id: &str,
+    author: Option<String>,
+    source_url: Option<String>,
+) -> Result<License, String> {
+    let norm = id.trim().to_lowercase().replace(['_', ' '], "-");
+    let simple = |id: &str, commercial: bool, attribute: bool| {
+        Ok(lic(
+            id,
+            "imported",
+            author.clone(),
+            source_url.clone(),
+            commercial,
+            attribute,
+        ))
+    };
+    match norm.as_str() {
+        "own" | "owned" | "original" => return simple("Own", true, false),
+        "public-domain" | "pd" | "pdm" => return simple("Public-Domain", true, false),
+        "cc0" | "cc0-1.0" | "cc-0" => return simple("CC0-1.0", true, false),
+        _ => {}
+    }
+    let rest = norm.strip_prefix("cc-").ok_or_else(|| {
+        format!("unknown license '{id}': use CC0, CC-BY-4.0, CC-BY-SA-4.0, CC-BY-NC-4.0, Public-Domain or Own")
+    })?;
+    let (terms, version) = match rest.rfind('-') {
+        Some(i)
+            if rest[i + 1..]
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.') =>
+        {
+            (&rest[..i], &rest[i + 1..])
+        }
+        _ => (rest, ""),
+    };
+    let valid = ["by", "by-sa", "by-nc", "by-nd", "by-nc-sa", "by-nc-nd"];
+    if !valid.contains(&terms) {
+        return Err(format!("unknown Creative Commons terms '{terms}'"));
+    }
+    let mut l = cc(terms, version, "imported", author, source_url);
+    l.provider = Some("imported".into());
+    Ok(l)
+}
+
 pub struct ProviderInfo {
     pub name: &'static str,
     pub kinds: &'static [&'static str],
@@ -636,40 +683,60 @@ pub fn credits_markdown(project: &cm_core::Project) -> String {
         "# Credits\n\n**{}**\n\nMade with Cinemind.\n\n",
         project.name
     );
-    let mut rows = vec![];
-    for a in project.assets.values() {
-        if let Some(l) = &a.license {
-            if l.id == "Own" {
-                continue;
-            }
-            rows.push(format!(
-                "| {} | {} | {} | {} | {} |",
-                a.name,
-                l.author.clone().unwrap_or_else(|| "-".into()),
-                l.provider.clone().unwrap_or_else(|| "-".into()),
-                l.id,
-                l.source_url.clone().unwrap_or_else(|| "-".into())
-            ));
-        }
-    }
-    if rows.is_empty() {
+    // Only what the edit actually uses: fetched-but-unused candidates owe nothing.
+    let used: std::collections::BTreeSet<&str> = project
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .filter_map(|c| c.asset_id())
+        .collect();
+    let credited: Vec<(&cm_core::Asset, &License)> = project
+        .assets
+        .values()
+        .filter(|a| used.contains(a.id.as_str()))
+        .filter_map(|a| a.license.as_ref().map(|l| (a, l)))
+        .filter(|(_, l)| l.id != "Own")
+        .collect();
+    if credited.is_empty() {
         s.push_str("All media is original or owned by the creator.\n");
-    } else {
-        s.push_str("| Asset | Author | Source | License | Link |\n|---|---|---|---|---|\n");
-        s.push_str(&rows.join("\n"));
-        s.push('\n');
-        let attrib: Vec<String> = project
-            .assets
-            .values()
-            .filter_map(|a| a.license.as_ref())
-            .filter(|l| l.requires_attribution)
-            .filter_map(|l| l.attribution.clone())
-            .collect();
-        if !attrib.is_empty() {
-            s.push_str("\n## Required attributions\n\n");
-            for a in attrib {
-                s.push_str(&format!("- {a}\n"));
-            }
+        return s;
+    }
+    s.push_str("| Asset | Author | Source | License | Link |\n|---|---|---|---|---|\n");
+    for (a, l) in &credited {
+        s.push_str(&format!(
+            "| {} | {} | {} | {} | {} |\n",
+            a.name,
+            l.author.as_deref().unwrap_or("-"),
+            l.provider.as_deref().unwrap_or("-"),
+            l.id,
+            l.source_url.as_deref().unwrap_or("-")
+        ));
+    }
+    let attrib: Vec<String> = credited
+        .iter()
+        .filter(|(_, l)| l.requires_attribution)
+        .map(|(a, l)| {
+            l.attribution.clone().unwrap_or_else(|| {
+                format!(
+                    "\"{}\"{} is licensed under {}{}.",
+                    a.name,
+                    l.author
+                        .as_deref()
+                        .map(|x| format!(" by {x}"))
+                        .unwrap_or_default(),
+                    l.id.replace('-', " "),
+                    l.source_url
+                        .as_deref()
+                        .map(|u| format!(" ({u})"))
+                        .unwrap_or_default()
+                )
+            })
+        })
+        .collect();
+    if !attrib.is_empty() {
+        s.push_str("\n## Required attributions\n\n");
+        for a in attrib {
+            s.push_str(&format!("- {a}\n"));
         }
     }
     s
@@ -677,6 +744,62 @@ pub fn credits_markdown(project: &cm_core::Project) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn license_ids_parse() {
+        let l = license_from_id("CC-BY-3.0", Some("Blender Foundation".into()), None).unwrap();
+        assert_eq!(l.id, "CC-BY-3.0");
+        assert!(l.commercial_ok && l.requires_attribution);
+        let nc = license_from_id("cc by-nc 4.0", None, None).unwrap();
+        assert_eq!(nc.id, "CC-BY-NC-4.0");
+        assert!(!nc.commercial_ok);
+        assert_eq!(license_from_id("CC0", None, None).unwrap().id, "CC0-1.0");
+        assert!(license_from_id("own", None, None).unwrap().commercial_ok);
+        assert!(license_from_id("all rights reserved maybe", None, None).is_err());
+    }
+
+    #[test]
+    fn credits_cover_used_assets_only_and_always_attribute() {
+        use cm_core::*;
+        let mut p = Project::new("Trailer", Settings::preset(Aspect::Landscape));
+        let mk = |id: &str, name: &str, lic: License| -> Asset {
+            let mut a: Asset = serde_json::from_value(serde_json::json!({
+                "id": id, "name": name, "kind": "video", "path": name, "has_video": true
+            }))
+            .unwrap();
+            a.license = Some(lic);
+            a
+        };
+        let film = license_from_id(
+            "CC-BY-3.0",
+            Some("Blender Foundation".into()),
+            Some("https://peach.blender.org".into()),
+        )
+        .unwrap();
+        let spare = license_from_id("CC-BY-4.0", Some("Someone".into()), None).unwrap();
+        Operation::AddAsset {
+            asset: mk("film", "Big Buck Bunny", film),
+        }
+        .apply(&mut p)
+        .unwrap();
+        Operation::AddAsset {
+            asset: mk("spare", "Unused Song", spare),
+        }
+        .apply(&mut p)
+        .unwrap();
+        p.tracks[0].clips.push(Clip::media(
+            "film",
+            Rational::ZERO,
+            Rational::ZERO,
+            Rational::from_secs(2),
+        ));
+        let md = credits_markdown(&p);
+        assert!(md.contains("Big Buck Bunny"));
+        assert!(md.contains("Blender Foundation"));
+        assert!(md.contains("CC BY 3.0") || md.contains("CC-BY-3.0"));
+        assert!(!md.contains("Unused Song"), "{md}");
+        assert!(md.contains("## Required attributions"));
+    }
 
     #[test]
     fn music_and_sfx_are_told_apart_by_length() {
