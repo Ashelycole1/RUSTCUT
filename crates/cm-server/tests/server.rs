@@ -1,0 +1,127 @@
+use cm_director::Studio;
+use cm_server::http::local_request;
+use cm_server::{mcp::Mcp, Server};
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::time::Duration;
+
+fn start() -> (u16, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let srv = Server::new(Studio::new(dir.path().to_path_buf()), port);
+    std::thread::spawn(move || srv.serve(l));
+    (port, dir)
+}
+
+fn call(port: u16, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+    let (c, b) = local_request(port, method, path, body.as_ref(), Duration::from_secs(60)).unwrap();
+    (c, serde_json::from_slice(&b).unwrap_or(Value::Null))
+}
+
+fn raw(port: u16, req: &str) -> String {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(req.as_bytes()).unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn api_tools_project_files_and_guards() {
+    let (port, dir) = start();
+    assert_eq!(call(port, "GET", "/api/health", None).1["ok"], true);
+    assert!(call(port, "GET", "/api/tools", None).1["tools"].as_array().unwrap().len() > 60);
+    assert_eq!(call(port, "GET", "/api/project", None).1["open"], false);
+
+    let pdir = dir.path().join("proj");
+    let (c, v) = call(port, "POST", "/api/tools/project_create", Some(json!({"name": "Srv", "dir": pdir.display().to_string()})));
+    assert_eq!(c, 200, "{v}");
+    let (c, v) = call(port, "POST", "/api/tools/timeline_add_text", Some(json!({"text": "Hello", "start": 0, "duration": 2})));
+    assert_eq!(c, 200, "{v}");
+    let p = call(port, "GET", "/api/project", None).1;
+    assert_eq!(p["open"], true);
+    assert_eq!(p["can_undo"], true);
+    let (c, v) = call(port, "POST", "/api/tools/timeline_nope", Some(json!({})));
+    assert_eq!(c, 400);
+    assert!(v["error"].as_str().unwrap().contains("unknown tool"));
+
+    // Files: inside the project only, with byte ranges.
+    std::fs::write(pdir.join("clip.bin"), b"0123456789").unwrap();
+    let r = raw(port, &format!("GET /files/clip.bin HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nRange: bytes=2-5\r\n\r\n"));
+    assert!(r.starts_with("HTTP/1.1 206"), "{r}");
+    assert!(r.ends_with("2345"));
+    let r = raw(port, &format!("GET /files/../../secret HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
+    assert!(r.starts_with("HTTP/1.1 403"), "{r}");
+
+    // DNS rebinding and cross-site writes are refused.
+    let r = raw(port, "GET /api/health HTTP/1.1\r\nHost: evil.example:80\r\n\r\n");
+    assert!(r.starts_with("HTTP/1.1 403"));
+    let r = raw(port, &format!("POST /api/tools/project_undo HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://evil.example\r\nContent-Length: 2\r\n\r\n{{}}"));
+    assert!(r.starts_with("HTTP/1.1 403"), "{r}");
+
+    // The UI is served.
+    let r = raw(port, &format!("GET / HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"));
+    assert!(r.starts_with("HTTP/1.1 200") && r.contains("text/html"));
+}
+
+#[test]
+fn ui_bridge_round_trip_over_sse() {
+    let (port, _dir) = start();
+    // An "editor tab": subscribe to events and answer ui commands.
+    let mut sse = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    sse.write_all(format!("GET /api/events?client=editor HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes()).unwrap();
+    sse.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    std::thread::spawn(move || {
+        let mut buf = String::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let n = sse.read(&mut chunk).unwrap_or(0);
+            if n == 0 {
+                return;
+            }
+            buf.push_str(&String::from_utf8_lossy(&chunk[..n]));
+            while let Some(i) = buf.find("\n\n") {
+                let ev: String = buf.drain(..i + 2).collect();
+                if let Some(d) = ev.lines().find_map(|l| l.strip_prefix("data: ")) {
+                    let v: Value = serde_json::from_str(d).unwrap_or(Value::Null);
+                    if v["type"] == "ui_command" {
+                        let res = json!({"id": v["id"], "result": {"frame": v["args"]["frame"], "ok": true}});
+                        local_request(port, "POST", "/api/ui/result", Some(&res), Duration::from_secs(5)).unwrap();
+                    }
+                }
+            }
+        }
+    });
+    for _ in 0..50 {
+        if call(port, "GET", "/api/health", None).1["tabs"] == 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (c, v) = call(port, "POST", "/api/tools/ui_navigate?actor=agent", Some(json!({"frame": "timeline"})));
+    assert_eq!(c, 200, "{v}");
+    assert_eq!(v["data"]["frame"], "timeline");
+}
+
+#[test]
+fn mcp_initialize_list_and_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut m = Mcp::new(dir.path().to_path_buf(), 9); // nothing listens on port 9
+    let init = m.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
+    assert_eq!(init["result"]["serverInfo"]["name"], "cinemind");
+    assert!(m.handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
+    let list = m.handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+    assert!(list["result"]["tools"][0]["inputSchema"].is_object());
+    let pdir = dir.path().join("m");
+    let r = m.handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "project_create", "arguments": {"name": "M", "dir": pdir.display().to_string()}}})).unwrap();
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let r = m.handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "ui_click", "arguments": {"target": "x"}}})).unwrap();
+    assert_eq!(r["result"]["isError"], true);
+    let res = m.handle(&json!({"jsonrpc": "2.0", "id": 5, "method": "resources/list"})).unwrap();
+    let uri = res["result"]["resources"][0]["uri"].as_str().unwrap().to_string();
+    let rd = m.handle(&json!({"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": uri}})).unwrap();
+    assert!(rd["result"]["contents"][0]["text"].as_str().unwrap().len() > 100);
+    let bad = m.handle(&json!({"jsonrpc": "2.0", "id": 7, "method": "nope"})).unwrap();
+    assert_eq!(bad["error"]["code"], -32601);
+}
