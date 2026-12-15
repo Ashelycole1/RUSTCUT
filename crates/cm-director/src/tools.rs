@@ -721,20 +721,31 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
         a.kind == AssetKind::Video && a.width.unwrap_or(0).max(a.height.unwrap_or(0)) > 1280;
     st.apply(Operation::AddAsset { asset: a })?;
     if needs_proxy {
+        // Decoding a large video is the slow part of import; do it once, off the
+        // request, for both the proxy and the shot-change scores.
         let src = path.to_path_buf();
         let proxy = cm.join("proxies").join(format!("{id}.mp4"));
-        if cm_media::make_proxy(&src, &proxy).is_ok() {
-            if let Ok(mut asset) = st.with(|ws| {
-                ws.project
-                    .assets
-                    .get(&id)
-                    .cloned()
-                    .ok_or_else(|| "gone".to_string())
-            }) {
-                asset.proxy = Some(format!(".cinemind/proxies/{id}.mp4"));
-                let _ = st.apply(Operation::UpdateAsset { asset });
+        let job_id = id.clone();
+        st.spawn_job(&id, move |st| {
+            let t0 = std::time::Instant::now();
+            match cm_media::make_proxy(&src, &proxy) {
+                Ok(scores) => {
+                    if let Ok(mut asset) = st.with(|ws| {
+                        ws.project
+                            .assets
+                            .get(&job_id)
+                            .cloned()
+                            .ok_or_else(|| "gone".to_string())
+                    }) {
+                        asset.proxy = Some(format!(".cinemind/proxies/{job_id}.mp4"));
+                        asset.analysis.insert("scene_scores".into(), json!(scores));
+                        let _ = st.apply(Operation::UpdateAsset { asset });
+                    }
+                    st.bus.emit(json!({"type": "proxy_ready", "asset_id": job_id, "seconds": t0.elapsed().as_secs_f64()}));
+                }
+                Err(e) => st.bus.emit(json!({"type": "proxy_failed", "asset_id": job_id, "error": e.to_string()})),
             }
-        }
+        });
     }
     Ok(info)
 }
@@ -966,10 +977,36 @@ fn analyze_silence(st: &Studio, v: &Value) -> R<Out> {
 fn analyze_scenes(st: &Studio, v: &Value) -> R<Out> {
     let id = req_s(v, "asset_id")?;
     let th = f(v, "threshold").unwrap_or(0.35);
-    let r = cached_or(st, id, "scenes", |p| {
-        cm_analysis::scenes(p, th).map_err(media_err)
+    // The import's proxy pass scores every frame; wait for it rather than decode twice.
+    if st.job_running(id) {
+        st.wait_job(id);
+    }
+    let (scores, proxy) = st.with(|ws| {
+        let a = ws
+            .project
+            .assets
+            .get(id)
+            .ok_or_else(|| format!("no asset '{id}'. Call assets_list."))?;
+        Ok((
+            a.analysis.get("scene_scores").cloned(),
+            a.proxy.as_ref().map(|p| ws.resolve(p)),
+        ))
     })?;
-    out(format!("{} shot changes", r.len()), json!({"cuts": r}))
+    let cuts = match scores.and_then(|s| serde_json::from_value::<Vec<(f64, f64)>>(s).ok()) {
+        Some(sc) if th >= 0.1 => cm_media::cuts_from_scores(&sc, th),
+        _ => {
+            let key = format!("scenes@{th}");
+            cached_or(st, id, &key, |p| {
+                // A proxy decodes several times faster than a large original.
+                let src = proxy.as_deref().filter(|q| q.is_file()).unwrap_or(p);
+                cm_analysis::scenes(src, th).map_err(media_err)
+            })?
+        }
+    };
+    out(
+        format!("{} shot changes", cuts.len()),
+        json!({"cuts": cuts}),
+    )
 }
 
 fn analyze_beats(st: &Studio, v: &Value) -> R<Out> {
@@ -1051,6 +1088,13 @@ fn timeline_add_clip(st: &Studio, v: &Value) -> R<Out> {
             ws.project.assets.get(asset_id).ok_or_else(|| {
                 format!("no asset '{asset_id}'. Call assets_list or assets_import.")
             })?;
+        if a
+            .license
+            .as_ref()
+            .is_some_and(|l| l.id == crate::reference::REFERENCE_LICENSE)
+        {
+            return Err(format!("'{}' is a reference video: study it (reference_list, review_compare_reference) but don't put it in the edit. Use your own or licensed footage.", a.name));
+        }
         Ok((a.kind, a.duration))
     })?;
     let track_kind = match (kind, s(v, "track_kind")) {
@@ -2404,6 +2448,256 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
     )
 }
 
+// ---------- references ----------
+
+fn has_cmd(cmd: &str) -> bool {
+    std::process::Command::new(cmd)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// Download a reference from a link: any page yt-dlp understands (YouTube,
+/// TikTok, Instagram, Vimeo, X...) when it is installed, else a direct media URL.
+fn fetch_reference(url: &str, dir: &Path) -> R<PathBuf> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let stem = format!("ref-{}", chrono::Utc::now().timestamp_millis());
+    if has_cmd("yt-dlp") {
+        let mut c = std::process::Command::new("yt-dlp");
+        c.args([
+            "-f",
+            "bv*[height<=720]+ba/b[height<=720]/b",
+            "--merge-output-format",
+            "mp4",
+            "--no-playlist",
+            "--no-progress",
+            "-o",
+        ])
+        .arg(dir.join(format!("{stem}.%(ext)s")))
+        .arg(url);
+        if let Ok(t) = cm_media::tools() {
+            c.arg("--ffmpeg-location").arg(&t.ffmpeg);
+        }
+        let o = c.output().map_err(|e| e.to_string())?;
+        if !o.status.success() {
+            let err = String::from_utf8_lossy(&o.stderr);
+            return Err(format!(
+                "yt-dlp could not get that link: {}",
+                err.lines().last().unwrap_or("").trim()
+            ));
+        }
+        return std::fs::read_dir(dir)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with(&stem))
+                    && p.extension().is_some_and(|x| x != "part")
+            })
+            .ok_or_else(|| "yt-dlp finished but wrote no file".to_string());
+    }
+    let ext = url
+        .split(['?', '#'])
+        .next()
+        .and_then(|u| u.rsplit('.').next())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| MEDIA_EXT.contains(&e.as_str()));
+    let is_media = ext.is_some() || {
+        let head = std::process::Command::new("curl")
+            .args(["-sIL", "--max-time", "20", url])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase())
+            .unwrap_or_default();
+        head.lines()
+            .rev()
+            .find_map(|l| l.strip_prefix("content-type:"))
+            .is_some_and(|t| t.trim().starts_with("video/") || t.trim().starts_with("audio/"))
+    };
+    if !is_media {
+        return Err("That link is a web page, not a video file. Install yt-dlp (https://github.com/yt-dlp/yt-dlp) so Cinemind can read YouTube, TikTok, Instagram, Vimeo and other links, or give a direct video URL or a local file.".into());
+    }
+    let file = dir.join(format!("{stem}.{}", ext.as_deref().unwrap_or("mp4")));
+    let o = std::process::Command::new("curl")
+        .args(["-sSL", "--fail", "--max-filesize", "2000000000", "-o"])
+        .arg(&file)
+        .arg(url)
+        .output()
+        .map_err(|e| format!("curl not available: {e}"))?;
+    if !o.status.success() {
+        let _ = std::fs::remove_file(&file);
+        return Err(format!(
+            "download failed: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    Ok(file)
+}
+
+fn reference_add(st: &Studio, v: &Value) -> R<Out> {
+    let src = req_s(v, "source")?.trim();
+    let is_url = src.starts_with("http://") || src.starts_with("https://");
+    let dir = st.with(|ws| Ok(ws.cm_dir().join("references")))?;
+    let path = if is_url {
+        fetch_reference(src, &dir)?
+    } else {
+        let p = native_path(src);
+        if !p.is_file() {
+            return Err(format!("no file at {src}"));
+        }
+        p
+    };
+    let lic = License {
+        id: crate::reference::REFERENCE_LICENSE.into(),
+        source_url: is_url.then(|| src.to_string()),
+        author: None,
+        attribution: None,
+        provider: Some("reference".into()),
+        fetched_at: Some(chrono::Utc::now().to_rfc3339()),
+        commercial_ok: false,
+        requires_attribution: false,
+    };
+    let info = import_one(st, &path, Some(lic))?;
+    let id = info["id"].as_str().unwrap_or_default().to_string();
+    let name = format!(
+        "Reference: {}",
+        s(v, "name").map(String::from).unwrap_or_else(|| path
+            .file_stem()
+            .map(|x| x.to_string_lossy().to_string())
+            .unwrap_or_default())
+    );
+    let mut a = st.with(|ws| {
+        ws.project
+            .assets
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| "gone".to_string())
+    })?;
+    a.name = name.clone();
+    if let Some(n) = s(v, "note") {
+        a.analysis.insert("reference_note".into(), json!(n));
+    }
+    let has_audio = a.has_audio;
+    let duration = a.duration.map(|d| d.as_f64()).unwrap_or(0.0);
+    st.apply(Operation::UpdateAsset { asset: a })?;
+    if duration <= 0.0 {
+        return Err("the reference has no duration; is it a video?".into());
+    }
+
+    let cuts: Vec<f64> = serde_json::from_value(
+        analyze_scenes(st, &json!({"asset_id": id, "threshold": 0.3}))?.data["cuts"].clone(),
+    )
+    .unwrap_or_default();
+    let (beats, bpm) = if has_audio {
+        let b = cached_or(st, &id, "beats", |p| {
+            cm_analysis::beats(p)
+                .map(|b| serde_json::to_value(b).unwrap())
+                .map_err(media_err)
+        })?;
+        (
+            serde_json::from_value::<Vec<f64>>(b["beats"].clone()).unwrap_or_default(),
+            b["bpm"].as_f64().filter(|x| *x > 0.0),
+        )
+    } else {
+        (vec![], None)
+    };
+    let lufs = if has_audio {
+        cm_analysis::loudness(&path)
+            .ok()
+            .map(|l| l.integrated)
+            .filter(|l| *l > -60.0)
+    } else {
+        None
+    };
+    let frames_src = st
+        .with(|ws| {
+            Ok(ws
+                .project
+                .assets
+                .get(&id)
+                .and_then(|a| a.proxy.clone())
+                .map(|p| ws.resolve(&p)))
+        })?
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| path.clone());
+    let look = cm_media::look(&frames_src).ok();
+    let prof = crate::reference::profile(duration, &cuts, &beats, bpm, lufs, look);
+    update_asset_analysis(st, &id, "reference_profile", prof.clone())?;
+
+    // The middle of each shot (up to 24, spread across the video), for the eye.
+    let mut edges = vec![0.0];
+    edges.extend(cuts.iter().copied());
+    edges.push(duration);
+    let mids: Vec<f64> = edges.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
+    let step = (mids.len() as f64 / 24.0).max(1.0);
+    let picks: Vec<f64> = (0..mids.len().min(24))
+        .map(|i| mids[(i as f64 * step) as usize])
+        .collect();
+    let sheet = dir.join(format!("{id}-sheet.jpg"));
+    let image = cm_media::source_sheet(&frames_src, &picks, &sheet, 320)
+        .ok()
+        .map(|_| sheet.clone());
+    let rel = st.with(|ws| Ok(ws.rel(&sheet)))?;
+    Ok(Out {
+        summary: format!("{name}. {}", prof["description"].as_str().unwrap_or("")),
+        data: json!({"asset_id": id, "profile": prof, "sheet_url": image.as_ref().map(|_| format!("/files/{rel}")),
+                     "next": "Plan the edit to match: project_write_plan with this pacing; after assembly, review_compare_reference."}),
+        image,
+    })
+}
+
+fn reference_list(st: &Studio, _v: &Value) -> R<Out> {
+    let refs: Vec<Value> = st.with(|ws| {
+        Ok(ws
+            .project
+            .assets
+            .values()
+            .filter(|a| a.license.as_ref().is_some_and(|l| l.id == crate::reference::REFERENCE_LICENSE))
+            .map(|a| json!({"asset_id": a.id, "name": a.name, "source": a.license.as_ref().and_then(|l| l.source_url.clone()),
+                            "note": a.analysis.get("reference_note"), "profile": a.analysis.get("reference_profile")}))
+            .collect())
+    })?;
+    out(
+        format!("{} reference(s)", refs.len()),
+        json!({"references": refs}),
+    )
+}
+
+fn review_compare_reference(st: &Studio, v: &Value) -> R<Out> {
+    let (reference, name, duration, cuts) = st.with(|ws| {
+        let p = &ws.project;
+        let a = match s(v, "reference_id") {
+            Some(id) => p.assets.get(id).ok_or_else(|| format!("no asset '{id}'"))?,
+            None => p
+                .assets
+                .values()
+                .find(|a| a.analysis.contains_key("reference_profile"))
+                .ok_or("No reference yet. Add one with reference_add.")?,
+        };
+        let prof = a
+            .analysis
+            .get("reference_profile")
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "'{}' has not been analysed as a reference; call reference_add",
+                    a.name
+                )
+            })?;
+        let cuts: Vec<f64> = p
+            .main_track()
+            .map(|t| t.clips.iter().skip(1).map(|c| c.start.as_f64()).collect())
+            .unwrap_or_default();
+        Ok((prof, a.name.clone(), p.duration().as_f64(), cuts))
+    })?;
+    if duration <= 0.0 {
+        return Err("the timeline is empty".into());
+    }
+    let c = crate::reference::compare(&reference, duration, &cuts);
+    let first = c["advice"][0].as_str().unwrap_or("").to_string();
+    out(format!("Against {name}: {first}"), c)
+}
+
 // ---------- skills ----------
 
 fn skills_list(st: &Studio, _v: &Value) -> R<Out> {
@@ -2530,6 +2824,9 @@ pub fn registry() -> Vec<Tool> {
         // analysis
         tool!("analyze_transcribe", "Speech to text with word timings (local Whisper first). Needed for captions, filler removal and transcript editing.", obj(vec![("asset_id", st("asset with speech"), true), ("language", st("ISO code, default auto"), false)]), analyze_transcribe),
         tool!("analyze_silence", "Find silent stretches in an asset.", obj(vec![("asset_id", st("asset"), true), ("threshold_db", num("default -35"), false), ("min_duration", num("seconds, default 0.4"), false)]), analyze_silence),
+        tool!("reference_add", "Study a reference video the user wants the edit to follow: a local file or a link (YouTube, TikTok, Instagram, Vimeo... via yt-dlp, or a direct video URL). Measures pacing (shot count and lengths, first cut, whether it speeds up), cut-on-beat rate and tempo, brightness, saturation and loudness, and returns a contact sheet of its shots to look at. For study only: it can't go on the timeline.", obj(vec![("source", st("file path or URL"), true), ("name", st("short label"), false), ("note", st("what to take from it, e.g. 'the pacing and captions'"), false)]), reference_add),
+        tool!("reference_list", "References in this project with their measured style.", obj(vec![]), reference_list),
+        tool!("review_compare_reference", "Measure the current edit against a reference: shot length ratio, target shot count, opening, pace and beat sync, with concrete advice.", obj(vec![("reference_id", st("asset id; default the first reference"), false)]), review_compare_reference),
         tool!("analyze_scenes", "Find shot changes inside a long clip.", obj(vec![("asset_id", st("asset"), true), ("threshold", num("0..1, default 0.35"), false)]), analyze_scenes),
         tool!("analyze_beats", "Tempo, beat grid, downbeats and drops of a music asset.", obj(vec![("asset_id", st("music asset"), true)]), analyze_beats),
         tool!("analyze_loudness", "Integrated LUFS, loudness range and true peak of an asset.", obj(vec![("asset_id", st("asset"), true)]), analyze_loudness),

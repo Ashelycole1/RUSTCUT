@@ -505,9 +505,22 @@ pub fn review_project(p: &Project) -> Vec<Finding> {
             out.push(x);
         }
     }
-    // Licensing.
-    for a in p.assets.values() {
+    // Licensing: only what the edit uses (fetched candidates and references owe nothing).
+    let used: std::collections::BTreeSet<&str> = p
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .filter_map(|c| c.asset_id())
+        .collect();
+    for a in p.assets.values().filter(|a| used.contains(a.id.as_str())) {
         match &a.license {
+            Some(l) if l.id == "Reference" => out.push(f(
+                "reference_in_edit",
+                Severity::Error,
+                "legal",
+                format!("'{}' is a reference video, not footage you may publish.", a.name),
+                "Remove its clips (timeline_delete) and use your own or licensed footage.".into(),
+            )),
             None if a.path.contains("assets/stock") => out.push(f("license_unknown", Severity::Error, "legal", format!("Asset '{}' has no license record.", a.name), "Re-fetch through assets_fetch so the ledger records it, or remove it.".into())),
             Some(l) if !l.commercial_ok && p.metadata.get("non_commercial").map(|v| v != "true").unwrap_or(true) => out.push(f(
                 "license_nc",
