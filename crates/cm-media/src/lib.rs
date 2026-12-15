@@ -111,8 +111,10 @@ pub fn waveform(src: &Path, buckets: usize) -> MediaResult<Vec<f32>> {
         st("-"),
     ])?;
     let samples: Vec<f32> = raw
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
         .collect();
     let buckets = buckets.max(1);
     let per = (samples.len() / buckets).max(1);
@@ -247,4 +249,48 @@ pub fn generate_test_clip(
         out.to_string_lossy().into(),
     ];
     ffmpeg::run(&args).map(|_| ())
+}
+
+/// Change a finished file's audio level by `gain_db`, with a -1.5 dBTP limiter,
+/// copying the video stream untouched. Used to land exports on their loudness
+/// target after a measurement. Files without audio (GIF) are left alone.
+pub fn apply_audio_gain(path: &Path, gain_db: f64) -> MediaResult<()> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let (codec, bitrate) = match ext.as_str() {
+        "mp4" | "m4v" | "m4a" => ("aac", Some("256k")),
+        "webm" | "mkv" => ("libopus", Some("192k")),
+        "mov" => ("pcm_s16le", None),
+        _ => return Ok(()),
+    };
+    let tmp = path.with_extension(format!("gain.{ext}"));
+    let mut args: Vec<String> = [
+        "-y",
+        "-i",
+        &path.to_string_lossy(),
+        "-map",
+        "0",
+        "-c",
+        "copy",
+        "-af",
+        &format!("volume={gain_db:.2}dB,alimiter=limit=0.84:level=false"),
+        "-c:a",
+        codec,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    if let Some(b) = bitrate {
+        args.extend(["-b:a".to_string(), b.to_string()]);
+    }
+    if ext == "mp4" || ext == "m4v" {
+        args.extend(["-movflags".to_string(), "+faststart".to_string()]);
+    }
+    args.push(tmp.to_string_lossy().into());
+    ffmpeg::run(&args)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
 }
