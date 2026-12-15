@@ -871,7 +871,7 @@ pub fn build_args(
         args.extend(i.iter().cloned());
     }
     args.extend([
-        "-/filter_complex".into(),
+        ffmpeg::graph_file_option().into(),
         script.to_string_lossy().into(),
         "-map".into(),
         format!("[{vout}]"),
