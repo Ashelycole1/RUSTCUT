@@ -71,17 +71,40 @@ impl AssBuilder {
         name
     }
 
-    fn anim_tags(&self, st: &TextStyle, x: f64, y: f64, dur_ms: i64) -> String {
+    /// Animation tags. `e` = milliseconds of the event that already elapsed
+    /// before the render range began, so a preview frame taken mid-title shows
+    /// the title as it really looks at that moment (not its first, invisible
+    /// fade-in frame).
+    fn anim_tags(&self, st: &TextStyle, x: f64, y: f64, dur_ms: i64, e: i64) -> String {
         let fo = 150.min(dur_ms / 3);
         match st.animation {
             TextAnimation::None => String::new(),
-            TextAnimation::Fade => format!("\\fad({},{fo})", 200.min(dur_ms / 3)),
-            TextAnimation::Pop => format!("\\fscx70\\fscy70\\t(0,110,\\fscx108\\fscy108)\\t(110,190,\\fscx100\\fscy100)\\fad(60,{fo})"),
+            TextAnimation::Fade => format!("\\fad({},{fo})", (200.min(dur_ms / 3) - e).max(0)),
+            TextAnimation::Pop => {
+                if e >= 190 {
+                    format!("\\fad(0,{fo})")
+                } else if e > 0 {
+                    format!("\\fscx95\\fscy95\\t(0,{},\\fscx100\\fscy100)\\fad(0,{fo})", 190 - e)
+                } else {
+                    format!("\\fscx70\\fscy70\\t(0,110,\\fscx108\\fscy108)\\t(110,190,\\fscx100\\fscy100)\\fad(60,{fo})")
+                }
+            }
             TextAnimation::SlideUp => {
                 let dy = self.h as f64 * 0.04;
-                format!("\\move({x:.0},{:.0},{x:.0},{y:.0},0,260)\\fad(160,{fo})", y + dy)
+                if e >= 260 {
+                    format!("\\fad(0,{fo})")
+                } else {
+                    let left = 1.0 - e as f64 / 260.0;
+                    format!("\\move({x:.0},{:.0},{x:.0},{y:.0},0,{})\\fad({},{fo})", y + dy * left, 260 - e, (160 - e).max(0))
+                }
             }
-            TextAnimation::Blur => format!("\\blur12\\t(0,320,\\blur0)\\fad(120,{fo})"),
+            TextAnimation::Blur => {
+                if e >= 320 {
+                    format!("\\fad(0,{fo})")
+                } else {
+                    format!("\\blur{:.1}\\t(0,{},\\blur0)\\fad({},{fo})", 12.0 * (1.0 - e as f64 / 320.0), 320 - e, (120 - e).max(0))
+                }
+            }
             TextAnimation::Typewriter => format!("\\fad(0,{fo})"),
         }
     }
@@ -92,6 +115,7 @@ impl AssBuilder {
         let style = self.style(st);
         let (an, x, y) = place(st.position, self.w, self.h);
         let dur_ms = ((end - start) * 1000.0) as i64;
+        let e = ((-start).max(0.0) * 1000.0).round() as i64;
         let txt = if st.uppercase { spec.text.to_uppercase() } else { spec.text.clone() };
         let body = if st.animation == TextAnimation::Typewriter {
             let chars: Vec<char> = txt.chars().collect();
@@ -100,14 +124,14 @@ impl AssBuilder {
                 .iter()
                 .enumerate()
                 .map(|(i, c)| {
-                    let t0 = (i as f64 * per) as i64;
+                    let t0 = ((i as f64 * per) as i64 - e).max(0);
                     format!("{{\\alpha&HFF&\\t({t0},{},\\alpha&H00&)}}{}", t0 + 1, esc(&c.to_string()))
                 })
                 .collect::<String>()
         } else {
             esc(&txt)
         };
-        let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){}}}", self.anim_tags(st, x, y, dur_ms));
+        let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){}}}", self.anim_tags(st, x, y, dur_ms, e));
         self.events.push(format!("Dialogue: 1,{},{},{style},,0,0,0,,{tags}{body}", ts(start), ts(end)));
     }
 
@@ -132,7 +156,8 @@ impl AssBuilder {
                     for (i, w) in page.iter().enumerate() {
                         let s = w.start.as_f64() - offset;
                         let e = page.get(i + 1).map(|n| n.start.as_f64() - offset).unwrap_or(p1).max(s + 0.08);
-                        let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0})\\fscx70\\fscy70\\t(0,90,\\fscx112\\fscy112)\\t(90,160,\\fscx100\\fscy100)}}");
+                        let pop = if s >= 0.0 { "\\fscx70\\fscy70\\t(0,90,\\fscx112\\fscy112)\\t(90,160,\\fscx100\\fscy100)" } else { "" };
+                        let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){pop}}}");
                         self.events.push(format!("Dialogue: 2,{},{},{style},,0,0,0,,{tags}{}", ts(s), ts(e), esc(&word(w))));
                     }
                 }
@@ -163,7 +188,7 @@ impl AssBuilder {
                             }
                             out_lines.push(parts.join(" "));
                         }
-                        let intro = if i == 0 { "\\fscx85\\fscy85\\t(0,100,\\fscx100\\fscy100)" } else { "" };
+                        let intro = if i == 0 && p0 >= 0.0 { "\\fscx85\\fscy85\\t(0,100,\\fscx100\\fscy100)" } else { "" };
                         let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0}){intro}}}");
                         self.events.push(format!("Dialogue: 2,{},{},{style},,0,0,0,,{tags}{}", ts(s), ts(e), out_lines.join("\\N")));
                     }
@@ -249,6 +274,17 @@ mod tests {
         let words = vec![w("hello", 0.0, 0.3), w("world.", 0.3, 0.6), w("next", 2.0, 2.3), w("page", 2.3, 2.6)];
         let pages = paginate(&words, 20, 2);
         assert_eq!(pages.len(), 2);
+    }
+
+    #[test]
+    fn mid_title_frames_are_not_stuck_in_fade_in() {
+        // Regression: a preview frame 0.8s into a pop title rendered it invisible.
+        let spec = TextSpec { text: "Hi".into(), style: TextStyle { animation: TextAnimation::Pop, ..Default::default() } };
+        let mut b = AssBuilder::new(540, 960);
+        b.text(&spec, -0.8, 1.2);
+        let s = b.build();
+        assert!(s.contains("\\fad(0,"), "{s}");
+        assert!(!s.contains("fscx70"), "{s}");
     }
 
     #[test]

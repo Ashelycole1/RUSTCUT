@@ -79,7 +79,7 @@ fn renders_full_timeline_and_frames() {
     assert!((pa.duration.unwrap().as_f64() - 1.5).abs() < 0.15);
 
     // Frame grabs at several points, incl. inside a transition.
-    for t in [0.0, 2.9, 3.5, 5.9, 7.9] {
+    for t in [0.0, 1.0, 2.9, 3.5, 5.9, 7.9] {
         let f = dir.path().join(format!("f{t}.png"));
         render_frame(&p, dir.path(), r(t), &f, 0.5, None).unwrap();
         assert!(std::fs::metadata(&f).unwrap().len() > 1000);
@@ -90,7 +90,7 @@ fn renders_full_timeline_and_frames() {
     if std::env::var("CINEMIND_KEEP_TEST_OUTPUT").is_ok() {
         let keep = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/e2e");
         std::fs::create_dir_all(&keep).unwrap();
-        for f in ["out.mp4", "sheet.jpg", "f3.5.png", "f0.png"] {
+        for f in ["out.mp4", "sheet.jpg", "f3.5.png", "f0.png", "f1.png"] {
             let _ = std::fs::copy(dir.path().join(f), keep.join(f));
         }
     }
