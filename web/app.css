@@ -215,6 +215,12 @@ label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 560; color: var
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 .frame-box.wide { height: auto; width: 100%; }
+/* Tablet and desktop: the frame takes the largest size that fits the monitor at the
+   project's aspect, whatever the frame layout gives the monitor. */
+@media (min-width: 641px) {
+  .monitor-well { container-type: size; }
+  .frame-box, .frame-box.wide { height: auto; width: min(100cqw, 100cqh * (var(--aspect, 9 / 16))); max-width: none; max-height: none; }
+}
 .frame-slot, .frame-slot img, .frame-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .frame-slot img { transition: opacity 120ms linear; }
 .safe { position: absolute; inset: 0; pointer-events: none; }
