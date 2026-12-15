@@ -294,6 +294,36 @@ fn update_asset_analysis(st: &Studio, asset_id: &str, key: &str, value: Value) -
     st.apply(Operation::UpdateAsset { asset: a })
 }
 
+/// Snap a clip's two edges to frames, not its start and length separately, so
+/// neighbours placed on a non-frame grid (musical beats) share their boundary
+/// frame exactly. Never shorter than one frame.
+fn frame_span(start: Rational, duration: Rational, fps: Rational) -> (Rational, Rational) {
+    let first = start.snap_to_frame(fps);
+    let last = (start + duration).snap_to_frame(fps);
+    let one = Rational::from_frames(1, fps);
+    (first, if last > first { last - first } else { one })
+}
+
+/// A path from an agent or a shell. On Windows, MSYS and Git Bash spell `C:\x`
+/// as `/c/x`; taken literally that becomes `C:\c\x`, so translate it.
+pub fn native_path(p: &str) -> PathBuf {
+    if cfg!(windows) {
+        let b = p.as_bytes();
+        if b.len() >= 2
+            && b[0] == b'/'
+            && b[1].is_ascii_alphabetic()
+            && (b.len() == 2 || b[2] == b'/')
+        {
+            return PathBuf::from(format!(
+                "{}:/{}",
+                (b[1] as char).to_ascii_uppercase(),
+                p.get(3..).unwrap_or("")
+            ));
+        }
+    }
+    PathBuf::from(p)
+}
+
 fn cached_or<T: serde::Serialize + serde::de::DeserializeOwned>(
     st: &Studio,
     asset_id: &str,
@@ -334,7 +364,7 @@ fn project_create(st: &Studio, v: &Value) -> R<Out> {
     let aspect = Aspect::parse(s(v, "aspect").unwrap_or("9:16"))
         .ok_or("aspect must be one of 9:16, 1:1, 4:5, 16:9, 2.39:1")?;
     let fps = t(v, "fps")?;
-    let dir = st.create(name, aspect, fps, s(v, "dir").map(PathBuf::from))?;
+    let dir = st.create(name, aspect, fps, s(v, "dir").map(native_path))?;
     out(
         format!("Created '{name}' ({}) at {}", aspect.label(), dir.display()),
         json!({"dir": dir, "aspect": aspect.label()}),
@@ -342,7 +372,7 @@ fn project_create(st: &Studio, v: &Value) -> R<Out> {
 }
 
 fn project_open(st: &Studio, v: &Value) -> R<Out> {
-    let p = PathBuf::from(req_s(v, "path")?);
+    let p = native_path(req_s(v, "path")?);
     st.open(&p)?;
     let sum = st.with(|ws| Ok(summary_of(&ws.project)))?;
     out(format!("Opened {}", p.display()), sum)
@@ -720,7 +750,7 @@ fn assets_import(st: &Studio, v: &Value) -> R<Out> {
         .into_iter()
         .chain(s(v, "path").map(String::from))
     {
-        let pb = PathBuf::from(&p);
+        let pb = native_path(&p);
         if pb.is_dir() {
             let mut fs: Vec<PathBuf> = std::fs::read_dir(&pb)
                 .map_err(|e| e.to_string())?
@@ -1027,12 +1057,8 @@ fn timeline_add_clip(st: &Studio, v: &Value) -> R<Out> {
                 .unwrap_or(Rational::ZERO))
         })?,
     };
-    let mut c = Clip::media(
-        asset_id,
-        source_in,
-        start.snap_to_frame(fps),
-        duration.snap_to_frame(fps),
-    );
+    let (first, length) = frame_span(start, duration, fps);
+    let mut c = Clip::media(asset_id, source_in, first, length);
     c.speed = speed;
     c.label = s(v, "label").map(String::from);
     if let Some(fit) = s(v, "fit") {
@@ -1129,6 +1155,8 @@ fn timeline_add_color(st: &Studio, v: &Value) -> R<Out> {
                 .unwrap_or(Rational::ZERO))
         })?,
     };
+    let fps = st.with(|ws| Ok(ws.project.settings.fps))?;
+    let (start, duration) = frame_span(start, duration, fps);
     let clip = Clip::with_source(
         ClipSource::Color {
             color: color.into(),
@@ -2298,7 +2326,7 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
             None => String::new(),
         };
         let file = match (s(v, "output"), asp) {
-            (Some(o), None) => PathBuf::from(o),
+            (Some(o), None) => native_path(o),
             _ => dir
                 .join("renders")
                 .join(format!("{stem}{tag}.{}", codec.extension())),
@@ -2543,4 +2571,23 @@ pub fn call(st: &Studio, name: &str, args: &Value, actor: &str) -> R<Out> {
         Err(e) => st.emit_activity(name, args, e, false, actor),
     }
     r
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::native_path;
+    use std::path::PathBuf;
+
+    #[test]
+    fn msys_drive_paths_become_native_on_windows() {
+        if cfg!(windows) {
+            assert_eq!(
+                native_path("/c/Users/a/b.mp4"),
+                PathBuf::from("C:/Users/a/b.mp4")
+            );
+            assert_eq!(native_path("/d"), PathBuf::from("D:/"));
+        }
+        assert_eq!(native_path("clips/a.mp4"), PathBuf::from("clips/a.mp4"));
+        assert_eq!(native_path("/clips/a.mp4"), PathBuf::from("/clips/a.mp4"));
+    }
 }
