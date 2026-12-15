@@ -5,6 +5,7 @@
 //! behaves identically and every action is undoable.
 #![forbid(unsafe_code)]
 
+pub mod agent;
 pub mod args;
 pub mod studio;
 pub mod tools;
