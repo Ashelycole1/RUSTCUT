@@ -174,6 +174,8 @@ struct Ctx<'a> {
     w: u32,
     h: u32,
     fps: Rational,
+    /// Read video from 540p proxies (previews, contact sheets, check renders).
+    proxies: bool,
 }
 
 impl Ctx<'_> {
@@ -193,7 +195,13 @@ impl Ctx<'_> {
                     .assets
                     .get(asset_id)
                     .ok_or_else(|| MediaError::Other(format!("missing asset {asset_id}")))?;
-                let path = resolve(self.dir, &asset.path);
+                let path = asset
+                    .proxy
+                    .as_deref()
+                    .filter(|_| self.proxies && asset.kind == AssetKind::Video)
+                    .map(|q| resolve(self.dir, q))
+                    .filter(|q| q.is_file())
+                    .unwrap_or_else(|| resolve(self.dir, &asset.path));
                 src_dims = asset.width.zip(asset.height);
                 if asset.kind == AssetKind::Image {
                     let i = g.input(vec![
@@ -794,6 +802,10 @@ pub fn build_args(
         w,
         h,
         fps,
+        // Proxies are 540p: good for any output whose short side is 600 px or less,
+        // and they seek and decode several times faster than large originals.
+        proxies: w.min(h) <= 600
+            && !matches!(req.kind, Output::Video { quality: Quality::High | Quality::Standard, .. } if scale >= 0.99),
     };
     let mut g = G {
         inputs: vec![],
@@ -873,9 +885,11 @@ pub fn build_args(
         }
         Output::Video { codec, quality } => {
             let (preset, crf) = match quality {
+                // x264's medium is its own default and visually transparent at CRF 17;
+                // slower presets cost ~2x for gains no viewer sees.
                 Quality::Draft => ("veryfast", 24),
-                Quality::Standard => ("medium", 19),
-                Quality::High => ("slow", 16),
+                Quality::Standard => ("fast", 19),
+                Quality::High => ("medium", 17),
             };
             args.extend(["-r".into(), fps.to_string(), "-t".into(), format!("{d:.6}")]);
             let vc: Vec<String> = match codec {

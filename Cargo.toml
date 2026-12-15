@@ -31,6 +31,14 @@ chrono = { version = "0.4", features = ["serde"] }
 proptest = "1"
 tempfile = "3"
 
+# Analysis (own FFT, beat tracking) and JSON are hot paths: optimise them even in
+# dev and test builds so the editor and the test suite stay fast.
+[profile.dev.package.cm-analysis]
+opt-level = 3
+
+[profile.dev.package.serde_json]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 4
