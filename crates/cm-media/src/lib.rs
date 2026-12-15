@@ -16,7 +16,7 @@ pub use ffmpeg::{has_filter, tools, version, MediaError, MediaResult};
 pub use probe::probe;
 pub use render::{render, Codec, Output, Quality, RenderRequest, RenderResult};
 
-use cm_core::{Project, Rational};
+use cm_core::{ClipSource, Project, Rational};
 use std::path::{Path, PathBuf};
 
 fn st(s: &str) -> String {
@@ -430,4 +430,76 @@ pub fn apply_audio_gain(path: &Path, gain_db: f64) -> MediaResult<()> {
     ffmpeg::run(&args)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
+}
+
+/// A key for what timeline `[a, b)` looks and sounds like: the clips, captions
+/// and assets that touch it (with a second of margin), plus the settings. An
+/// edit elsewhere leaves it unchanged, so cached preview chunks survive edits
+/// they don't touch.
+pub fn range_key(p: &Project, a: f64, b: f64) -> String {
+    use sha2::{Digest, Sha256};
+    let (lo, hi) = (a - 1.0, b + 1.0);
+    let touches = |s: Rational, d: Rational| s.as_f64() < hi && (s + d).as_f64() > lo;
+    let mut used = std::collections::BTreeSet::new();
+    let tracks: Vec<serde_json::Value> = p
+        .tracks
+        .iter()
+        .map(|t| {
+            let mut t = t.clone();
+            t.clips.retain(|c| touches(c.start, c.duration));
+            for c in &t.clips {
+                if let ClipSource::Media { asset_id, .. } = &c.source {
+                    used.insert(asset_id.clone());
+                }
+            }
+            serde_json::to_value(&t).unwrap_or_default()
+        })
+        .collect();
+    let captions: Vec<serde_json::Value> = p
+        .captions
+        .iter()
+        .map(|c| {
+            let mut c = c.clone();
+            c.words.retain(|w| touches(w.start, w.end - w.start));
+            serde_json::to_value(&c).unwrap_or_default()
+        })
+        .collect();
+    let assets: Vec<serde_json::Value> = used
+        .iter()
+        .filter_map(|id| p.assets.get(id))
+        .map(|x| serde_json::json!([x.id, x.path, x.proxy, x.kind, x.width, x.height]))
+        .collect();
+    let v = serde_json::json!({
+        "settings": p.settings,
+        "tracks": tracks,
+        "captions": captions,
+        "assets": assets,
+    });
+    hex::encode(&Sha256::digest(serde_json::to_vec(&v).unwrap_or_default())[..10])
+}
+
+#[cfg(test)]
+mod range_key_tests {
+    use super::*;
+    use cm_core::{Aspect, Clip, Settings};
+
+    #[test]
+    fn an_edit_elsewhere_keeps_the_key_and_an_edit_here_changes_it() {
+        let s = Rational::from_secs;
+        let mut p = Project::new("k", Settings::preset(Aspect::Vertical));
+        for (i, c) in ["#111111", "#222222"].iter().enumerate() {
+            p.tracks[0].clips.push(Clip::with_source(
+                ClipSource::Color {
+                    color: c.to_string(),
+                },
+                s(i as i64 * 40),
+                s(5),
+            ));
+        }
+        let k = range_key(&p, 0.0, 3.0);
+        p.tracks[0].clips[1].opacity = 0.5; // at 40 s
+        assert_eq!(range_key(&p, 0.0, 3.0), k);
+        p.tracks[0].clips[0].opacity = 0.5; // at 0 s
+        assert_ne!(range_key(&p, 0.0, 3.0), k);
+    }
 }
