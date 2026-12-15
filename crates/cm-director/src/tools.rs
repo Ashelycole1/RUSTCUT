@@ -845,6 +845,41 @@ fn assets_search(st: &Studio, v: &Value) -> R<Out> {
     )
 }
 
+fn assets_set_license(st: &Studio, v: &Value) -> R<Out> {
+    let id = req_s(v, "asset_id")?;
+    let mut l = cm_assets::license_from_id(
+        req_s(v, "license")?,
+        s(v, "author").map(String::from),
+        s(v, "source_url").map(String::from),
+    )?;
+    let mut a = st.with(|ws| {
+        ws.project
+            .assets
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("no asset '{id}'. Call assets_list."))
+    })?;
+    if let Some(title) = s(v, "title") {
+        a.name = title.to_string();
+    }
+    if let Some(attr) = s(v, "attribution") {
+        l.attribution = Some(attr.to_string());
+    }
+    let summary = format!(
+        "{} is {}{}",
+        a.name,
+        l.id,
+        if l.requires_attribution {
+            " (credit required)"
+        } else {
+            ""
+        }
+    );
+    a.license = Some(l);
+    st.apply(Operation::UpdateAsset { asset: a })?;
+    out(summary, json!({"asset_id": id}))
+}
+
 fn assets_fetch(st: &Studio, v: &Value) -> R<Out> {
     let refs = strs(v, "refs")
         .into_iter()
@@ -2345,8 +2380,21 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
             },
         )
         .map_err(media_err)?;
+        // One loudnorm pass inside the render graph undershoots on short, dynamic
+        // edits; measure the file and correct the gain so it lands on target.
+        let mut lufs = None;
+        if b(v, "loudnorm").unwrap_or(true) {
+            let target = pp.settings.loudness_target;
+            if let Ok(l) = cm_analysis::loudness(&file) {
+                lufs = Some(l.integrated);
+                if l.integrated > -60.0 && (l.integrated - target).abs() > 0.5 {
+                    cm_media::apply_audio_gain(&file, target - l.integrated).map_err(media_err)?;
+                    lufs = cm_analysis::loudness(&file).ok().map(|l| l.integrated);
+                }
+            }
+        }
         let rel = st.with(|ws| Ok(ws.rel(&file)))?;
-        files.push(json!({"path": file, "url": format!("/files/{rel}"), "width": r.width, "height": r.height, "duration": r.duration, "seconds_taken": r.seconds_taken}));
+        files.push(json!({"path": file, "url": format!("/files/{rel}"), "width": r.width, "height": r.height, "duration": r.duration, "seconds_taken": r.seconds_taken, "lufs": lufs}));
     }
     let credits = export_credits(st, &json!({}))?;
     st.bus.emit(json!({"type": "export_done", "files": files}));
@@ -2477,6 +2525,7 @@ pub fn registry() -> Vec<Tool> {
         tool!("assets_list", "List imported assets with ids, kinds, durations and analysis available.", obj(vec![]), assets_list),
         tool!("assets_providers", "Free-asset providers and whether their API keys are set.", obj(vec![]), assets_providers),
         tool!("assets_search", "Search free stock video, images, music or sound effects with licenses.", obj(vec![("query", st("Concrete visual nouns + mood, e.g. 'aerial city night'"), true), ("kind", en("What to find", &["video", "image", "audio", "music", "sfx"]), false), ("orientation", en("Defaults to the project's", &["portrait", "landscape", "square"]), false), ("provider", st("pexels, pixabay, openverse, freesound"), false), ("limit", num("max hits per provider"), false)]), assets_search),
+        tool!("assets_set_license", "Record the license of media you imported yourself (a film, a friend's footage, your own clips), so the critic's legal check and credits.md are right. Undoable.", obj(vec![("asset_id", st("asset"), true), ("license", st("CC0, CC-BY-4.0, CC-BY-SA-4.0, CC-BY-NC-4.0, Public-Domain or Own"), true), ("author", st("who made it"), false), ("source_url", st("where it came from"), false), ("title", st("the work's title, used in credits"), false), ("attribution", st("exact credit line, if the license asks for one"), false)]), assets_set_license),
         tool!("assets_fetch", "Download search hits into the project and record their licenses in the ledger.", obj(vec![("refs", arr("refs from assets_search, e.g. pexels:123", json!({"type": "string"})), true), ("allow_non_commercial", boo("only for non-commercial projects"), false)]), assets_fetch),
         // analysis
         tool!("analyze_transcribe", "Speech to text with word timings (local Whisper first). Needed for captions, filler removal and transcript editing.", obj(vec![("asset_id", st("asset with speech"), true), ("language", st("ISO code, default auto"), false)]), analyze_transcribe),
