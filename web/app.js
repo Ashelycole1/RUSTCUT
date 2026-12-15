@@ -360,7 +360,25 @@ function renderBrief() {
   if (document.activeElement !== f.target_duration) f.target_duration.value = b.target_duration ? Math.round(parseRat(b.target_duration)) : "";
   const pv = $("#planView"); pv.replaceChildren();
   if (S.plan) pv.append(h("h4", {}, "Edit plan"), S.plan);
+  renderRefs();
 }
+async function renderRefs() {
+  const list = $("#refList");
+  if (!S.open || !(S.sum?.assets || []).some((a) => a.license === "Reference")) return list.replaceChildren();
+  let refs = [];
+  try { refs = (await tool("reference_list")).data.references; } catch { return; }
+  list.replaceChildren(...refs.map((r) => h("li", { "data-cm": `brief.reference.${r.asset_id}` },
+    h("strong", {}, r.name.replace(/^Reference: /, "")),
+    h("p", {}, r.profile?.description || "Measuring…"),
+    h("div", { class: "row" },
+      askBtn("Match my edit to it", `Study the reference "${r.name}" (reference_list) and re-cut this project to follow its pacing and rhythm, then run review_compare_reference and the critic.`)))));
+}
+$("#refForm").addEventListener("submit", (e) => {
+  e.preventDefault(); const src = e.target.source.value.trim(); if (!src) return;
+  if (!S.open) return toast("Open or create a project first", true);
+  toast("Studying the reference. Long videos take a minute.");
+  busy(e.submitter, async () => { await run("reference_add", { source: src }); e.target.source.value = ""; scheduleRefresh(); });
+});
 function parseRat(v) { if (typeof v === "number") return v; const [n, d] = String(v).split("/").map(Number); return d ? n / d : n; }
 function briefArgs() {
   const f = $("#briefForm"); const a = { goal: f.goal.value.trim() };

@@ -122,6 +122,15 @@
             <button class="btn btn-agent" type="button" id="briefDirect" data-cm="brief.direct"><svg><use href="#i-agent"/></svg>Direct this</button>
           </div>
         </form>
+        <section class="refs" data-cm="brief.references">
+          <h3>References</h3>
+          <p class="fine">A video to follow, as a file or a link. The director measures its pacing, beat sync and look, then matches your edit to it. References are for study and never go in the edit.</p>
+          <form id="refForm" class="inline-form" data-cm="brief.reference_form" autocomplete="off">
+            <input name="source" data-cm="brief.reference" placeholder="https://… or a file path" spellcheck="false">
+            <button class="btn" type="submit" data-cm="brief.reference_add">Study it</button>
+          </form>
+          <ul class="ref-list" id="refList" data-cm="brief.reference_list"></ul>
+        </section>
         <div class="plan" id="planView" data-cm="brief.plan"></div>
       </div>
 

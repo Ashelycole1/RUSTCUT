@@ -29,6 +29,7 @@ const BUILTIN: &[(&str, &str)] = embed!(
     "platform-specs",
     "asset-sourcing-and-licensing",
     "critique-and-revision",
+    "following-a-reference",
 );
 
 #[derive(Clone, Debug, Serialize)]

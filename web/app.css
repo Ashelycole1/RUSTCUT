@@ -275,6 +275,11 @@ label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 560; color: var
 .setting h3 { margin-bottom: 6px; }
 .field { margin-top: 12px; max-width: 360px; }
 
+.refs { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); max-width: 70ch; }
+.refs h3 { margin: 0 0 4px; font-size: 13px; }
+.ref-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.ref-list li { background: var(--w0); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.ref-list p { margin: 4px 0 8px; color: var(--ink2); font-size: 13px; }
 .plan { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--ink2); max-width: 70ch; white-space: pre-wrap; font-size: 13.5px; }
 .plan:empty { display: none; }
 .plan h4 { color: var(--ink); margin: 0 0 8px; font-size: 13px; }
