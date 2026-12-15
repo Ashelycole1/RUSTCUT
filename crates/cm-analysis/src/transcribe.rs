@@ -206,13 +206,16 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
         if has_filter("whisper") {
             let dest = work_dir.join("whisper-ff.json");
             let _ = std::fs::remove_file(&dest);
+            // Whisper always decodes a 30 s window: feed it 30 s at a time. Short
+            // queues cost the same per call (2.8x slower overall on speech) and
+            // cut sentences mid-way, which also hurts accuracy.
             run(&[
                 "-y".into(),
                 "-i".into(),
                 wav.to_string_lossy().into(),
                 "-af".into(),
                 format!(
-                    "whisper=model='{}':language={lang}:queue=4:destination='{}':format=json",
+                    "whisper=model='{}':language={lang}:queue=30:destination='{}':format=json",
                     filter_path(&model),
                     filter_path(&dest)
                 ),
@@ -328,5 +331,103 @@ mod tests {
         assert!((w[0].start - 1.0).abs() < 1e-9);
         assert!((w[2].end - 2.5).abs() < 1e-9);
         assert!(w[1].end - w[1].start > w[0].end - w[0].start);
+    }
+}
+
+/// Transcribe only `[start, end)` seconds of a source: long recordings where the
+/// edit uses a few minutes needn't be transcribed whole. Word times are in the
+/// source's timeline.
+pub fn transcribe_range(
+    src: &Path,
+    start: f64,
+    end: f64,
+    language: Option<&str>,
+    work_dir: &Path,
+) -> MediaResult<Transcript> {
+    std::fs::create_dir_all(work_dir)?;
+    let part = work_dir.join("range.wav");
+    run(&[
+        "-y".into(),
+        "-ss".into(),
+        format!("{:.3}", start.max(0.0)),
+        "-t".into(),
+        format!("{:.3}", (end - start).max(0.1)),
+        "-i".into(),
+        src.to_string_lossy().into(),
+        "-vn".into(),
+        "-ar".into(),
+        "16000".into(),
+        "-ac".into(),
+        "1".into(),
+        part.to_string_lossy().into(),
+    ])?;
+    let mut t = transcribe(&part, language, &work_dir.join("asr"))?;
+    for w in &mut t.words {
+        w.start += start.max(0.0);
+        w.end += start.max(0.0);
+    }
+    Ok(t)
+}
+
+/// Put a section's words into a transcript, replacing whatever it had in
+/// `[start, end)`. Words stay in time order and the text follows the words.
+pub fn merge_section(
+    base: Option<Transcript>,
+    section: Transcript,
+    start: f64,
+    end: f64,
+) -> Transcript {
+    let mut t = match base {
+        Some(b) => b,
+        None => return section,
+    };
+    t.words.retain(|w| w.end <= start || w.start >= end);
+    t.words.extend(section.words);
+    t.words.sort_by(|a, b| a.start.total_cmp(&b.start));
+    t.text = t
+        .words
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    t.backend = section.backend;
+    t
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    fn w(text: &str, a: f64) -> TWord {
+        TWord {
+            text: text.into(),
+            start: a,
+            end: a + 0.4,
+        }
+    }
+    fn t(words: Vec<TWord>) -> Transcript {
+        Transcript {
+            backend: "x".into(),
+            language: None,
+            text: String::new(),
+            words,
+        }
+    }
+    #[test]
+    fn a_section_replaces_its_range_only() {
+        let base = t(vec![
+            w("one", 1.0),
+            w("bad", 5.0),
+            w("wrod", 6.0),
+            w("ten", 10.0),
+        ]);
+        let sec = t(vec![w("good", 5.1), w("word", 6.1)]);
+        let m = merge_section(Some(base), sec, 4.0, 8.0);
+        assert_eq!(m.text, "one good word ten");
+        assert!(
+            merge_section(None, t(vec![w("a", 0.0)]), 0.0, 1.0)
+                .words
+                .len()
+                == 1
+        );
     }
 }
