@@ -146,6 +146,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cm-assets"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "cm-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cm-core"
 version = "0.1.0"
 dependencies = [
@@ -161,6 +171,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "cm-critic"
+version = "0.1.0"
+dependencies = [
+ "cm-analysis",
+ "cm-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cm-director"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "cm-analysis",
+ "cm-assets",
+ "cm-core",
+ "cm-critic",
+ "cm-media",
+ "cm-skills",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cm-media"
 version = "0.1.0"
 dependencies = [
@@ -171,6 +207,14 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "cm-skills"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
