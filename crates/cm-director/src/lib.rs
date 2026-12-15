@@ -49,6 +49,9 @@ pub fn synth_music(out: &Path, seconds: f64) -> Result<(), String> {
 /// Build the full demo edit end to end through the same tools an agent uses.
 /// Returns the exported file paths.
 pub fn run_demo(st: &Studio, dir: &Path, export: bool) -> Result<Value, String> {
+    // Absolute, so asset paths stay valid when resolved from the project folder.
+    let abs = std::path::absolute(dir).map_err(|e| e.to_string())?;
+    let dir = abs.as_path();
     let media = dir.join("media");
     std::fs::create_dir_all(&media).map_err(|e| e.to_string())?;
     let shots = [("mandelbrot", 220), ("gradient", 330), ("life", 440), ("cells", 550), ("gradient", 660)];

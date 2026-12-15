@@ -19,3 +19,7 @@ node_modules/
 Thumbs.db
 /test-results/
 /playwright-report/
+
+# impeccable working material
+.impeccable/review/
+.impeccable/mocks/
