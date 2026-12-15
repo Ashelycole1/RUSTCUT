@@ -8,7 +8,7 @@ can watch it happen. There are three ways in, and all of them reach the same too
 | --- | --- |
 | **MCP over stdio** (`cinemind mcp`) | You are Claude Code, Codex or any MCP client |
 | **HTTP** (`cinemind serve`, port 7878) | You are a script, a test or another app |
-| **The built-in director** (`cinemind agent`, or the Director panel) | You want Cinemind's own Claude loop |
+| **The built-in director** (`cinemind agent`, or the Director panel) | You want Cinemind's own agent loop, on Claude or any OpenAI-compatible model |
 
 When `cinemind serve` is running, `cinemind mcp` sends every tool call through it, so an MCP agent's
 edits appear live in the open editor, and its `ui_*` tools act on the person's screen.

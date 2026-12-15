@@ -27,8 +27,13 @@ You need [Rust](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html
 ```sh
 cargo install --git https://github.com/Ashelycole1/CAPCUT-IN-RUST cm-cli
 cinemind demo            # generates footage and music, edits, critiques and exports an MP4
-cinemind serve --open --project cinemind-demo/project
+cinemind app --project cinemind-demo/project   # the editor in its own window
 ```
+
+`cinemind app` opens the editor as a desktop app: its own window and taskbar entry, no browser
+tabs or toolbars, and it quits when you close the window. It uses the Edge, Chrome, Chromium or
+Brave already on your machine, so there is nothing else to install. `cinemind app --install` adds
+Desktop and Start-menu shortcuts (a launcher entry on Linux). Prefer a browser tab? `cinemind serve --open`.
 
 `cinemind demo` needs no API key and no downloads. Every frame and note in it is generated locally,
 so it is free to share. `cinemind doctor` checks FFmpeg, its filters, Whisper and your key.
@@ -52,10 +57,20 @@ tools move the marker on your screen.
 ## Or let the built-in director do it
 
 ```sh
-cinemind key set          # paste an Anthropic key; it's stored in ~/.cinemind/config.json, never printed
-cinemind serve --open     # type in the Director panel
+cinemind key set anthropic     # or openai, openrouter, gemini, groq, deepseek, mistral, xai
+cinemind app                   # type in the Director panel
 cinemind agent "Tighten the hook and add whip transitions on the drops" --project my-edit
 ```
+
+Bring any model. The director runs on Claude natively and on any service that speaks the
+OpenAI-style Chat Completions API: OpenAI, OpenRouter (hundreds of models behind one key), Google
+Gemini, Groq, DeepSeek, Mistral and xAI, a local [Ollama](https://ollama.com) with no key at all,
+or any other compatible server (`cinemind key use custom`, then set its address in Settings).
+Pick the provider and model in Settings, or with `cinemind key use openrouter --model <id>`.
+Keys are also read from the usual variables (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
+`GEMINI_API_KEY`, ...) or `.env.local`, are stored only in `~/.cinemind/config.json`, and go only to
+the provider you chose. Results depend on the model: editing takes many careful tool calls, and
+smaller models may give up or call tools wrongly.
 
 The key is optional. Everything except the in-app director works without it.
 

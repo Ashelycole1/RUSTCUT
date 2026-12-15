@@ -2,6 +2,16 @@
 
 ## Unreleased: 0.1.0
 
+### New
+
+- The in-app director runs on any provider: Anthropic, OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI, local Ollama or any OpenAI-compatible server.
+- `cinemind app`: the editor as a desktop app window; `--install` adds shortcuts.
+- Timeline clips show their own first frame.
+
+### Fixed
+
+- The preview no longer grows over the timeline for landscape projects.
+
 ### Found by editing a real film
 
 - Beat-timed clips and color cards meet frame-exact (no one-frame black gaps).
