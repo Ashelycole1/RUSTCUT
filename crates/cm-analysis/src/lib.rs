@@ -141,3 +141,48 @@ pub fn filler_ranges(words: &[transcribe::TWord]) -> Vec<Range> {
         .map(|w| Range { start: w.start, end: w.end })
         .collect()
 }
+
+/// Estimate the point of visual interest in a frame (0..1, 0..1) from
+/// gradient energy, weighted toward the center. Used for auto-reframing.
+pub fn interest_point(path: &Path, at: f64) -> MediaResult<(f64, f64)> {
+    const W: usize = 96;
+    const H: usize = 54;
+    let raw = run_stdout(&[
+        s("-ss"),
+        format!("{:.3}", at.max(0.0)),
+        s("-i"),
+        path.to_string_lossy().into(),
+        s("-frames:v"),
+        s("1"),
+        s("-vf"),
+        format!("scale={W}:{H},format=gray"),
+        s("-f"),
+        s("rawvideo"),
+        s("-"),
+    ])?;
+    if raw.len() < W * H {
+        return Ok((0.5, 0.5));
+    }
+    let px = |x: usize, y: usize| raw[y * W + x] as f64;
+    let (mut sx, mut sy, mut sw) = (0.0, 0.0, 0.0);
+    for y in 1..H - 1 {
+        for x in 1..W - 1 {
+            let gx = px(x + 1, y) - px(x - 1, y);
+            let gy = px(x, y + 1) - px(x, y - 1);
+            let g = (gx * gx + gy * gy).sqrt();
+            let (nx, ny) = (x as f64 / W as f64, y as f64 / H as f64);
+            // Mild center prior: subjects are usually framed near center.
+            let prior = 1.0 - 0.6 * ((nx - 0.5).powi(2) + (ny - 0.45).powi(2)).sqrt();
+            let w = g * g * prior.max(0.1);
+            sx += w * nx;
+            sy += w * ny;
+            sw += w;
+        }
+    }
+    if sw < 1e-6 {
+        return Ok((0.5, 0.5));
+    }
+    // Pull halfway back toward center to avoid jittery, edge-hugging crops.
+    let (fx, fy) = (sx / sw, sy / sw);
+    Ok(((0.5 + (fx - 0.5) * 1.4).clamp(0.0, 1.0), (0.45 + (fy - 0.45) * 1.2).clamp(0.0, 1.0)))
+}
