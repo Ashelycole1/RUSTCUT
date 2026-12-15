@@ -25,7 +25,7 @@ Figures come from the repo pages as I read them (stored copies dated 27 Oct and 
 **How to use Craft Anything on CapCut (rules).**
 
 1. Use Clean room mode only. Do not use Deep mode on CapCut's app binary or its web JavaScript. Craft Anything's own notice says to examine only software you own or are allowed to examine, and proprietary terms commonly forbid reverse engineering, so read CapCut's terms first.
-2. Inputs are what a user sees: screenshots of your own sessions, official help pages, public tutorials. Output is a capability map in our own words, saved as `docs/capcut-capability-map.md`: feature, what the user does, how often it matters, and the FilmCraft command that covers it or the gap.
+2. Inputs are what a user sees: screenshots of your own sessions, official help pages, public tutorials. Output is a capability map in our own words, saved as `docs/capability-map.md`: feature, what the user does, how often it matters, and the FilmCraft command that covers it or the gap.
 3. Copy FilmCraft's own method: it already keeps parity and gap documents (`docs/target-app-parity.md`, `docs/gaps.md`). Use the same format so the maps merge cleanly.
 4. Each gap becomes a FilmCraft command (engine work, upstreamed where generic) plus a director tool and a skill (our layer).
 5. Never copy CapCut assets, presets, templates, fonts, icons or text. FilmCraft's AGENTS.md already enforces clean-room and asset rules: read it before the first commit.
@@ -590,3 +590,51 @@ Start with step 1 now.
 ---
 
 *End of document. Suggested next step: hand Sections 4, 9 and 12 to Claude Code and start Phase 0.*
+
+## 16. Editor visual system
+
+The editor reads as a director's storyboard desk: warm marker-grey surfaces, footage in paper-white
+frames with circled shot numbers, and two marker colors that say who did what. Tokens live in
+`web/app.css` (`:root`); this section is the normative summary.
+
+## 16.1 Colors
+
+| Token | Value | Role |
+| --- | --- | --- |
+| `--w0` … `--w4` | `#1c1a18` `#242220` `#2d2a27` `#383430` `#48433e` | Warm greys: timeline well, ground, panels, raised/hover, strong hairline and inputs |
+| `--line` | `#3a3632` | Hairlines |
+| `--ink` / `--ink2` / `--ink3` | `#ede8e1` / `#bdb5aa` / `#9a9187` | Primary, secondary and tertiary text |
+| `--paper` / `--paper-ink` | `#efebe5` / `#2a2622` | Frame mats around footage, circled shot numbers |
+| `--agent` | `#f2552c` | Marker red. **The agent only**: its cursor, marks, touched clips, Direct button |
+| `--human` | `#8fb3d1` | Blue-grey marker: the person's selection and focus |
+| `--ok` / `--warn` / `--err` | `#84bf8f` / `#e2b54a` / `#ea5f7e` | Critic verdicts and finding severity |
+| `--clip-*` | muted video, overlay, text, audio and color hues | Clip bodies, distinguished by hue at equal lightness |
+
+Red is never decoration. If something is red, the agent did it or is doing it.
+
+## 16.2 Typography
+
+- `--font`: the system UI stack (Segoe UI Variable on Windows, SF on Apple). 14/1.45 body; headings 600–640 weight, slight negative tracking, 17 px panel titles.
+- `--mono`: the system monospace for timecode and metrics, always with `font-variant-numeric: tabular-nums` so numbers don't jitter.
+- Timecode is `HH:MM:SS:FF` everywhere.
+
+## 16.3 Layout
+
+Grid areas `work monitor director / timeline timeline director` on desktop (rail 76 px, top bar 52 px,
+director 380 px, timeline 268 px). Tablet (≤1180 px) narrows the director; phone (≤640 px) is a single
+column with a bottom tab bar and a More sheet, and the director gets its own frame.
+
+## 16.4 Components
+
+- **Frame rail / tab bar**: one tab per frame, `data-cm="nav.<frame>"`, selected state on `aria-selected`.
+- **Monitor**: paper-matted program frame, safe-area guides, transport with tabular timecode.
+- **Timeline**: lanes ordered text, overlay, video, audio; clips with circled shot numbers, thumbnails, transition overlays and trim edges; ruler scrub; playhead.
+- **Storyboard boards**: paper frames with circled numbers, a shimmer while the frame renders.
+- **Pills and sliders** in the inspectors; `aria-pressed` marks the active choice.
+- **Director log**: messages, thinking summaries, and tool rows with a status dot (agent, you, MCP).
+- **Marker nib**: the agent's cursor. It travels on a slight arc, draws a hand-drawn circle on click and an arrow on drag, and fades after 1–2 s. Respects `prefers-reduced-motion`.
+
+## 16.5 Motion
+
+`--ease: cubic-bezier(0.16, 1, 0.3, 1)` for everything; 160–360 ms. The only looping animation is the
+working pulse on the director status, shown only while the agent is actually running.
