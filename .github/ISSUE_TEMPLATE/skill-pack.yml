@@ -1,0 +1,21 @@
+name: Skill pack
+description: Propose an editing playbook the director should learn (Markdown, no Rust needed).
+labels: [skill pack, good first issue]
+body:
+  - type: input
+    id: format
+    attributes:
+      label: Format
+      placeholder: Wedding highlight, cooking reel, football recap...
+    validations:
+      required: true
+  - type: textarea
+    id: craft
+    attributes:
+      label: What makes this format work
+      description: Structure, pacing, music, captions, look. In your own words.
+  - type: textarea
+    id: tools
+    attributes:
+      label: Tools it would use
+      description: e.g. analyze_beats, timeline_cut_to_beats, text_add_captions. Note any tool that is missing.

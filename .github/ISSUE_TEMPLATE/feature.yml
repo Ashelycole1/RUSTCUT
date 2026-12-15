@@ -1,0 +1,16 @@
+name: Capability
+description: Something the editor or the agent should be able to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: job
+    attributes:
+      label: The job to be done
+      description: What a person or an agent is trying to achieve. Describe behaviour, not another product's UI.
+    validations:
+      required: true
+  - type: textarea
+    id: tool
+    attributes:
+      label: How an agent would call it
+      description: A sketch of the tool name and arguments, if you have one.
