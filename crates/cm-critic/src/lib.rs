@@ -285,10 +285,29 @@ pub fn review_project(p: &Project) -> Vec<Finding> {
         }
     }
 
-    // Pacing.
-    let n = main.clips.len() as f64;
+    // Pacing, from what the viewer sees: B-roll over the main track is a cut.
+    let cuts = project_picture_cuts(p);
+    let n = (cuts.len() + 1) as f64;
     let asl = dur / n.max(1.0);
-    let longest = main.clips.iter().max_by_key(|c| c.duration).unwrap();
+    let (long_at, long_len) = {
+        let mut edges = vec![0.0];
+        edges.extend(&cuts);
+        edges.push(dur);
+        edges
+            .windows(2)
+            .map(|w| (w[0], w[1] - w[0]))
+            .fold((0.0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+    };
+    // The clip on screen during the longest shot.
+    let mid = long_at + long_len / 2.0;
+    let longest = p
+        .tracks
+        .iter()
+        .rev()
+        .filter(|t| matches!(t.kind, TrackKind::Video | TrackKind::Overlay) && !t.hidden)
+        .flat_map(|t| &t.clips)
+        .find(|c| c.start.as_f64() <= mid && mid < (c.start + c.duration).as_f64())
+        .unwrap_or(&main.clips[0]);
     if let Some(pl) = plat {
         if asl > pl.asl.1 * 1.5 {
             out.push(f("slow_pacing", Severity::Warn, "pacing", format!("Average shot length {asl:.1}s is slow for {} (target {:.1}-{:.1}s).", pl.name, pl.asl.0, pl.asl.1), "Split long shots, cut on beats (timeline_cut_to_beats) or add B-roll pattern interrupts every 2-4s.".into()));
@@ -347,14 +366,13 @@ pub fn review_project(p: &Project) -> Vec<Finding> {
     let short_form = plat
         .map(|pl| pl.ideal_s.1 <= 60.0)
         .unwrap_or(p.settings.height > p.settings.width);
-    if longest.duration.as_f64() > if short_form { 5.0 } else { 12.0 } {
+    if long_len > if short_form { 5.0 } else { 12.0 } {
         let mut x = f(
             "long_static_shot",
             Severity::Info,
             "pacing",
             format!(
-                "Longest shot is {:.1}s ({}).",
-                longest.duration.as_f64(),
+                "Longest shot is {long_len:.1}s at {long_at:.1}s ({}).",
                 longest.id
             ),
             "Add a punch-in (fx_set_keyframes scale), a cutaway, or split it.".into(),
@@ -691,6 +709,31 @@ mod tests {
         assert!(codes.contains(&"no_plan"));
     }
 
+    #[test]
+    fn broll_over_one_long_take_counts_as_pacing() {
+        let s = Rational::from_secs;
+        let color =
+            |c: &str, a, d| Clip::with_source(ClipSource::Color { color: c.into() }, s(a), s(d));
+        let mut p = Project::new("x", Settings::preset(Aspect::Vertical));
+        p.brief = Some(Brief {
+            goal: "g".into(),
+            platform: Some("TikTok".into()),
+            target_duration: None,
+            tone: None,
+            audience: None,
+        });
+        p.tracks[0].clips.push(color("#101010", 0, 30));
+        let mut b = Track::new(TrackKind::Overlay, "B-roll");
+        for i in 0..9 {
+            b.clips.push(color("#808080", 2 + i * 3, 2));
+        }
+        p.tracks.push(b);
+        assert_eq!(project_picture_cuts(&p).len(), 18);
+        let codes: Vec<&str> = review_project(&p).iter().map(|f| f.code).collect();
+        assert!(!codes.contains(&"slow_pacing"), "{codes:?}");
+        assert!(!codes.contains(&"long_static_shot"), "{codes:?}");
+    }
+
     fn film(p: &mut Project, scenes: serde_json::Value) {
         let a: Asset = serde_json::from_value(serde_json::json!({
             "id": "film", "name": "film.mp4", "kind": "video", "path": "film.mp4",
@@ -720,4 +763,70 @@ mod tests {
         film(&mut p, serde_json::json!([5.0, 12.1, 30.0]));
         assert!(!review_project(&p).iter().any(|f| f.code == "jump_cut"));
     }
+}
+
+/// A span of picture on the timeline. `full_frame` is false for picture-in-
+/// picture, stickers and anything translucent: those don't cut the shot.
+#[derive(Clone, Copy, Debug)]
+pub struct Layer {
+    pub start: f64,
+    pub end: f64,
+    pub full_frame: bool,
+}
+
+/// Where the picture the viewer sees changes: main-track cuts not hidden under
+/// B-roll, plus the cuts in and out of full-frame B-roll.
+pub fn picture_cuts(main: &[Layer], overlays: &[Layer], duration: f64) -> Vec<f64> {
+    // Which layer is on top at time t: (track, index), or None for black.
+    let visible = |t: f64| -> Option<(u8, usize)> {
+        let hit = |ls: &[Layer]| {
+            ls.iter()
+                .enumerate()
+                .rev()
+                .find(|(_, l)| l.full_frame && l.start <= t && t < l.end)
+                .map(|(i, _)| i)
+        };
+        hit(overlays)
+            .map(|i| (1, i))
+            .or_else(|| hit(main).map(|i| (0, i)))
+    };
+    let mut times: Vec<f64> = main
+        .iter()
+        .chain(overlays)
+        .flat_map(|l| [l.start, l.end])
+        .filter(|t| *t > 1e-3 && *t < duration - 1e-3)
+        .collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+    let eps = 1e-4;
+    times
+        .into_iter()
+        .filter(|t| visible(t - eps) != visible(t + eps))
+        .collect()
+}
+
+/// The picture cuts of a project as a viewer sees them: the main track plus
+/// full-frame B-roll on the tracks above it.
+pub fn project_picture_cuts(p: &Project) -> Vec<f64> {
+    let layer = |c: &Clip| Layer {
+        start: c.start.as_f64(),
+        end: (c.start + c.duration).as_f64(),
+        full_frame: c.opacity >= 0.99 && c.transform.scale >= 0.98,
+    };
+    let main_id = p.main_track().map(|t| t.id.clone());
+    let main: Vec<Layer> = p
+        .main_track()
+        .map(|t| t.clips.iter().map(layer).collect())
+        .unwrap_or_default();
+    let over: Vec<Layer> = p
+        .tracks
+        .iter()
+        .filter(|t| {
+            matches!(t.kind, TrackKind::Video | TrackKind::Overlay)
+                && Some(&t.id) != main_id.as_ref()
+                && !t.hidden
+        })
+        .flat_map(|t| t.clips.iter().map(layer))
+        .collect();
+    picture_cuts(&main, &over, p.duration().as_f64())
 }

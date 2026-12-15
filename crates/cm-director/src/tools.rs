@@ -2717,7 +2717,7 @@ fn reference_list(st: &Studio, _v: &Value) -> R<Out> {
 }
 
 fn review_compare_reference(st: &Studio, v: &Value) -> R<Out> {
-    let (reference, name, duration, cuts) = st.with(|ws| {
+    let (reference, name, duration, cuts, beats, bpm) = st.with(|ws| {
         let p = &ws.project;
         let a = match s(v, "reference_id") {
             Some(id) => p.assets.get(id).ok_or_else(|| format!("no asset '{id}'"))?,
@@ -2737,16 +2737,47 @@ fn review_compare_reference(st: &Studio, v: &Value) -> R<Out> {
                     a.name
                 )
             })?;
-        let cuts: Vec<f64> = p
-            .main_track()
-            .map(|t| t.clips.iter().skip(1).map(|c| c.start.as_f64()).collect())
-            .unwrap_or_default();
-        Ok((prof, a.name.clone(), p.duration().as_f64(), cuts))
+        let duration = p.duration().as_f64();
+        let cuts = cm_critic::project_picture_cuts(p);
+        // The music bed's beats, moved onto the timeline.
+        let (mut beats, mut bpm) = (vec![], None);
+        if let Some((c, an)) = p
+            .tracks
+            .iter()
+            .filter(|t| t.kind == TrackKind::Audio)
+            .flat_map(|t| &t.clips)
+            .find_map(|c| match &c.source {
+                ClipSource::Media { asset_id, .. } => p
+                    .assets
+                    .get(asset_id)
+                    .and_then(|a| a.analysis.get("beats"))
+                    .map(|b| (c, b.clone())),
+                _ => None,
+            })
+        {
+            let src_in = match &c.source {
+                ClipSource::Media { source_in, .. } => source_in.as_f64(),
+                _ => 0.0,
+            };
+            let (s0, s1) = (c.start.as_f64(), (c.start + c.duration).as_f64());
+            bpm = an["bpm"].as_f64();
+            beats = an["beats"]
+                .as_array()
+                .map(|b| {
+                    b.iter()
+                        .filter_map(|x| x.as_f64())
+                        .map(|x| x - src_in + s0)
+                        .filter(|x| *x >= s0 && *x <= s1)
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+        Ok((prof, a.name.clone(), duration, cuts, beats, bpm))
     })?;
     if duration <= 0.0 {
         return Err("the timeline is empty".into());
     }
-    let c = crate::reference::compare(&reference, duration, &cuts);
+    let c = crate::reference::compare_with_music(&reference, duration, &cuts, &beats, bpm);
     let first = c["advice"][0].as_str().unwrap_or("").to_string();
     out(format!("Against {name}: {first}"), c)
 }

@@ -128,3 +128,33 @@ fn a_reference_is_measured_shown_and_kept_off_the_timeline() {
         critic.data
     );
 }
+
+#[test]
+fn full_frame_broll_counts_as_cuts_but_pip_does_not() {
+    use cm_director::reference::{picture_cuts, Layer};
+    // One 30 s main shot; B-roll over 5-8 and 8-12 (two shots back to back);
+    // a small picture-in-picture over 20-25 changes nothing about the cut.
+    let main = [Layer {
+        start: 0.0,
+        end: 30.0,
+        full_frame: true,
+    }];
+    let over = [
+        Layer {
+            start: 5.0,
+            end: 8.0,
+            full_frame: true,
+        },
+        Layer {
+            start: 8.0,
+            end: 12.0,
+            full_frame: true,
+        },
+        Layer {
+            start: 20.0,
+            end: 25.0,
+            full_frame: false,
+        },
+    ];
+    assert_eq!(picture_cuts(&main, &over, 30.0), vec![5.0, 8.0, 12.0]);
+}

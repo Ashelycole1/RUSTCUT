@@ -146,8 +146,22 @@ pub fn profile(
 }
 
 /// Measure an edit (duration and cut times) against a reference profile.
+pub use cm_critic::{picture_cuts, Layer};
+
 pub fn compare(reference: &Value, duration: f64, cuts: &[f64]) -> Value {
-    let edit = profile(duration, cuts, &[], None, None, None);
+    compare_with_music(reference, duration, cuts, &[], None)
+}
+
+/// Compare, knowing the edit's music: its beats (timeline seconds) and tempo,
+/// so on-beat cutting and tempo are compared too.
+pub fn compare_with_music(
+    reference: &Value,
+    duration: f64,
+    cuts: &[f64],
+    beats: &[f64],
+    bpm: Option<f64>,
+) -> Value {
+    let edit = profile(duration, cuts, beats, bpm, None, None);
     let ref_avg = reference["avg_shot"].as_f64().unwrap_or(1.0).max(0.01);
     let edit_avg = edit["avg_shot"].as_f64().unwrap_or(1.0);
     let ratio = edit_avg / ref_avg;
