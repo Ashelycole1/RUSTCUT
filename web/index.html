@@ -182,15 +182,17 @@
       <div class="panel" data-panel="settings" data-cm="panel.settings">
         <h2>Settings</h2>
         <section class="setting">
-          <h3>Director (Claude)</h3>
+          <h3>Director</h3>
           <p class="lede" id="keyStatus">Checking…</p>
+          <label class="field">Provider<select id="providerSelect" data-cm="settings.provider"></select></label>
           <form id="keyForm" class="inline-form" data-cm="settings.key_form" autocomplete="off">
-            <input name="key" type="password" data-cm="settings.key" placeholder="Anthropic API key" autocomplete="off" spellcheck="false">
+            <input name="key" type="password" data-cm="settings.key" placeholder="API key" autocomplete="off" spellcheck="false">
             <button class="btn" type="submit" data-cm="settings.key_save">Save key</button>
             <button class="btn btn-quiet" type="button" id="keyClear" data-cm="settings.key_clear">Remove</button>
           </form>
-          <p class="fine">Stored only on this machine in ~/.cinemind/config.json. Never shown again, never sent anywhere but the Anthropic API.</p>
-          <label class="field">Model<input id="modelInput" data-cm="settings.model" placeholder="claude-opus-5-5" spellcheck="false"></label>
+          <p class="fine" id="keyFine">Stored only on this machine in ~/.cinemind/config.json. Never shown again, never sent anywhere but the provider you choose.</p>
+          <label class="field">Model<input id="modelInput" data-cm="settings.model" spellcheck="false"></label>
+          <label class="field" id="baseField" hidden>Server address<input id="baseInput" data-cm="settings.base_url" placeholder="http://127.0.0.1:11434/v1" spellcheck="false"></label>
         </section>
         <section class="setting">
           <h3>Connect Claude Code or another agent</h3>

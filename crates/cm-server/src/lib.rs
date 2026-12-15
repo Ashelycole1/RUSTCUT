@@ -87,6 +87,7 @@ impl Server {
         match (req.method.as_str(), p.as_str()) {
             ("GET", "/api/events") => self.events(s, &req),
             ("GET", "/api/frame") => self.frame(&mut s, &req),
+            ("GET", "/api/thumb") => self.thumb(&mut s, &req),
             ("GET" | "HEAD", f) if f.starts_with("/files/") => {
                 self.file(&mut s, &req, &f["/files/".len()..])
             }
@@ -214,6 +215,60 @@ impl Server {
         http::send_file(s, req, &file)
     }
 
+    /// A small still of one asset at a source time, for timeline thumbnails.
+    /// Read from the proxy when there is one; cached per asset and time, so
+    /// edits never re-render it.
+    fn thumb(&self, s: &mut TcpStream, req: &Request) {
+        let id = req.query.get("asset").cloned().unwrap_or_default();
+        let t = req
+            .query
+            .get("t")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(0.0)
+            .max(0.0);
+        let found = self.studio.ws.lock().unwrap().as_ref().and_then(|w| {
+            let a = w.project.assets.get(&id)?;
+            let src = a.proxy.clone().unwrap_or_else(|| a.path.clone());
+            let src = std::path::PathBuf::from(&src);
+            let src = if src.is_absolute() {
+                src
+            } else {
+                w.dir.join(src)
+            };
+            Some((src, w.dir.clone()))
+        });
+        let Some((src, dir)) = found else {
+            return json(s, 404, &json!({"error": "no such asset"}));
+        };
+        let safe: String = id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let cache = dir.join(".cinemind").join("cache").join("thumbs");
+        let file = cache.join(format!("{safe}-{}.jpg", (t * 10.0).round() as i64));
+        if !file.is_file() {
+            let _ = std::fs::create_dir_all(&cache);
+            let r = cm_media::ffmpeg::run(&[
+                "-y".into(),
+                "-ss".into(),
+                format!("{t:.2}"),
+                "-i".into(),
+                src.display().to_string(),
+                "-frames:v".into(),
+                "1".into(),
+                "-vf".into(),
+                "scale=-2:96".into(),
+                "-q:v".into(),
+                "5".into(),
+                file.display().to_string(),
+            ]);
+            if let Err(e) = r {
+                return json(s, 500, &json!({"error": e.to_string()}));
+            }
+        }
+        http::send_file(s, req, &file)
+    }
+
     fn events(&self, mut s: TcpStream, req: &Request) {
         use std::io::Write;
         let editor = req
@@ -302,15 +357,70 @@ impl Server {
             ("POST", "/api/settings") => {
                 let v = req.json().map_err(bad)?;
                 let mut patch = json!({});
-                if let Some(k) = v.get("anthropic_api_key") {
+                let cfg = agent::read_config();
+                // Which provider this request is about: named, or the current one.
+                let pid = match v["provider"].as_str() {
+                    Some(p) => {
+                        let prov = cm_director::providers::get(p)
+                            .ok_or_else(|| bad(format!("unknown provider '{p}'")))?;
+                        patch["provider"] = json!(prov.id);
+                        prov.id.to_string()
+                    }
+                    None => agent::key_status(&st.root)["provider"]
+                        .as_str()
+                        .unwrap_or("anthropic")
+                        .to_string(),
+                };
+                let merge = |patch: &mut Value, field: &str, val: Value| {
+                    let mut m = cfg[field].as_object().cloned().unwrap_or_default();
+                    if val.is_null() {
+                        m.remove(&pid);
+                    } else {
+                        m.insert(pid.clone(), val);
+                    }
+                    patch[field] = Value::Object(m);
+                };
+                let key = v.get("api_key").or_else(|| v.get("anthropic_api_key"));
+                if let Some(k) = key {
                     let k = k.as_str().map(str::trim).unwrap_or("");
-                    if !k.is_empty() && (k.len() < 20 || k.contains(char::is_whitespace)) {
+                    if !k.is_empty() && (k.len() < 16 || k.contains(char::is_whitespace)) {
                         return Err(bad("that does not look like an API key".into()));
                     }
-                    patch["anthropic_api_key"] = if k.is_empty() { Value::Null } else { json!(k) };
+                    merge(
+                        &mut patch,
+                        "api_keys",
+                        if k.is_empty() { Value::Null } else { json!(k) },
+                    );
+                    if pid == "anthropic" && k.is_empty() {
+                        patch["anthropic_api_key"] = Value::Null;
+                    }
                 }
                 if let Some(m) = v["model"].as_str() {
-                    patch["model"] = if m.is_empty() { Value::Null } else { json!(m) };
+                    merge(
+                        &mut patch,
+                        "models",
+                        if m.trim().is_empty() {
+                            Value::Null
+                        } else {
+                            json!(m.trim())
+                        },
+                    );
+                    if pid == "anthropic" {
+                        patch["model"] = Value::Null; // superseded by models.anthropic
+                    }
+                }
+                if let Some(u) = v["base_url"].as_str() {
+                    let u = u.trim();
+                    if !(u.is_empty() || u.starts_with("http://") || u.starts_with("https://")) {
+                        return Err(bad(
+                            "the server address must start with http:// or https://".into(),
+                        ));
+                    }
+                    merge(
+                        &mut patch,
+                        "base_urls",
+                        if u.is_empty() { Value::Null } else { json!(u) },
+                    );
                 }
                 agent::write_config(&patch).map_err(|e| (500, e))?;
                 if !self.agent_busy.load(Ordering::Relaxed) {

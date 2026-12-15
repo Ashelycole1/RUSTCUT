@@ -221,7 +221,9 @@ function clipEl(c, tr, n) {
     style: `left:${c.start * S.pps}px;width:${Math.max(4, c.duration * S.pps)}px`,
   });
   const a = c.source?.asset && assetById(c.source.asset);
-  if (a?.thumbnail) el.append(h("div", { class: "clip-thumbs", style: `background-image:url("/files/${a.thumbnail}")` }));
+  // Video shows the clip's own first frame; stills and the rest use the asset thumbnail.
+  const still = a?.kind === "video" ? `/api/thumb?asset=${encodeURIComponent(a.id)}&t=${Math.round((c.source.in || 0) * 10) / 10}` : a?.thumbnail && `/files/${a.thumbnail}`;
+  if (still) el.append(h("div", { class: "clip-thumbs", style: `background-image:url("${still}")` }));
   if (c.transition_in) el.append(h("div", { class: "xfade", style: `width:${c.transition_in.duration * S.pps}px`, title: `${c.transition_in.kind} in` }));
   el.append(h("div", { class: "clip-label" }, n ? h("span", { class: "n" }, n) : tr.kind === "text" ? h("span", { class: "n" }, "T") : null, h("span", {}, clipName(c))));
   el.append(h("div", { class: "edge l", "data-edge": "start" }), h("div", { class: "edge r", "data-edge": "end" }));
@@ -527,17 +529,34 @@ $("#exportForm").addEventListener("submit", (e) => {
 
 async function renderSettings() {
   try { const s = await api("/api/settings"); S.key = s.agent; } catch { return; }
-  const k = S.key;
-  $("#keyStatus").textContent = k.configured ? `Ready. Using ${k.model}, key from ${k.source === "config" ? "this machine's settings" : k.source}.` : "Add an Anthropic API key to let the built-in director edit. Agents connected over MCP work without one.";
+  const k = S.key, sel = $("#providerSelect");
+  const prov = (k.providers || []).find((p) => p.id === k.provider) || {};
+  if (sel.options.length !== (k.providers || []).length) {
+    sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
+  }
+  if (document.activeElement !== sel) sel.value = k.provider;
+  const where = k.source === "config" ? "this machine's settings" : k.source;
+  $("#keyStatus").textContent = k.configured
+    ? `Ready. ${k.provider_name} with ${k.model}${prov.needs_key ? `, key from ${where}` : ""}.`
+    : `Add a ${prov.name || "provider"} key to let the built-in director edit. Agents connected over MCP work without one.`;
+  $("#keyForm").hidden = !prov.needs_key && prov.id !== "custom";
+  $("#keyForm").key.placeholder = prov.needs_key ? `${prov.name} API key${prov.has_key ? " (set)" : ""}` : "API key (optional)";
+  $("#keyFine").textContent = `Stored only on this machine in ~/.cinemind/config.json, never shown again and sent only to ${prov.name || "the provider"}.${prov.key_url ? " Get a key at " + prov.key_url.replace(/^https?:\/\//, "") + "." : ""}`;
+  $("#modelInput").placeholder = prov.default_model || "model id";
   if (document.activeElement !== $("#modelInput")) $("#modelInput").value = k.model || "";
+  $("#baseField").hidden = !["ollama", "custom"].includes(k.provider);
+  if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
   renderComposerKey();
 }
+const saveSetting = async (body, msg) => { try { await api("/api/settings", body); if (msg) toast(msg); renderSettings(); } catch (err) { toast(err.message, true); } };
+$("#providerSelect").addEventListener("change", (e) => saveSetting({ provider: e.target.value }, "Provider saved"));
 $("#keyForm").addEventListener("submit", (e) => {
   e.preventDefault(); const v = e.target.key.value.trim(); if (!v) return;
-  busy(e.submitter, async () => { try { await api("/api/settings", { anthropic_api_key: v }); e.target.key.value = ""; toast("Key saved on this machine"); renderSettings(); } catch (err) { toast(err.message, true); } });
+  busy(e.submitter, async () => { await saveSetting({ provider: $("#providerSelect").value, api_key: v }, "Key saved on this machine"); e.target.key.value = ""; });
 });
-$("#keyClear").onclick = async () => { try { await api("/api/settings", { anthropic_api_key: "" }); toast("Stored key removed"); renderSettings(); } catch (e) { toast(e.message, true); } };
-$("#modelInput").addEventListener("change", async (e) => { try { await api("/api/settings", { model: e.target.value.trim() }); toast("Model saved"); } catch (err) { toast(err.message, true); } });
+$("#keyClear").onclick = () => saveSetting({ provider: $("#providerSelect").value, api_key: "" }, "Stored key removed");
+$("#modelInput").addEventListener("change", (e) => saveSetting({ provider: $("#providerSelect").value, model: e.target.value.trim() }, "Model saved"));
+$("#baseInput").addEventListener("change", (e) => saveSetting({ provider: $("#providerSelect").value, base_url: e.target.value.trim() }, "Server address saved"));
 
 // welcome
 $("#demoBtn").onclick = (e) => busy(e.currentTarget, async () => { await api("/api/demo", {}); toast("Building the demo. Watch the director work."); });
@@ -565,7 +584,7 @@ function setBusy(b) {
 }
 function renderComposerKey() {
   $("#nokey")?.remove();
-  if (S.key && !S.key.configured) $("#composer").prepend(h("div", { class: "nokey", id: "nokey" }, "The built-in director needs an Anthropic key. ", h("button", { type: "button", onclick: () => setFrame("settings") }, "Add one in Settings"), ", or connect Claude Code with ", h("code", {}, "cinemind mcp"), "."));
+  if (S.key && !S.key.configured) $("#composer").prepend(h("div", { class: "nokey", id: "nokey" }, "The built-in director needs an API key (Claude, OpenAI, OpenRouter, Gemini and more). ", h("button", { type: "button", onclick: () => setFrame("settings") }, "Add one in Settings"), ", or connect Claude Code with ", h("code", {}, "cinemind mcp"), "."));
 }
 async function sendToAgent(msg) {
   if (!msg.trim()) return;
