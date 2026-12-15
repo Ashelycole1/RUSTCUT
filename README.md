@@ -1,0 +1,149 @@
+<div align="center">
+
+# Cinemind
+
+**A video editor in Rust that an AI agent operates like a director.**
+
+Describe the video. The director plans the shots, cuts to the beat, grades, captions and mixes,
+then reviews its own edit and fixes what fails, while you watch its marker move across the editor.
+
+[![CI](https://github.com/Ashelycole1/CAPCUT-IN-RUST/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashelycole1/CAPCUT-IN-RUST/actions/workflows/ci.yml)
+![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3b3a38)
+![rust](https://img.shields.io/badge/rust-stable-3b3a38)
+![MCP](https://img.shields.io/badge/MCP-81%20tools-f2552c)
+
+<img src="docs/media/agent-drives-editor.gif" width="860" alt="The AI agent driving the Cinemind editor: it opens the storyboard, circles shot 3 with a note, drags the zoom slider, moves the playhead, types into the director box and opens the critic.">
+
+<sub>Recorded in Chrome: an agent calling <code>ui_navigate</code>, <code>ui_point</code>, <code>ui_drag</code>, <code>ui_seek</code>, <code>ui_type</code> and <code>ui_click</code>. Red marks are always the AI; blue-grey is you.</sub>
+
+</div>
+
+---
+
+## Try it in 60 seconds
+
+You need [Rust](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html) on your PATH (a "full" build, for libass and loudnorm).
+
+```sh
+cargo install --git https://github.com/Ashelycole1/CAPCUT-IN-RUST cm-cli
+cinemind demo            # generates footage and music, edits, critiques and exports an MP4
+cinemind serve --open --project cinemind-demo/project
+```
+
+`cinemind demo` needs no API key and no downloads. Every frame and note in it is generated locally,
+so it is free to share. `cinemind doctor` checks FFmpeg, its filters, Whisper and your key.
+
+## Use it from Claude Code (or any MCP client)
+
+```sh
+claude mcp add cinemind -- cinemind mcp
+```
+
+Other clients take the same server:
+
+```json
+{ "mcpServers": { "cinemind": { "command": "cinemind", "args": ["mcp"] } } }
+```
+
+Then ask: *"Make a 30 second vertical reel from the clips in ~/Videos/trip, cut to this song, with captions."*
+If `cinemind serve` is running, the MCP agent's edits appear live in the editor, and its `ui_*`
+tools move the marker on your screen.
+
+## Or let the built-in director do it
+
+```sh
+cinemind key set          # paste an Anthropic key; it's stored in ~/.cinemind/config.json, never printed
+cinemind serve --open     # type in the Director panel
+cinemind agent "Tighten the hook and add whip transitions on the drops" --project my-edit
+```
+
+The key is optional. Everything except the in-app director works without it.
+
+## What makes it different
+
+| | |
+| --- | --- |
+| **The agent is the primary user** | 81 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
+| **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
+| **It knows the craft** | 14 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
+| **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker nib circles clicks and draws arrows on drags. |
+| **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
+| **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
+| **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |
+
+<img src="docs/media/editor.jpg" width="100%" alt="The Cinemind editor on desktop: frame rail, storyboard with numbered shots, program monitor, timeline with titles, numbered main-track shots and music, and the director console.">
+
+## The editor
+
+Eleven frames, each with its own URL hash (`#storyboard`, `#timeline`, ...), laid out for phone (390 px),
+tablet and desktop:
+
+**Brief** → **Storyboard** → **Preview** → **Timeline** → **Motion** → **Captions** → **Audio** → **Assets** → **Critic** → **Export**, plus the **Director** console.
+
+Drag clips to move them across lanes, drag edges to trim, `S` to split, `Space` to play, `Ctrl+Z` to undo.
+Clips the director touched get red circled numbers until you look at them.
+
+## What's in the box
+
+```
+crates/
+  cm-core      rational time, project model, invertible operations, history, edit algorithms
+  cm-media     FFmpeg probe, timeline→filtergraph renderer, ASS titles and captions, looks
+  cm-analysis  silence, scenes, loudness, beats (own FFT), Whisper transcription
+  cm-critic    measured review with fixes phrased as tool calls
+  cm-skills    editing playbooks, embedded and recommendable
+  cm-assets    free stock providers + license ledger
+  cm-director  tool registry, studio state, event bus, UI bridge, the in-app agent
+  cm-server    HTTP + SSE editor server, frame endpoint, MCP over stdio
+  cm-cli       the `cinemind` binary
+web/           the editor: plain HTML/CSS/JS, embedded in the binary, no build step
+skills/        the craft playbooks (Markdown)
+```
+
+<details>
+<summary>All 81 tools</summary>
+
+Run `cinemind tools` for descriptions. Groups:
+
+- **project**: create, open, inspect, set_settings, set_brief, write_plan, undo, redo, history, save/list/restore/diff versions, apply_ops
+- **assets**: import, list, providers, search, fetch
+- **analyze**: transcribe, silence, scenes, beats, loudness, reframe
+- **timeline**: add_clip, add_text, add_color, add_track, set_track, split, trim, move, delete, roll, slip, slide, set_speed, update_clip, close_gaps, remove_ranges, remove_silence, remove_fillers, cut_to_beats, add_marker
+- **fx**: list, apply, remove, apply_look, color_grade, set_keyframes, plus transition_apply
+- **text**: add_captions, style_captions, set_words
+- **audio**: add_music, set_gain, duck, normalize
+- **review**: render_frame, contact_sheet, render_preview, run_critic
+- **export**: render, presets, credits
+- **skills**: list, read, recommend
+- **ui**: navigate, snapshot, click, type, drag, scroll, key, point, seek, say
+
+</details>
+
+<img src="docs/media/demo-contact-sheet.jpg" width="420" align="right" alt="Contact sheet of the 16 shots in the generated demo edit.">
+
+## Honest status
+
+This is **alpha**. What works today: multi-track editing with ripple, roll, slip and slide; speed;
+transforms and keyframes; 17 transitions; 12 looks and LUT support; blur, sharpen, vignette, grain,
+chroma key, push-ins, shake and glitch; animated titles; word-timed captions; beat-synced montage;
+silence and filler removal; ducking; loudness-normalized export (H.264, H.265, AV1, VP9, ProRes, GIF) to every aspect ratio; the critic; MCP;
+and the in-app director.
+
+Not yet: GPU preview (frames render through FFmpeg, so scrubbing is near-real-time rather than instant),
+OpenTimelineIO and FCPXML interchange, tracking and stabilization, and prebuilt binaries.
+See [`docs/capability-map.md`](docs/capability-map.md) for the full list.
+
+<br clear="right">
+
+## Contributing
+
+The easiest place to start is a **skill pack**: a Markdown playbook in `skills/` (wedding highlights,
+cooking reels, football recaps, anime edits...), with no Rust required. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Cinemind is a clean-room project. It is not affiliated with, and contains no code, assets or presets
+from, any commercial editor.
+
+## License
+
+MIT or Apache-2.0, at your option.
