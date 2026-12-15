@@ -1,0 +1,17 @@
+[package]
+name = "cm-analysis"
+description = "Cinemind analysis: silence, scenes, loudness, black frames, beat tracking and Whisper transcription"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+cm-core.workspace = true
+cm-media.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
