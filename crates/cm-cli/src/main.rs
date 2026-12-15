@@ -5,6 +5,8 @@ use cm_director::{agent, Studio};
 use cm_server::{mcp::Mcp, Server, DEFAULT_PORT};
 use serde_json::{json, Value};
 use std::path::PathBuf;
+mod app;
+
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
@@ -12,8 +14,9 @@ const HELP: &str = "cinemind — the AI-native video editor
 
 USAGE
   cinemind serve [--port 7878] [--open] [--project <path>]   Editor UI + API + live agent
+  cinemind app [--project <path>] [--install]                The editor as a desktop app (--install adds shortcuts)
   cinemind mcp [--port 7878]                                 MCP server on stdio (Claude Code, Codex...)
-  cinemind agent \"<what you want>\" [--project <path>]        Let Claude direct an edit from the terminal
+  cinemind agent \"<what you want>\" [--project <path>]        Let the AI director edit from the terminal
   cinemind demo [--dir cinemind-demo] [--no-export]          Zero-config demo: builds, critiques, exports
   cinemind init <name> [--aspect 9:16] [--dir <path>]        New project
   cinemind inspect <project>                                 Tracks, clips and times
@@ -21,13 +24,19 @@ USAGE
   cinemind render <project> [--quality high] [--all-aspects] Export (runs loudness + credits)
   cinemind tools                                             List every tool the AI can call
   cinemind call <tool> ['<json args>'] [--project <path>]    Call one tool
-  cinemind key set | status | clear                          Anthropic key for the in-app agent
+  cinemind key set [provider] | use <provider> [--model m]   API key and provider for the in-app agent
+  cinemind key status | clear                                (anthropic, openai, openrouter, gemini, groq,
+                                                             deepseek, mistral, xai, ollama, custom)
   cinemind doctor                                            Check ffmpeg, filters, whisper, key
   cinemind setup whisper [tiny|base|small]                   Download a local whisper model
 
 ENV
-  ANTHROPIC_API_KEY  key for the in-app agent (or `cinemind key set`, or .env.local)
-  CINEMIND_MODEL     model id (default claude-opus-5-5)
+  ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, GROQ_API_KEY,
+  DEEPSEEK_API_KEY, MISTRAL_API_KEY, XAI_API_KEY
+                     keys for the in-app agent (or `cinemind key set`, or .env.local)
+  CINEMIND_PROVIDER  which provider to use when several keys exist
+  CINEMIND_MODEL     model id (default: the provider's, claude-opus-5-5 for Anthropic)
+  CINEMIND_BASE_URL  server address for ollama or any OpenAI-compatible server
   CINEMIND_EFFORT    low | medium | high | xhigh | max (default high)
 ";
 
@@ -121,7 +130,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             let k = agent::key_status(&root());
             if k["configured"] != true {
                 eprintln!(
-                    "  In-app agent: add an Anthropic key in Settings or run `cinemind key set`."
+                    "  In-app agent: add a key in Settings (Anthropic, OpenAI, OpenRouter, Gemini…) or run `cinemind key set <provider>`."
                 );
             }
             eprintln!("  Agents: `cinemind mcp` connects Claude Code to this editor.");
@@ -129,6 +138,13 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 open_browser(&url);
             }
             srv.run()
+        }
+        "app" => {
+            if a.has("install") {
+                eprintln!("{}", app::install()?);
+                return Ok(());
+            }
+            app::run(studio_with(a.flag("project"))?, a.port())
         }
         "mcp" => {
             Mcp::new(root(), a.port()).run();
@@ -268,8 +284,26 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         }
         "key" => match a.pos.first().map(|s| s.as_str()).unwrap_or("status") {
             "set" => {
+                let p = a
+                    .pos
+                    .get(1)
+                    .map(|p| {
+                        cm_director::providers::get(p).ok_or_else(|| {
+                            format!(
+                                "unknown provider '{p}'. One of: {}",
+                                cm_director::providers::PROVIDERS
+                                    .iter()
+                                    .map(|p| p.id)
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        })
+                    })
+                    .transpose()?
+                    .unwrap_or(&cm_director::providers::PROVIDERS[0]);
                 eprintln!(
-                    "Paste your Anthropic API key and press Enter (it is stored in {}):",
+                    "Paste your {} API key and press Enter (it is stored in {}):",
+                    p.name,
                     agent::config_path()
                         .map(|p| p.display().to_string())
                         .unwrap_or_default()
@@ -279,16 +313,44 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                     .read_line(&mut k)
                     .map_err(|e| e.to_string())?;
                 let k = k.trim();
-                if k.len() < 20 {
+                if k.len() < 16 {
                     return Err("that does not look like an API key".into());
                 }
-                agent::write_config(&json!({"anthropic_api_key": k}))?;
-                eprintln!("Saved. The in-app agent is ready.");
+                let mut keys = agent::read_config()["api_keys"].clone();
+                if !keys.is_object() {
+                    keys = json!({});
+                }
+                keys[p.id] = json!(k);
+                agent::write_config(&json!({"api_keys": keys, "provider": p.id}))?;
+                eprintln!("Saved. The in-app agent now uses {}.", p.name);
+                Ok(())
+            }
+            "use" => {
+                let p = a
+                    .pos
+                    .get(1)
+                    .and_then(|p| cm_director::providers::get(p))
+                    .ok_or("say which provider, e.g. cinemind key use openrouter")?;
+                let mut patch = json!({"provider": p.id});
+                if let Some(m) = a.flag("model") {
+                    let mut models = agent::read_config()["models"].clone();
+                    if !models.is_object() {
+                        models = json!({});
+                    }
+                    models[p.id] = json!(m);
+                    patch["models"] = models;
+                }
+                agent::write_config(&patch)?;
+                eprintln!(
+                    "The in-app agent now uses {} ({}).",
+                    p.name,
+                    agent::model_for(p)
+                );
                 Ok(())
             }
             "clear" => {
-                agent::write_config(&json!({"anthropic_api_key": null}))?;
-                eprintln!("Removed the stored key.");
+                agent::write_config(&json!({"anthropic_api_key": null, "api_keys": null}))?;
+                eprintln!("Removed the stored keys.");
                 Ok(())
             }
             _ => {
@@ -380,7 +442,8 @@ fn doctor() -> Result<(), String> {
         mark(k["configured"] == true),
         if k["configured"] == true {
             format!(
-                "from {} · model {}",
+                "{} · key from {} · model {}",
+                k["provider_name"].as_str().unwrap_or(""),
                 k["source"].as_str().unwrap_or(""),
                 k["model"].as_str().unwrap_or("")
             )
@@ -404,7 +467,7 @@ fn doctor() -> Result<(), String> {
     Ok(())
 }
 
-fn open_browser(url: &str) {
+pub(crate) fn open_browser(url: &str) {
     let r = if cfg!(windows) {
         std::process::Command::new("cmd")
             .args(["/C", "start", "", url])
