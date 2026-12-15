@@ -135,6 +135,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cm-analysis"
+version = "0.1.0"
+dependencies = [
+ "cm-core",
+ "cm-media",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cm-core"
 version = "0.1.0"
 dependencies = [
@@ -147,6 +158,19 @@ dependencies = [
  "sha2",
  "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "cm-media"
+version = "0.1.0"
+dependencies = [
+ "cm-core",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
