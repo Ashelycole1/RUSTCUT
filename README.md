@@ -10,7 +10,7 @@ then reviews its own edit and fixes what fails, while you watch its marker move 
 [![CI](https://github.com/Ashelycole1/CAPCUT-IN-RUST/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashelycole1/CAPCUT-IN-RUST/actions/workflows/ci.yml)
 ![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3b3a38)
 ![rust](https://img.shields.io/badge/rust-stable-3b3a38)
-![MCP](https://img.shields.io/badge/MCP-81%20tools-f2552c)
+![MCP](https://img.shields.io/badge/MCP-82%20tools-f2552c)
 
 <img src="docs/media/agent-drives-editor.gif" width="860" alt="The AI agent driving the Cinemind editor: it opens the storyboard, circles shot 3 with a note, drags the zoom slider, moves the playhead, types into the director box and opens the critic.">
 
@@ -63,7 +63,7 @@ The key is optional. Everything except the in-app director works without it.
 
 | | |
 | --- | --- |
-| **The agent is the primary user** | 81 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **The agent is the primary user** | 82 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
 | **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
 | **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
 | **It knows the craft** | 14 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
@@ -102,12 +102,12 @@ skills/        the craft playbooks (Markdown)
 ```
 
 <details>
-<summary>All 81 tools</summary>
+<summary>All 82 tools</summary>
 
 Run `cinemind tools` for descriptions. Groups:
 
 - **project**: create, open, inspect, set_settings, set_brief, write_plan, undo, redo, history, save/list/restore/diff versions, apply_ops
-- **assets**: import, list, providers, search, fetch
+- **assets**: import, list, providers, search, fetch, set_license
 - **analyze**: transcribe, silence, scenes, beats, loudness, reframe
 - **timeline**: add_clip, add_text, add_color, add_track, set_track, split, trim, move, delete, roll, slip, slide, set_speed, update_clip, close_gaps, remove_ranges, remove_silence, remove_fillers, cut_to_beats, add_marker
 - **fx**: list, apply, remove, apply_look, color_grade, set_keyframes, plus transition_apply
@@ -121,6 +121,13 @@ Run `cinemind tools` for descriptions. Groups:
 </details>
 
 <img src="docs/media/demo-contact-sheet.jpg" width="420" align="right" alt="Contact sheet of the 16 shots in the generated demo edit.">
+
+## Gallery
+
+**[Big Buck Bunny: a 30-second trailer](examples/big-buck-bunny-trailer/).** A real edit of the Blender
+Foundation's open film, made entirely through the tool API: 125 shots detected, 20 chosen, cut on a
+99.4 BPM beat grid, titled, letterboxed, reviewed and exported. Its critic reports found six engine
+bugs, now fixed. The write-up shows each one.
 
 ## Honest status
 
