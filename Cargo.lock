@@ -210,6 +210,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cm-server"
+version = "0.1.0"
+dependencies = [
+ "cm-core",
+ "cm-director",
+ "cm-skills",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cm-skills"
 version = "0.1.0"
 dependencies = [
