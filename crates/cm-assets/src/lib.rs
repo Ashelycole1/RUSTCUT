@@ -388,21 +388,43 @@ fn pixabay(q: &Query) -> Result<Vec<Hit>, String> {
         .collect())
 }
 
+/// Whether an audio hit of this length suits the requested kind. Openverse leaves
+/// `category` empty on most audio, so music and sound effects are told apart by length.
+fn suits_kind(kind: &str, duration: Option<f64>) -> bool {
+    match (kind, duration) {
+        ("music", Some(d)) => d >= 20.0,
+        ("sfx", Some(d)) => d <= 15.0,
+        _ => true,
+    }
+}
+
 fn openverse(q: &Query) -> Result<Vec<Hit>, String> {
+    let wanted = q.limit.max(1) as usize;
+    let mut hits = match q.kind.as_str() {
+        "sfx" => {
+            let tagged = openverse_page(q, "&category=sound_effect", wanted)?;
+            if tagged.is_empty() {
+                openverse_page(q, "", wanted * 3)?
+            } else {
+                tagged
+            }
+        }
+        "music" => openverse_page(q, "", (wanted * 3).max(20))?,
+        _ => openverse_page(q, "", wanted)?,
+    };
+    hits.retain(|h| suits_kind(&q.kind, h.duration));
+    hits.truncate(wanted);
+    Ok(hits)
+}
+
+fn openverse_page(q: &Query, extra: &str, page_size: usize) -> Result<Vec<Hit>, String> {
     let audio = matches!(q.kind.as_str(), "audio" | "music" | "sfx");
     let ep = if audio { "audio" } else { "images" };
-    let extra = if q.kind == "sfx" {
-        "&category=sound_effect"
-    } else if q.kind == "music" {
-        "&category=music"
-    } else {
-        ""
-    };
     let v = curl_json(
         &format!(
             "https://api.openverse.org/v1/{ep}/?q={}&license_type=commercial&page_size={}{extra}",
             enc(&q.query),
-            q.limit
+            page_size.min(50)
         ),
         None,
     )?;
@@ -655,6 +677,17 @@ pub fn credits_markdown(project: &cm_core::Project) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn music_and_sfx_are_told_apart_by_length() {
+        assert!(suits_kind("music", Some(87.6)));
+        assert!(!suits_kind("music", Some(3.5)));
+        assert!(suits_kind("sfx", Some(2.0)));
+        assert!(!suits_kind("sfx", Some(60.0)));
+        assert!(suits_kind("music", None));
+        assert!(suits_kind("audio", Some(1.0)));
+    }
+
     use super::*;
     #[test]
     fn cc_licenses_classify() {
