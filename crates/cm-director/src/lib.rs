@@ -7,6 +7,7 @@
 
 pub mod agent;
 pub mod args;
+pub mod providers;
 pub mod studio;
 pub mod tools;
 

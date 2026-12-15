@@ -2,11 +2,15 @@
 //! registry every other surface uses, including the `ui_*` tools that move
 //! the on-screen cursor, switch frames, click and type in the editor tab.
 //!
-//! Transport is the Messages API over raw HTTP (Rust has no official SDK),
-//! sent through the system `curl` so the binary needs no TLS stack. The API
-//! key is passed in a temporary header file, never on the command line, and is
-//! never logged or echoed.
+//! Any provider can power it (see [`crate::providers`]): Anthropic natively, and
+//! OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI, Ollama or any
+//! OpenAI-compatible server through a translating transport.
+//!
+//! Requests go over raw HTTP through the system `curl`, so the binary needs no
+//! TLS stack. The API key is passed in a temporary header file, never on the
+//! command line, and is never logged or echoed.
 
+use crate::providers::{self, Provider, Wire};
 use crate::studio::Studio;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -27,11 +31,16 @@ pub struct Credential {
     secret: String,
     bearer: bool,
     pub source: &'static str,
+    pub provider: &'static Provider,
 }
 
 impl std::fmt::Debug for Credential {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Credential({}, redacted)", self.source)
+        write!(
+            f,
+            "Credential({}, {}, redacted)",
+            self.provider.id, self.source
+        )
     }
 }
 
@@ -90,56 +99,153 @@ fn dotenv(root: &Path, key: &str) -> Option<String> {
     None
 }
 
-/// Find a credential: env, then `.env.local` in the workspace root, then
-/// `~/.cinemind/config.json`.
-pub fn find_credential(root: &Path) -> Option<Credential> {
-    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
-    if let Some(k) = env("ANTHROPIC_API_KEY") {
-        return Some(Credential {
-            secret: k,
-            bearer: false,
-            source: "env",
-        });
-    }
-    if let Some(k) = env("ANTHROPIC_AUTH_TOKEN") {
-        return Some(Credential {
-            secret: k,
-            bearer: true,
-            source: "env",
-        });
-    }
-    if let Some(k) = dotenv(root, "ANTHROPIC_API_KEY") {
-        return Some(Credential {
-            secret: k,
-            bearer: false,
-            source: ".env.local",
-        });
-    }
-    if let Some(k) = read_config()["anthropic_api_key"]
-        .as_str()
-        .filter(|s| !s.is_empty())
-    {
-        return Some(Credential {
-            secret: k.to_string(),
-            bearer: false,
-            source: "config",
-        });
-    }
-    None
+/// The provider named in `CINEMIND_PROVIDER` or the config, if any.
+pub fn chosen_provider() -> Option<String> {
+    std::env::var("CINEMIND_PROVIDER")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| read_config()["provider"].as_str().map(String::from))
+        .filter(|s| !s.trim().is_empty())
 }
 
-/// Safe status for UIs: whether a key exists and where from. Never the key.
+/// Find a credential for the chosen provider (or, with none chosen, the first
+/// provider that has a key). Keys come from the environment, then `.env.local`
+/// in the workspace root, then `~/.cinemind/config.json`.
+pub fn find_credential(root: &Path) -> Option<Credential> {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let chosen = chosen_provider();
+    // A bearer token (e.g. from a gateway) for Anthropic.
+    if matches!(chosen.as_deref(), None | Some("anthropic")) && env("ANTHROPIC_API_KEY").is_none() {
+        if let Some(k) = env("ANTHROPIC_AUTH_TOKEN") {
+            return Some(Credential {
+                secret: k,
+                bearer: true,
+                source: "env",
+                provider: providers::get("anthropic").unwrap(),
+            });
+        }
+    }
+    let cfg = read_config();
+    let source = std::cell::Cell::new("env");
+    let lookup = |var: &str| -> Option<String> {
+        if let Some(k) = env(var) {
+            source.set("env");
+            return Some(k);
+        }
+        if let Some(k) = dotenv(root, var) {
+            source.set(".env.local");
+            return Some(k);
+        }
+        let owner = providers::PROVIDERS
+            .iter()
+            .find(|p| p.key_envs.contains(&var))?;
+        let stored = cfg["api_keys"][owner.id]
+            .as_str()
+            .or(if owner.id == "anthropic" {
+                cfg["anthropic_api_key"].as_str()
+            } else {
+                None
+            });
+        stored.filter(|k| !k.is_empty()).map(|k| {
+            source.set("config");
+            k.to_string()
+        })
+    };
+    let (provider, secret) = providers::pick(chosen.as_deref(), lookup)?;
+    Some(Credential {
+        bearer: provider.wire == Wire::OpenAi,
+        source: if secret.is_empty() {
+            "none needed"
+        } else {
+            source.get()
+        },
+        secret,
+        provider,
+    })
+}
+
+/// Safe status for UIs: which provider, whether a key exists and where from,
+/// and which providers have keys. Never a key.
 pub fn key_status(root: &Path) -> Value {
     let c = find_credential(root);
-    json!({"configured": c.is_some(), "source": c.map(|c| c.source), "model": model_from_env()})
+    let cfg = read_config();
+    let current = c
+        .as_ref()
+        .map(|c| c.provider)
+        .or_else(|| chosen_provider().and_then(|p| providers::get(&p)))
+        .unwrap_or(&providers::PROVIDERS[0]);
+    let list: Vec<Value> = providers::PROVIDERS
+        .iter()
+        .map(|p| {
+            let has = p.key_envs.iter().any(|k| {
+                std::env::var(k)
+                    .map(|v| !v.trim().is_empty())
+                    .unwrap_or(false)
+                    || dotenv(root, k).is_some()
+            }) || cfg["api_keys"][p.id]
+                .as_str()
+                .is_some_and(|k| !k.is_empty())
+                || (p.id == "anthropic"
+                    && cfg["anthropic_api_key"]
+                        .as_str()
+                        .is_some_and(|k| !k.is_empty()));
+            json!({"id": p.id, "name": p.name, "has_key": has, "needs_key": p.needs_key,
+                   "default_model": p.default_model, "key_url": p.key_url, "env": p.key_envs[0]})
+        })
+        .collect();
+    json!({
+        "configured": c.is_some(),
+        "source": c.as_ref().map(|c| c.source),
+        "provider": current.id,
+        "provider_name": current.name,
+        "model": model_for(current),
+        "base_url": base_url_for(current),
+        "providers": list,
+    })
+}
+
+/// The model for a provider: `CINEMIND_MODEL`, then the per-provider choice in
+/// the config (the legacy single `model` applies to Anthropic), then the default.
+pub fn model_for(p: &Provider) -> String {
+    if let Ok(m) = std::env::var("CINEMIND_MODEL") {
+        if !m.trim().is_empty() {
+            return m;
+        }
+    }
+    let cfg = read_config();
+    cfg["models"][p.id]
+        .as_str()
+        .or(if p.id == "anthropic" {
+            cfg["model"].as_str()
+        } else {
+            None
+        })
+        .filter(|m| !m.is_empty())
+        .unwrap_or(p.default_model)
+        .to_string()
+}
+
+/// Where requests for a provider go: env override, the config, then the default.
+pub fn base_url_for(p: &Provider) -> String {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    let u = (if p.id == "anthropic" {
+        env("ANTHROPIC_BASE_URL")
+    } else {
+        None
+    })
+    .or_else(|| env("CINEMIND_BASE_URL"))
+    .or_else(|| read_config()["base_urls"][p.id].as_str().map(String::from))
+    .filter(|u| !u.trim().is_empty())
+    .unwrap_or_else(|| p.base_url.to_string());
+    u.trim_end_matches('/').to_string()
 }
 
 fn model_from_env() -> String {
-    std::env::var("CINEMIND_MODEL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| read_config()["model"].as_str().map(String::from))
-        .unwrap_or_else(|| DEFAULT_MODEL.into())
+    model_for(
+        chosen_provider()
+            .and_then(|p| providers::get(&p))
+            .unwrap_or(&providers::PROVIDERS[0]),
+    )
 }
 
 // ---------------------------------------------------------------- transport
@@ -150,6 +256,7 @@ pub trait Transport: Send {
 }
 
 /// Real transport: HTTPS via the system curl, with retries on overload.
+/// Speaks the provider's wire format; responses come back in Messages shape.
 pub struct CurlTransport {
     pub cred: Credential,
     pub base_url: String,
@@ -157,11 +264,9 @@ pub struct CurlTransport {
 
 impl CurlTransport {
     pub fn new(cred: Credential) -> Self {
-        let base_url = std::env::var("ANTHROPIC_BASE_URL")
-            .unwrap_or_else(|_| "https://api.anthropic.com".into());
         CurlTransport {
+            base_url: base_url_for(cred.provider),
             cred,
-            base_url: base_url.trim_end_matches('/').to_string(),
         }
     }
 
@@ -170,15 +275,35 @@ impl CurlTransport {
         std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
         let hdr = tmp.join("h");
         let req = tmp.join("b.json");
-        let auth = if self.cred.bearer {
-            format!("Authorization: Bearer {}", self.cred.secret)
-        } else {
-            format!("x-api-key: {}", self.cred.secret)
+        let mut headers = String::new();
+        if !self.cred.secret.is_empty() {
+            headers += &if self.cred.bearer {
+                format!("Authorization: Bearer {}\n", self.cred.secret)
+            } else {
+                format!("x-api-key: {}\n", self.cred.secret)
+            };
+        }
+        headers += "content-type: application/json\n";
+        let (url, payload) = match self.cred.provider.wire {
+            Wire::Anthropic => {
+                headers +=
+                    &format!("anthropic-version: {API_VERSION}\nanthropic-beta: {FALLBACK_BETA}\n");
+                (format!("{}/v1/messages", self.base_url), body.clone())
+            }
+            Wire::OpenAi => {
+                if self.cred.provider.id == "openrouter" {
+                    headers += "X-Title: Cinemind\n";
+                }
+                (
+                    format!("{}/chat/completions", self.base_url),
+                    providers::openai_request(body, self.cred.provider),
+                )
+            }
         };
-        let headers = format!("{auth}\ncontent-type: application/json\nanthropic-version: {API_VERSION}\nanthropic-beta: {FALLBACK_BETA}\n");
         let r = (|| {
             std::fs::write(&hdr, headers).map_err(|e| e.to_string())?;
-            std::fs::write(&req, serde_json::to_vec(body).unwrap()).map_err(|e| e.to_string())?;
+            std::fs::write(&req, serde_json::to_vec(&payload).unwrap())
+                .map_err(|e| e.to_string())?;
             let o = Command::new("curl")
                 .args([
                     "-sS",
@@ -193,7 +318,7 @@ impl CurlTransport {
                 .arg(format!("@{}", hdr.display()))
                 .arg("--data-binary")
                 .arg(format!("@{}", req.display()))
-                .arg(format!("{}/v1/messages", self.base_url))
+                .arg(&url)
                 .output()
                 .map_err(|e| format!("curl not available: {e}"))?;
             if !o.status.success() && o.stdout.is_empty() {
@@ -225,7 +350,12 @@ impl Transport for CurlTransport {
         for attempt in 0..5 {
             match self.once(body) {
                 Ok((200, b)) => {
-                    return serde_json::from_str(&b).map_err(|e| format!("bad API response: {e}"))
+                    let v: Value =
+                        serde_json::from_str(&b).map_err(|e| format!("bad API response: {e}"))?;
+                    return match self.cred.provider.wire {
+                        Wire::Anthropic => Ok(v),
+                        Wire::OpenAi => providers::openai_response(&v),
+                    };
                 }
                 Ok((code, b)) => {
                     let msg = serde_json::from_str::<Value>(&b)
@@ -235,7 +365,10 @@ impl Transport for CurlTransport {
                     last = format!("API {code}: {msg}");
                     if !matches!(code, 0 | 408 | 429 | 500 | 502 | 503 | 504 | 529) {
                         return Err(match code {
-                            401 => "API key rejected (401). Set a valid key in Settings or ANTHROPIC_API_KEY.".into(),
+                            401 | 403 => format!(
+                                "{} rejected the API key ({code}). Check it in Settings or {}.",
+                                self.cred.provider.name, self.cred.provider.key_envs[0]
+                            ),
                             _ => last,
                         });
                     }
@@ -302,8 +435,20 @@ impl Agent {
 
     /// Agent backed by the real API, if a credential is configured.
     pub fn from_env(root: &Path) -> Result<Self, String> {
-        let cred = find_credential(root).ok_or("No Anthropic API key. Add one in Settings, set ANTHROPIC_API_KEY, or put it in .env.local.")?;
-        Ok(Agent::new(Box::new(CurlTransport::new(cred))))
+        let cred = find_credential(root).ok_or_else(|| match chosen_provider().and_then(|p| providers::get(&p)) {
+            Some(p) => format!("No API key for {}. Add one in Settings or set {}.", p.name, p.key_envs[0]),
+            None => "No API key. Add one in Settings (Anthropic, OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI) or use a local Ollama model.".to_string(),
+        })?;
+        let model = model_for(cred.provider);
+        if model.is_empty() {
+            return Err(format!(
+                "Choose a model for {} in Settings.",
+                cred.provider.name
+            ));
+        }
+        let mut a = Agent::new(Box::new(CurlTransport::new(cred)));
+        a.model = model;
+        Ok(a)
     }
 
     pub fn reset(&mut self) {
