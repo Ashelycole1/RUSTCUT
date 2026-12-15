@@ -254,7 +254,23 @@ pub fn review_project(p: &Project) -> Vec<Finding> {
             && b.transition_in.is_none()
         {
             let skip = (b.source_in() - a.source_out()).as_f64();
-            if skip > 0.0 && skip < 2.0 && (a.transform.scale - b.transform.scale).abs() < 0.08 {
+            // A detected shot change between the two ranges makes it a real cut.
+            let (out_s, in_s) = (a.source_out().as_f64(), b.source_in().as_f64());
+            let crosses_scene = a
+                .asset_id()
+                .and_then(|id| p.assets.get(id))
+                .and_then(|asset| asset.analysis.get("scenes"))
+                .and_then(|v| v.as_array())
+                .is_some_and(|cuts| {
+                    cuts.iter()
+                        .filter_map(|c| c.as_f64())
+                        .any(|c| c > out_s - 0.05 && c <= in_s + 0.05)
+                });
+            if skip > 0.0
+                && skip < 2.0
+                && !crosses_scene
+                && (a.transform.scale - b.transform.scale).abs() < 0.08
+            {
                 let mut x = f(
                     "jump_cut",
                     Severity::Info,
@@ -562,6 +578,18 @@ pub fn review_render(p: &Project, file: &Path) -> (Vec<Finding>, serde_json::Val
             if b.start < 0.1 || (p.duration().as_f64() - b.end).abs() < 0.2 {
                 x.severity = Severity::Info;
             }
+            // Black the editor put there on purpose: a color card (title on black,
+            // a silence beat) covering most of the range.
+            let covered: f64 = p
+                .tracks
+                .iter()
+                .flat_map(|t| &t.clips)
+                .filter(|c| matches!(c.source, ClipSource::Color { .. }))
+                .map(|c| (c.end().as_f64().min(b.end) - c.start.as_f64().max(b.start)).max(0.0))
+                .sum();
+            if covered >= 0.8 * (b.end - b.start) {
+                continue;
+            }
             out.push(x);
         }
     }
@@ -648,5 +676,35 @@ mod tests {
         assert!(codes.contains(&"gap"));
         assert!(codes.contains(&"weak_hook"));
         assert!(codes.contains(&"no_plan"));
+    }
+
+    fn film(p: &mut Project, scenes: serde_json::Value) {
+        let a: Asset = serde_json::from_value(serde_json::json!({
+            "id": "film", "name": "film.mp4", "kind": "video", "path": "film.mp4",
+            "duration": "60/1", "has_video": true, "analysis": {"scenes": scenes}
+        }))
+        .unwrap();
+        Operation::AddAsset { asset: a }.apply(p).unwrap();
+        let s = Rational::from_secs;
+        p.tracks[0]
+            .clips
+            .push(Clip::media("film", s(10), s(0), s(2)));
+        p.tracks[0]
+            .clips
+            .push(Clip::media("film", Rational::new(245, 20), s(2), s(2)));
+    }
+
+    #[test]
+    fn jump_cut_flagged_within_one_shot() {
+        let mut p = Project::new("x", Settings::preset(Aspect::Landscape));
+        film(&mut p, serde_json::json!([5.0, 30.0]));
+        assert!(review_project(&p).iter().any(|f| f.code == "jump_cut"));
+    }
+
+    #[test]
+    fn no_jump_cut_across_a_scene_change() {
+        let mut p = Project::new("x", Settings::preset(Aspect::Landscape));
+        film(&mut p, serde_json::json!([5.0, 12.1, 30.0]));
+        assert!(!review_project(&p).iter().any(|f| f.code == "jump_cut"));
     }
 }
