@@ -403,6 +403,12 @@ fn state_note(st: &Studio) -> String {
 
 /// Frame image → base64 JPEG content block, downscaled to fit 1024 px.
 fn image_block(p: &Path) -> Option<Value> {
+    let (mime, data) = encode_image(p)?;
+    Some(json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}))
+}
+
+/// Downscale an image to fit 1024 px and base64 it: `(mime, data)`.
+pub fn encode_image(p: &Path) -> Option<(&'static str, String)> {
     let tmp = std::env::temp_dir().join(format!("cinemind-img-{}-{}.jpg", std::process::id(), uniq()));
     let scaled = cm_media::ffmpeg::run(&[
         "-y".into(),
@@ -422,7 +428,7 @@ fn image_block(p: &Path) -> Option<Value> {
     if bytes.len() > 4_500_000 {
         return None;
     }
-    Some(json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": b64(&bytes)}}))
+    Some((mime, b64(&bytes)))
 }
 
 /// Standard base64 (RFC 4648, padded).
