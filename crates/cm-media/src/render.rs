@@ -176,6 +176,9 @@ struct Ctx<'a> {
     fps: Rational,
     /// Read video from 540p proxies (previews, contact sheets, check renders).
     proxies: bool,
+    /// A preview: animated zooms skip 2x supersampling (it only removes a
+    /// sub-pixel shimmer no one sees at preview size, and costs ~2x).
+    draft: bool,
 }
 
 impl Ctx<'_> {
@@ -354,10 +357,12 @@ impl Ctx<'_> {
                 &format!("(in_time+{:.6})", offset.max(0.0)),
                 t.scale,
             );
+            let ss = if self.draft { 1 } else { 2 };
+            let flags = if self.draft { "bilinear" } else { "lanczos" };
             tf.push(format!(
-                "scale={}:{}:flags=lanczos,zoompan=z='max(1,{z})':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={w}x{h}:fps={fps}",
-                w * 2,
-                h * 2
+                "scale={}:{}:flags={flags},zoompan=z='max(1,{z})':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={w}x{h}:fps={fps}",
+                w * ss,
+                h * ss
             ));
         } else if (t.scale - 1.0).abs() > 1e-4 {
             tf.push(format!(
@@ -825,6 +830,13 @@ pub fn build_args(
         // and they seek and decode several times faster than large originals.
         proxies: w.min(h) <= 600
             && !matches!(req.kind, Output::Video { quality: Quality::High | Quality::Standard, .. } if scale >= 0.99),
+        draft: matches!(
+            req.kind,
+            Output::Video {
+                quality: Quality::Draft,
+                ..
+            }
+        ),
     };
     let mut g = G {
         inputs: vec![],
@@ -906,7 +918,8 @@ pub fn build_args(
             let (preset, crf) = match quality {
                 // x264's medium is its own default and visually transparent at CRF 17;
                 // slower presets cost ~2x for gains no viewer sees.
-                Quality::Draft => ("veryfast", 24),
+                // Draft is for previews: ultrafast encodes ~5x faster than veryfast.
+                Quality::Draft => ("ultrafast", 26),
                 Quality::Standard => ("fast", 19),
                 Quality::High => ("medium", 17),
             };
