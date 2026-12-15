@@ -68,7 +68,8 @@ fn place_clip(st: &Studio, track_id: &str, clip: Clip, ripple: bool) -> R<String
     Ok(cid)
 }
 
-fn summary_of(p: &Project) -> Value {
+/// Compact, UI- and agent-friendly view of a project (times in seconds).
+pub fn summary_of(p: &Project) -> Value {
     let tracks: Vec<Value> = p
         .tracks
         .iter()
@@ -103,7 +104,7 @@ fn summary_of(p: &Project) -> Value {
         "tracks": tracks,
         "captions": p.captions.iter().map(|c| json!({"id": c.id, "name": c.name, "words": c.words.len(), "preset": c.style.preset, "hidden": c.hidden})).collect::<Vec<_>>(),
         "markers": p.markers.iter().map(|m| json!({"time": ms(m.time), "label": m.label})).collect::<Vec<_>>(),
-        "assets": p.assets.values().map(|a| json!({"id": a.id, "name": a.name, "kind": a.kind, "duration": a.duration.map(ms), "size": a.width.zip(a.height).map(|(w,h)| format!("{w}x{h}")), "has_audio": a.has_audio, "license": a.license.as_ref().map(|l| l.id.clone()), "analysis": a.analysis.keys().collect::<Vec<_>>()})).collect::<Vec<_>>(),
+        "assets": p.assets.values().map(|a| json!({"id": a.id, "name": a.name, "kind": a.kind, "duration": a.duration.map(ms), "size": a.width.zip(a.height).map(|(w,h)| format!("{w}x{h}")), "has_audio": a.has_audio, "license": a.license.as_ref().map(|l| l.id.clone()), "path": a.path, "thumbnail": a.analysis.get("thumbnail"), "analysis": a.analysis.keys().collect::<Vec<_>>()})).collect::<Vec<_>>(),
     })
 }
 

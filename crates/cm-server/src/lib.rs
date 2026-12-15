@@ -76,6 +76,7 @@ impl Server {
         let p = req.path.clone();
         match (req.method.as_str(), p.as_str()) {
             ("GET", "/api/events") => self.events(s, &req),
+            ("GET", "/api/frame") => self.frame(&mut s, &req),
             ("GET" | "HEAD", f) if f.starts_with("/files/") => self.file(&mut s, &req, &f["/files/".len()..]),
             ("GET", f) if !f.starts_with("/api/") => self.web(&mut s, f),
             _ => {
@@ -133,6 +134,28 @@ impl Server {
         }
     }
 
+    /// Composite frame at `t` seconds, cached by project content hash, for
+    /// the monitor and storyboard (no activity noise, no file pile-up).
+    fn frame(&self, s: &mut TcpStream, req: &Request) {
+        let t: f64 = req.query.get("t").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).max(0.0);
+        let scale: f64 = req.query.get("scale").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.5).clamp(0.1, 1.0);
+        let snap = self.studio.ws.lock().unwrap().as_ref().map(|w| (w.project.clone(), w.dir.clone()));
+        let Some((p, dir)) = snap else { return json(s, 404, &json!({"error": "no project open"})) };
+        if !p.duration().is_positive() {
+            return json(s, 404, &json!({"error": "the timeline is empty"}));
+        }
+        let ms = (t * 1000.0).round() as i64;
+        let cache = dir.join(".cinemind").join("cache").join("frames");
+        let file = cache.join(format!("{}-{ms}-{}.jpg", &p.content_hash()[..12], (scale * 100.0) as u32));
+        if !file.is_file() {
+            let _ = std::fs::create_dir_all(&cache);
+            if let Err(e) = cm_media::render_frame(&p, &dir, cm_core::Rational::from_secs_f64(t), &file, scale, self.studio.fonts_dir.clone()) {
+                return json(s, 500, &json!({"error": e.to_string()}));
+            }
+        }
+        http::send_file(s, req, &file)
+    }
+
     fn events(&self, mut s: TcpStream, req: &Request) {
         use std::io::Write;
         let editor = req.query.get("client").map(|c| c == "editor").unwrap_or(false);
@@ -169,6 +192,14 @@ impl Server {
                 let g = st.ws.lock().unwrap();
                 Ok(match g.as_ref() {
                     Some(ws) => json!({"open": true, "file": ws.file, "dir": ws.dir, "project": ws.project, "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())}),
+                    None => json!({"open": false}),
+                })
+            }
+            ("GET", "/api/summary") => {
+                let g = st.ws.lock().unwrap();
+                Ok(match g.as_ref() {
+                    Some(ws) => json!({"open": true, "file": ws.file, "summary": cm_director::tools::summary_of(&ws.project), "plan": ws.project.plan,
+                        "undo": ws.history.undo.last().map(|e| e.label.clone()), "redo": ws.history.redo.last().map(|e| e.label.clone())}),
                     None => json!({"open": false}),
                 })
             }
@@ -223,6 +254,16 @@ impl Server {
                     a.reset();
                 }
                 Ok(json!({"ok": true}))
+            }
+            ("POST", "/api/demo") => {
+                let st2 = st.clone();
+                let dir = st.root.join("cinemind-demo");
+                std::thread::spawn(move || {
+                    st2.bus.emit(json!({"type": "demo", "state": "started"}));
+                    let r = cm_director::run_demo(&st2, &dir, true);
+                    st2.bus.emit(json!({"type": "demo", "state": if r.is_ok() { "done" } else { "failed" }, "result": r.as_ref().ok(), "error": r.as_ref().err()}));
+                });
+                Ok(json!({"ok": true, "started": true}))
             }
             ("GET", "/api/agent") => Ok(json!({"busy": self.agent_busy.load(Ordering::Relaxed), "key": agent::key_status(&st.root)})),
             _ => Err((404, format!("no route {} {}", req.method, req.path))),

@@ -227,6 +227,7 @@ version = "0.1.0"
 dependencies = [
  "cm-core",
  "cm-director",
+ "cm-media",
  "cm-skills",
  "serde_json",
  "tempfile",
