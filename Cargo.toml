@@ -19,28 +19,17 @@ cm-skills = { path = "crates/cm-skills" }
 cm-assets = { path = "crates/cm-assets" }
 cm-director = { path = "crates/cm-director" }
 cm-server = { path = "crates/cm-server" }
-cm-cli = { path = "crates/cm-cli" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "0.8"
 thiserror = "2"
-anyhow = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
-tokio = { version = "1", features = ["full"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-clap = { version = "4", features = ["derive"] }
-axum = { version = "0.8", features = ["ws"] }
-tower-http = { version = "0.6", features = ["fs", "cors"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
-futures = "0.3"
 sha2 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
 proptest = "1"
 tempfile = "3"
-async-trait = "0.1"
 
 [profile.release]
 lto = "thin"
