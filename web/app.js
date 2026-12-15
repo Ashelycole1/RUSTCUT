@@ -142,30 +142,76 @@ function loadFrame() {
   img.onerror = () => { if (id === frameReq) $("#frameLoading").classList.remove("on"); };
   img.src = `/api/frame?t=${t.toFixed(3)}&scale=0.5&h=${S.hash}`;
 }
-function seek(t) { S.t = clamp(t, 0, dur()); const v = $("#previewVideo"); if (S.playing) v.currentTime = S.t; showFrame(); }
+function seek(t) {
+  S.t = clamp(t, 0, dur());
+  if (S.playing) { stopPlay(); togglePlay(); } else showFrame();
+}
+
+// Playback streams the edit in short pieces (/api/chunk): the first plays as
+// soon as it is rendered while the next ones render, two video elements swap
+// at each boundary, and pieces stay cached until an edit touches them.
+const CHUNK = 3;
+const P = { gen: 0, i: 0, cur: null, next: null };
+const chunkUrl = (i) => `/api/chunk?i=${i}&len=${CHUNK}&scale=0.5&h=${S.hash}`;
+const chunkCount = () => Math.ceil(dur() / CHUNK - 1e-6);
+function warm(i) { if (i < chunkCount()) fetch(chunkUrl(i)).catch(() => {}); }
+function loadChunk(v, i) {
+  return new Promise((res, rej) => {
+    const ok = () => { off(); res(v); }, bad = () => { off(); rej(new Error("This part of the edit could not be rendered.")); };
+    const off = () => { v.removeEventListener("canplay", ok); v.removeEventListener("error", bad); };
+    v.addEventListener("canplay", ok); v.addEventListener("error", bad);
+    v.dataset.chunk = i; v.preload = "auto"; v.src = chunkUrl(i); v.load();
+  });
+}
+const ready = (v, i) => v.dataset.chunk == i && v.readyState >= 3 ? Promise.resolve(v) : loadChunk(v, i);
 
 async function togglePlay() {
-  const v = $("#previewVideo"), btn = $("#playBtn");
-  if (S.playing) { v.pause(); return; }
+  const btn = $("#playBtn");
+  if (S.playing) { stopPlay(); return; }
   if (!S.open || dur() <= 0) return;
-  if (!S.preview || S.preview.hash !== S.hash) {
-    btn.classList.add("busy");
-    try { const r = await tool("review_render_preview", { scale: 0.5 }); S.preview = { url: r.data.url + "?h=" + S.hash, hash: S.hash }; }
-    catch (e) { toast(e.message, true); return; } finally { btn.classList.remove("busy"); }
-  }
-  if (v.getAttribute("src") !== S.preview.url) v.src = S.preview.url;
-  v.hidden = false; v.currentTime = S.t >= dur() - 0.05 ? 0 : S.t;
-  S.playing = true; btn.classList.add("playing"); btn.replaceChildren(icon("pause")); btn.setAttribute("aria-label", "Pause");
-  v.play().catch(() => stopPlay());
+  if (S.t >= dur() - 0.05) S.t = 0;
+  const gen = ++P.gen;
+  P.i = Math.floor(S.t / CHUNK);
+  P.cur = $("#previewVideo"); P.next = $("#previewVideoB");
+  S.playing = true; btn.replaceChildren(icon("pause")); btn.setAttribute("aria-label", "Pause"); btn.classList.add("playing", "busy");
+  const first = loadChunk(P.cur, P.i);
+  if (P.i + 1 < chunkCount()) loadChunk(P.next, P.i + 1).catch(() => {});
+  warm(P.i + 2);
+  try { await first; } catch (e) { if (gen === P.gen) { toast(e.message, true); stopPlay(); } return; }
+  if (gen !== P.gen) return;
+  btn.classList.remove("busy");
+  P.cur.currentTime = Math.max(0, S.t - P.i * CHUNK);
+  P.cur.hidden = false;
+  P.cur.play().catch(() => stopPlay());
+}
+async function nextChunk() {
+  const gen = P.gen, btn = $("#playBtn");
+  P.i += 1;
+  if (P.i >= chunkCount()) { stopPlay(); S.t = dur(); showFrame(true); return; }
+  const done = P.cur; [P.cur, P.next] = [P.next, P.cur];
+  if (P.cur.dataset.chunk != P.i || P.cur.readyState < 3) btn.classList.add("busy");
+  try { await ready(P.cur, P.i); } catch (e) { if (gen === P.gen) { toast(e.message, true); stopPlay(); } return; }
+  if (gen !== P.gen) return;
+  btn.classList.remove("busy");
+  P.cur.currentTime = 0; P.cur.hidden = false; done.hidden = true;
+  P.cur.play().catch(() => stopPlay());
+  if (P.i + 1 < chunkCount()) loadChunk(done, P.i + 1).catch(() => {});
+  warm(P.i + 2);
 }
 function stopPlay() {
-  const v = $("#previewVideo"), btn = $("#playBtn");
-  S.playing = false; v.hidden = true; btn.classList.remove("playing"); btn.replaceChildren(icon("play")); btn.setAttribute("aria-label", "Play");
+  P.gen++;
+  const btn = $("#playBtn");
+  for (const v of [$("#previewVideo"), $("#previewVideoB")]) { v.pause(); v.hidden = true; }
+  S.playing = false; btn.classList.remove("playing", "busy"); btn.replaceChildren(icon("play")); btn.setAttribute("aria-label", "Play");
   showFrame(true);
 }
-$("#previewVideo").addEventListener("timeupdate", (e) => { if (S.playing) { S.t = e.target.currentTime; $("#timecode").textContent = tc(S.t); placePlayhead(true); } });
-$("#previewVideo").addEventListener("pause", stopPlay);
-$("#previewVideo").addEventListener("ended", stopPlay);
+for (const v of [$("#previewVideo"), $("#previewVideoB")]) {
+  v.addEventListener("timeupdate", () => {
+    if (!S.playing || v !== P.cur) return;
+    S.t = Math.min(dur(), P.i * CHUNK + v.currentTime); $("#timecode").textContent = tc(S.t); placePlayhead(true);
+  });
+  v.addEventListener("ended", () => { if (S.playing && v === P.cur) nextChunk(); });
+}
 
 // ---------------------------------------------------------------- timeline
 const LANE_H = { video: 60, overlay: 52, text: 40, audio: 52 };

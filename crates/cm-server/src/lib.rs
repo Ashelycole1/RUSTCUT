@@ -88,6 +88,7 @@ impl Server {
             ("GET", "/api/events") => self.events(s, &req),
             ("GET", "/api/frame") => self.frame(&mut s, &req),
             ("GET", "/api/thumb") => self.thumb(&mut s, &req),
+            ("GET", "/api/chunk") => self.chunk(&mut s, &req),
             ("GET" | "HEAD", f) if f.starts_with("/files/") => {
                 self.file(&mut s, &req, &f["/files/".len()..])
             }
@@ -213,6 +214,86 @@ impl Server {
             }
         }
         http::send_file(s, req, &file)
+    }
+
+    /// One playable piece of the edit, `len` seconds starting at `i * len`, at
+    /// preview quality. The editor plays pieces back to back while the next
+    /// ones render, so playback starts in seconds. Cached by what the piece
+    /// contains: an edit elsewhere on the timeline keeps it.
+    fn chunk(&self, s: &mut TcpStream, req: &Request) {
+        let q = |k: &str| req.query.get(k).and_then(|v| v.parse::<f64>().ok());
+        let i = q("i").unwrap_or(0.0).max(0.0).floor();
+        let len = q("len").unwrap_or(3.0).clamp(1.0, 10.0);
+        let scale = q("scale").unwrap_or(0.5).clamp(0.1, 1.0);
+        let snap = self
+            .studio
+            .ws
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|w| (w.project.clone(), w.dir.clone()));
+        let Some((p, dir)) = snap else {
+            return json(s, 404, &json!({"error": "no project open"}));
+        };
+        let total = p.duration().as_f64();
+        let a = i * len;
+        if a >= total - 1e-3 {
+            return json(s, 404, &json!({"error": "past the end of the timeline"}));
+        }
+        let b = (a + len).min(total);
+        let key = cm_media::range_key(&p, a, b);
+        let cache = dir.join(".cinemind").join("cache").join("chunks");
+        let file = cache.join(format!(
+            "{key}-{}-{}-{}.mp4",
+            (a * 1000.0) as u64,
+            (b * 1000.0) as u64,
+            (scale * 100.0) as u32
+        ));
+        // One render per piece: concurrent requests for it wait.
+        static BUSY: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
+        loop {
+            if file.is_file() {
+                return http::send_file(s, req, &file);
+            }
+            let mine = {
+                let mut busy = BUSY.lock().unwrap();
+                if busy.contains(&file) {
+                    false
+                } else {
+                    busy.push(file.clone());
+                    true
+                }
+            };
+            if !mine {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                continue;
+            }
+            let _ = std::fs::create_dir_all(&cache);
+            let part = file.with_extension("part.mp4");
+            let r = cm_media::render(
+                &p,
+                &cm_media::RenderRequest {
+                    range: Some((
+                        cm_core::Rational::from_secs_f64(a),
+                        cm_core::Rational::from_secs_f64(b),
+                    )),
+                    output: part.clone(),
+                    kind: cm_media::Output::Video {
+                        codec: cm_media::Codec::H264,
+                        quality: cm_media::Quality::Draft,
+                    },
+                    scale,
+                    loudnorm: false,
+                    project_dir: dir.clone(),
+                    fonts_dir: self.studio.fonts_dir.clone(),
+                },
+            )
+            .and_then(|_| std::fs::rename(&part, &file).map_err(Into::into));
+            BUSY.lock().unwrap().retain(|f| f != &file);
+            if let Err(e) = r {
+                return json(s, 500, &json!({"error": e.to_string()}));
+            }
+        }
     }
 
     /// A small still of one asset at a source time, for timeline thumbnails.
