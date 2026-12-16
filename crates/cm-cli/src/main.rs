@@ -81,7 +81,17 @@ impl Args {
 
 fn main() -> ExitCode {
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
-    if raw.is_empty() || matches!(raw[0].as_str(), "-h" | "--help" | "help") {
+    if raw.is_empty() {
+        // A double-click (or plain `cinemind`) opens the editor, like `code`.
+        return match open_desktop_app() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}\n\nRun `cinemind help` for every command.");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if matches!(raw[0].as_str(), "-h" | "--help" | "help") {
         print!("{HELP}");
         return ExitCode::SUCCESS;
     }
@@ -98,6 +108,27 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// First launch adds Desktop and Start-menu shortcuts, then the editor opens.
+fn open_desktop_app() -> Result<(), String> {
+    let marker = app::home().join(".cinemind").join("shortcuts-added");
+    if needs_shortcuts(marker.exists()) {
+        match app::install() {
+            Ok(msg) => {
+                eprintln!("{msg}");
+                let _ = std::fs::write(&marker, env!("CARGO_PKG_VERSION"));
+            }
+            Err(e) => eprintln!("Could not add shortcuts ({e}); opening the editor anyway."),
+        }
+    }
+    eprintln!("Opening the Cinemind editor. Run `cinemind help` for every command.");
+    app::run(studio_with(None)?, DEFAULT_PORT)
+}
+
+/// Shortcuts are added once, on the first plain launch.
+fn needs_shortcuts(marker_exists: bool) -> bool {
+    !marker_exists
 }
 
 fn root() -> PathBuf {
@@ -501,5 +532,21 @@ fn short(v: &Value) -> String {
         format!("{}…", s.chars().take(120).collect::<String>())
     } else {
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shortcuts_only_on_the_first_plain_launch() {
+        assert!(needs_shortcuts(false));
+        assert!(!needs_shortcuts(true));
+    }
+
+    #[test]
+    fn help_still_lists_the_app_command() {
+        assert!(HELP.contains("cinemind app"));
     }
 }
