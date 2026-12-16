@@ -188,3 +188,65 @@ fn renders_full_timeline_and_frames() {
         }
     }
 }
+
+/// Regression guard: a cut run mixing zoom, transition, punch-in and shake must
+/// concat. Real phone footage left one clip with SAR 2937:2936 after its effects
+/// and concat refused the mismatch; every clip stream now ends in setsar=1.
+#[test]
+fn a_shaken_scaled_clip_in_a_cut_sequence_renders() {
+    if tools().is_err() {
+        eprintln!("skipping: ffmpeg not found");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let mut p = Project::new("sar", Settings::preset(Aspect::Vertical));
+    p.settings.width = 1080;
+    p.settings.height = 1920;
+    let f = dir.path().join("src.mp4");
+    generate_test_clip(&f, 4.0, 464, 832, "testsrc", 300).unwrap();
+    let mut a = probe(&f).unwrap();
+    a.id = "a".into();
+    Operation::AddAsset { asset: a }.apply(&mut p).unwrap();
+    let main = p.tracks[0].id.clone();
+    let c0 = Clip::media("a", r(0.0), r(0.0), r(1.0));
+    let mut c1 = Clip::media("a", r(1.0), r(1.0), r(1.0));
+    c1.transition_in = Some(Transition {
+        kind: "zoom_in".into(),
+        duration: r(0.3),
+    });
+    c1.effects.push(Effect::Zoom {
+        from: 1.0,
+        to: 1.1,
+        easing: Easing::EaseOut,
+    });
+    let mut c2 = Clip::media("a", r(2.0), r(2.0), r(1.0));
+    c2.transform.scale = 1.2;
+    c2.effects.push(Effect::Shake { intensity: 0.25 });
+    for c in [c0, c1, c2] {
+        Operation::InsertClip {
+            track_id: main.clone(),
+            clip: c,
+        }
+        .apply(&mut p)
+        .unwrap();
+    }
+    let out = dir.path().join("out.mp4");
+    render(
+        &p,
+        &RenderRequest {
+            range: None,
+            output: out.clone(),
+            kind: Output::Video {
+                codec: Codec::H264,
+                quality: Quality::High,
+            },
+            scale: 1.0,
+            loudnorm: false,
+            project_dir: dir.path().into(),
+            fonts_dir: None,
+        },
+    )
+    .unwrap();
+    let d = probe(&out).unwrap().duration.unwrap().as_f64();
+    assert!((d - 3.0).abs() < 0.15, "duration {d}");
+}

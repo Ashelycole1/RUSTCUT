@@ -423,10 +423,10 @@ impl Ctx<'_> {
             let xe = kf_expr(&xk, &tvar, t.x);
             let ye = kf_expr(&yk, &tvar, t.y);
             g.chain(format!(
-                "[{cv}][{cur}]overlay=x='(W-w)/2+({xe})*W':y='(H-h)/2+({ye})*H':eval=frame:format=auto:eof_action=pass,format=yuva420p,tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB[{out}]"
+                "[{cv}][{cur}]overlay=x='(W-w)/2+({xe})*W':y='(H-h)/2+({ye})*H':eval=frame:format=auto:eof_action=pass,format=yuva420p,tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB,setsar=1[{out}]"
             ));
         } else {
-            g.chain(format!("[{cur}]format=yuva420p,tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB[{out}]"));
+            g.chain(format!("[{cur}]format=yuva420p,tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB,setsar=1[{out}]"));
         }
         Ok(format!("[{out}]"))
     }
@@ -434,7 +434,7 @@ impl Ctx<'_> {
     fn gap(&self, g: &mut G, len: Rational) -> String {
         let l = g.lbl("gap");
         g.chain(format!(
-            "color=c=black@0.0:s={}x{}:r={}:d={:.6},format=yuva420p,settb=AVTB[{l}]",
+            "color=c=black@0.0:s={}x{}:r={}:d={:.6},format=yuva420p,settb=AVTB,setsar=1[{l}]",
             self.w,
             self.h,
             self.fps,
