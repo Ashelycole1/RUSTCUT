@@ -30,6 +30,31 @@ fn esc(s: &str) -> String {
         .replace('\n', "\\N")
 }
 
+/// Title text where `*word*` spans take the highlight color (one accent per
+/// line is the creator-caption look). Unpaired stars stay literal.
+fn accent(txt: &str, st: &TextStyle) -> String {
+    let parts: Vec<&str> = txt.split('*').collect();
+    if parts.len() < 3 {
+        return esc(txt);
+    }
+    let hl = ass_color(st.highlight_color.as_deref().unwrap_or("#FFD84D"));
+    let base = ass_color(&st.color);
+    let n = parts.len();
+    let mut out = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        // An odd count of stars leaves the last one unpaired: keep it literal.
+        if i % 2 == 1 && (n % 2 == 1 || i < n - 1) {
+            out.push_str(&format!("{{\\c{hl}}}{}{{\\c{base}}}", esc(part)));
+        } else {
+            if i > 0 && i % 2 == 1 {
+                out.push('*');
+            }
+            out.push_str(&esc(part));
+        }
+    }
+    out
+}
+
 pub struct AssBuilder {
     w: u32,
     h: u32,
@@ -168,7 +193,7 @@ impl AssBuilder {
                 })
                 .collect::<String>()
         } else {
-            esc(&txt)
+            accent(&txt, st)
         };
         let tags = format!(
             "{{\\an{an}\\pos({x:.0},{y:.0}){}}}",
@@ -396,6 +421,26 @@ mod tests {
         let s = b.build();
         assert!(s.contains("\\fad(0,"), "{s}");
         assert!(!s.contains("fscx70"), "{s}");
+    }
+
+    #[test]
+    fn starred_words_in_a_title_take_the_highlight_color() {
+        let spec = TextSpec {
+            text: "life of *nairobi*".into(),
+            style: TextStyle {
+                uppercase: true,
+                highlight_color: Some("#FFD84D".into()),
+                ..Default::default()
+            },
+        };
+        let mut b = AssBuilder::new(1080, 1920);
+        b.text(&spec, 0.0, 2.0);
+        let s = b.build();
+        assert!(
+            s.contains("LIFE OF {\\c&H004DD8FF}NAIROBI{\\c&H00FFFFFF}"),
+            "{s}"
+        );
+        assert!(!s.contains('*'), "{s}");
     }
 
     #[test]
