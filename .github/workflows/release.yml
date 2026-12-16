@@ -1,0 +1,75 @@
+name: Release
+
+# Push a tag like v1.0.0 to build the Windows app and publish a GitHub release.
+# The website links to releases/latest/download/cinemind-windows-x64.zip, so the
+# asset name must stay the same from release to release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p cm-cli
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $tag = $env:TAG
+          $dir = "dist/cinemind"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item target/release/cinemind.exe $dir/
+          Copy-Item LICENSE-MIT, LICENSE-APACHE $dir/
+          @"
+          Cinemind $tag for Windows
+          ==========================
+
+          1. Keep this folder somewhere permanent (for example Documents\Cinemind).
+          2. Install FFmpeg, the engine Cinemind renders with. In PowerShell:
+                winget install Gyan.FFmpeg
+          3. Double-click cinemind.exe. The editor opens, and the first launch adds
+             Cinemind to your Desktop and Start menu.
+
+          Windows may say it "protected your PC" because the app is not signed yet:
+          choose More info, then Run anyway.
+
+          Commands for the terminal:  cinemind help
+          Check your setup:           cinemind doctor
+          Website:                    https://ashelycole1.github.io/CAPCUT-IN-RUST/
+          Source and issues:          https://github.com/Ashelycole1/CAPCUT-IN-RUST
+          "@ -replace "(?m)^          ", "" | Set-Content -Encoding utf8 $dir/README.txt
+          Compress-Archive -Path $dir -DestinationPath dist/cinemind-windows-x64.zip -Force
+          $hash = (Get-FileHash dist/cinemind-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  cinemind-windows-x64.zip" | Set-Content -Encoding ascii dist/cinemind-windows-x64.zip.sha256
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $ver = $env:TAG.TrimStart("v")
+          $lines = Get-Content CHANGELOG.md
+          $start = ($lines | Select-String -Pattern "^## $([regex]::Escape($ver))\b").LineNumber
+          if (-not $start) { "See CHANGELOG.md." | Set-Content notes.md; exit 0 }
+          $rest = $lines[$start..($lines.Count - 1)]
+          $end = ($rest | Select-String -Pattern "^## ").LineNumber | Select-Object -First 1
+          $body = if ($end) { $rest[0..($end - 2)] } else { $rest }
+          @("**Download:** cinemind-windows-x64.zip below. Mac and Linux builds are coming next; until then, build from source with ``cargo install --git https://github.com/Ashelycole1/CAPCUT-IN-RUST cm-cli``.", "") + $body | Set-Content -Encoding utf8 notes.md
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:TAG" dist/cinemind-windows-x64.zip dist/cinemind-windows-x64.zip.sha256 `
+            --title "Cinemind $env:TAG" --notes-file notes.md --latest
