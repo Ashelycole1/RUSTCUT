@@ -78,7 +78,7 @@ The key is optional. Everything except the in-app director works without it.
 
 | | |
 | --- | --- |
-| **The agent is the primary user** | 85 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **The agent is the primary user** | 86 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
 | **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
 | **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
 | **It knows the craft** | 15 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
@@ -118,7 +118,7 @@ skills/        the craft playbooks (Markdown)
 ```
 
 <details>
-<summary>All 85 tools</summary>
+<summary>All 86 tools</summary>
 
 Run `cinemind tools` for descriptions. Groups:
 
@@ -131,7 +131,7 @@ Run `cinemind tools` for descriptions. Groups:
 - **audio**: add_music, set_gain, duck, normalize
 - **review**: render_frame, contact_sheet, render_preview, run_critic, compare_reference
 - **reference**: add, list
-- **export**: render, presets, credits
+- **export**: render, presets, credits, reveal (show the file in Explorer/Finder)
 - **skills**: list, read, recommend
 - **ui**: navigate, snapshot, click, type, drag, scroll, key, point, seek, say
 

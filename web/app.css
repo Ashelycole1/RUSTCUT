@@ -397,6 +397,7 @@ label { display: grid; gap: 6px; font-size: 12.5px; font-weight: 560; color: var
 .export-item { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--w1); align-items: center; }
 .export-item span { color: var(--ink3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .export-item a { color: var(--human); }
+.export-item .export-path { user-select: all; word-break: break-all; }
 
 /* ---------- timeline ---------- */
 .timeline { display: flex; flex-direction: column; min-height: 0; background: var(--w0); border-top: 1px solid var(--line); }

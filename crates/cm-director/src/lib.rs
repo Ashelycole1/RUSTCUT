@@ -9,6 +9,7 @@ pub mod agent;
 pub mod args;
 pub mod providers;
 pub mod reference;
+pub mod reveal;
 pub mod studio;
 pub mod tools;
 

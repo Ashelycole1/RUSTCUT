@@ -2355,6 +2355,14 @@ fn export_presets(_st: &Studio, _v: &Value) -> R<Out> {
     )
 }
 
+fn export_reveal(_st: &Studio, v: &Value) -> R<Out> {
+    let p = crate::reveal::reveal(req_s(v, "path")?)?;
+    out(
+        format!("Showing {} in the file manager", p.display()),
+        json!({"path": p}),
+    )
+}
+
 fn export_credits(st: &Studio, _v: &Value) -> R<Out> {
     let (md, path) = st.with(|ws| {
         Ok((
@@ -2962,6 +2970,7 @@ pub fn registry() -> Vec<Tool> {
         tool!("export_render", "Final render with loudness normalization and credits.md. all_aspects=true delivers 9:16, 1:1, 4:5 and 16:9.", obj(vec![("codec", en("codec", &["h264", "h265", "av1", "vp9", "prores", "gif"]), false), ("quality", en("quality", &["draft", "standard", "high"]), false), ("aspects", arr("extra aspects", json!({"type": "string"})), false), ("all_aspects", boo(""), false), ("name", st("file stem"), false), ("output", st("explicit path"), false)]), export_render),
         tool!("export_presets", "Platform delivery presets.", obj(vec![]), export_presets),
         tool!("export_credits", "Write credits.md from the license ledger.", obj(vec![]), export_credits),
+        tool!("export_reveal", "Open the computer's file manager (Explorer, Finder) with an exported file selected, so the person can share or move it. Use after export_render when they ask where the video is. Example: {\"path\": \"D:/videos/reel.mp4\"}.", obj(vec![("path", st("an exported file: the path export_render returned"), true)]), export_reveal),
         // skills
         tool!("skills_list", "List craft skills.", obj(vec![]), skills_list),
         tool!("skills_read", "Read a craft skill (principles, procedure, recipes, checklist).", obj(vec![("name", st("skill name"), true)]), skills_read),

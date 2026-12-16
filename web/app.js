@@ -581,7 +581,17 @@ $("#runCritic").onclick = (e) => busy(e.currentTarget, async () => { const r = a
 
 function renderExports() {
   const ul = $("#exports"); ul.replaceChildren();
-  for (const f of S.exports) ul.append(h("li", { class: "export-item" }, h("div", {}, h("b", {}, String(f.path).split(/[\\/]/).pop()), h("br"), h("span", {}, `${f.width}×${f.height} · ${secs(f.duration)} · rendered in ${secs(f.seconds_taken)}`)), h("a", { href: f.url, target: "_blank", rel: "noopener" }, "Open")));
+  for (const f of S.exports) {
+    const path = String(f.path);
+    const show = h("button", { class: "btn", type: "button", "data-cm": "export.reveal" }, "Show in folder");
+    show.onclick = (e) => busy(e.currentTarget, () => run("export_reveal", { path }));
+    ul.append(h("li", { class: "export-item" },
+      h("div", {},
+        h("b", {}, path.split(/[\\/]/).pop()), h("br"),
+        h("span", {}, `${f.width}×${f.height} · ${secs(f.duration)} · rendered in ${secs(f.seconds_taken)}`), h("br"),
+        h("span", { class: "export-path", title: "Saved on this computer" }, `Saved to ${path}`)),
+      show));
+  }
 }
 $("#exportForm").addEventListener("submit", (e) => {
   e.preventDefault(); const f = e.target;
