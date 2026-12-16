@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased: 0.1.0
+## 1.0.0 (2026-12-16)
+
+The first release: a Windows download and a website.
+
+### New in 1.0
+
+- **Download for Windows** from the new website. Double-clicking `cinemind.exe` opens the editor, and the first launch adds Cinemind to the Desktop and Start menu.
+- **Show in folder** on the Export page opens File Explorer (Finder on Mac) with the finished video selected, and every export shows where it was saved. Agents get the same action as the `export_reveal` tool.
+- **Accent words in titles:** wrap a word in `*stars*` and it takes the highlight color, the bold creator-caption look (`the life of *nairobi*`).
+- A release workflow builds and publishes the Windows app from a version tag, and the website publishes itself from `site/`.
+
+### Fixed in 1.0
+
+- Exports no longer fail on phone footage with effects: one clip could end with non-square pixels and FFmpeg refused to join it to the others.
+
+## 0.1.0 (pre-release)
 
 ### New
 
