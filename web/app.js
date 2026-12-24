@@ -39,7 +39,7 @@ function perFrame(fn) {
   let queued = false;
   const go = () => { queued = false; fn(); };
   const ask = () => { if (queued) return; queued = true; document.hidden ? setTimeout(go, 0) : requestAnimationFrame(go); };
-  ask.now = go;
+  ask.flush = () => { if (queued) go(); };
   return ask;
 }
 
@@ -510,23 +510,29 @@ const rank = (k) => ({ captions: 0, text: 1, overlay: 2, video: 3, audio: 4 }[k]
 const compatible = (a, b) => a === b || (isPicture(a) && isPicture(b));
 const T = {
   scroll: $("#tlScroll"), canvas: $("#tlCanvas"), main: $("#tlMain"), lanesEl: $("#lanes"), headsEl: $("#tlHeads"), ruler: $("#ruler"),
-  lanes: new Map(), nodes: new Map(), ticks: [], order: [], headW: 68, w: 800, x0: 0, x1: 0, drag: null, phrases: [],
+  lanes: new Map(), nodes: new Map(), ticks: [], order: [], headW: 68, w: 800, x0: 0, x1: 0, drag: null, phrases: [], movedAt: -1e9, at: 0,
 };
 
-const drawTimeline = perFrame(drawNow);
-function drawNow() {
-  T.headW = T.headsEl.offsetWidth || 0; T.w = Math.max(50, T.scroll.clientWidth - T.headW);
+/** Sizes are read once per layout change, never while drawing. */
+function measure2() { T.headW = T.headsEl.offsetWidth || 0; T.w0 = T.scroll.clientWidth; T.w = Math.max(50, T.w0 - T.headW); }
+const drawTimeline = perFrame(() => drawNow());
+/** Pass `to` to draw for a new scroll offset: clips are laid out once, there. */
+function drawNow(to) {
+  if (!T.w0) measure2();
   const empty = $("#tlEmpty"), none = S.open && !S.tracks.some((t) => t.clips.length);
   if (empty.hidden === none) { empty.hidden = !none; if (none) empty.replaceChildren(h("p", {}, "Nothing on the timeline yet."), h("button", { class: "btn", type: "button", "data-cm": "timeline.empty_assets", onclick: () => setFrame("assets") }, icon("assets"), "Open the media bin")); }
   T.total = Math.max(dur() + 4, T.w / S.pps);
   T.main.style.width = Math.ceil(T.total * S.pps) + "px";
   syncLanes();
-  drawWindow(true);
+  if (to != null) to = clamp(to, 0, Math.max(0, Math.ceil(T.total * S.pps) - T.w));
+  drawWindow(true, to);
   drawRange(); placePlayhead(); updateSel(); syncZoom();
+  if (to != null) { T.at = to; T.scroll.scrollLeft = to; }
 }
 /** The visible slice of time changed: add and drop nodes. Cheap when nothing did. */
-function drawWindow(force) {
-  const x = T.scroll.scrollLeft;
+function drawWindow(force, to) {
+  if (!force) T.movedAt = performance.now();
+  const x = T.at = to ?? T.scroll.scrollLeft;
   if (!force && x > T.x0 + 120 && x + T.w < T.x1 - 120) return;
   T.x0 = Math.max(0, x - OVER); T.x1 = x + T.w + OVER;
   drawRuler(); drawClips();
@@ -691,6 +697,8 @@ const Media = {
   strips: new Map(), waves: new Map(), stills: new Map(), queue: [], active: 0, has: { strip: null, waveform: null },
   load(key, job) { Media.queue.push({ key, job }); Media.pump(); },
   pump() {
+    // Decoding pictures competes with a gesture: wait until it settles.
+    const quietFor = performance.now() - T.movedAt; if (quietFor < 200) { clearTimeout(Media.later); Media.later = setTimeout(Media.pump, 210 - quietFor); return; }
     while (Media.active < 2 && Media.queue.length) {
       const { job } = Media.queue.pop(); Media.active++;
       job().catch(() => {}).finally(() => { Media.active--; Media.pump(); paintSoon(); });
@@ -722,7 +730,7 @@ const Media = {
   },
 };
 let paintTimer;
-function paintSoon() { clearTimeout(paintTimer); paintTimer = setTimeout(paint, T.drag ? 120 : 40); }
+function paintSoon() { clearTimeout(paintTimer); paintTimer = setTimeout(paint, T.drag || performance.now() - T.movedAt < 60 ? 140 : 40); }
 function paint() {
   const t0 = performance.now();
   for (const n of T.nodes.values()) {
@@ -782,21 +790,21 @@ const fromSlider = (v) => MIN_PPS * Math.pow(MAX_PPS / MIN_PPS, v / 1000);
 function syncZoom() { const z = $("#zoom"), v = toSlider(S.pps); if (+z.value !== v && document.activeElement !== z) z.value = v; z.setAttribute("aria-valuetext", `${S.pps < 10 ? S.pps.toFixed(1) : Math.round(S.pps)} pixels per second`); }
 let zoomWant = null;
 const zoomStep = perFrame(() => {
-  if (!zoomWant) return; const { pps, t, x } = zoomWant; zoomWant = null;
+  if (!zoomWant) return; const { pps, t, x } = zoomWant; zoomWant = null; T.movedAt = performance.now();
   S.pps = pps; remember({ pps, zoomed: S.p?.id });
-  drawNow(); T.scroll.scrollLeft = t * pps - x; drawWindow();
+  drawNow(t * pps - x);
 });
 /** Zoom keeping the time under `x` (or the playhead, or the middle) still. */
 function zoomTo(pps, x) {
   pps = clamp(pps, MIN_PPS, MAX_PPS);
-  const sl = T.scroll.scrollLeft;
+  const sl = T.at;
   if (x == null) { x = S.t * S.pps - sl; if (x < 0 || x > T.w) x = T.w / 2; }
   zoomWant = { pps, t: (sl + x) / S.pps, x }; zoomStep();
 }
 function zoomFit(a = 0, b = dur()) {
   if (!(b > a)) return;
   drawNow(); S.pps = clamp((T.w - 24) / (b - a), MIN_PPS, MAX_PPS); remember({ pps: S.pps, zoomed: S.p?.id });
-  drawNow(); T.scroll.scrollLeft = Math.max(0, a * S.pps - 12); drawWindow();
+  drawNow(a * S.pps - 12);
 }
 $("#zoom").addEventListener("input", (e) => zoomTo(fromSlider(+e.target.value)));
 T.scroll.addEventListener("scroll", perFrame(() => drawWindow()), { passive: true });
@@ -820,7 +828,8 @@ function selectionChanged() {
   }
   updateSel(); renderSelection();
 }
-function renderSelection() { renderInspector(); if (["storyboard", "adjust", "effects", "looks", "transitions", "text"].includes(S.lib)) renderPanel(true); drawHandles(); }
+const selectionDraw = perFrame(() => { renderInspector(); if (["storyboard", "adjust", "effects", "looks", "transitions", "text"].includes(S.lib)) renderPanel(true); drawHandles(); });
+const renderSelection = selectionDraw;
 function updateSel() {
   const s = selected(), n = s.length;
   const text = !n ? "" : n === 1 ? `${clipName(s[0])} · ${tc(s[0].duration).slice(3)}` : `${n} clips · ${secs(s.reduce((a, c) => a + c.duration, 0))}`;
@@ -2306,8 +2315,8 @@ for (const [id, [v, key, lo, hi, axis]] of Object.entries(SPLITS)) {
   el.addEventListener("dblclick", () => { remember({ [key]: null }); applySplits(); layoutChanged(); });
   el.addEventListener("keydown", (e) => { const d = { ArrowRight: 1, ArrowLeft: -1, ArrowUp: -1, ArrowDown: 1 }[e.key]; if (d && (axis === "x") === /Left|Right/.test(e.key)) { e.preventDefault(); set(now() + sign * d * 0.02); } });
 }
-const layoutChanged = perFrame(() => { drawNow(); if (!S.playing) Frames.refresh(); });
-new ResizeObserver(perFrame(() => { fitFrame(); drawTimeline(); })).observe($("#timeline")); new ResizeObserver(perFrame(() => fitFrame())).observe($("#monitorWell"));
+const layoutChanged = perFrame(() => { measure2(); drawNow(); if (!S.playing) Frames.refresh(); });
+new ResizeObserver(perFrame(() => { fitFrame(); measure2(); drawTimeline(); })).observe($("#timeline")); new ResizeObserver(perFrame(() => fitFrame())).observe($("#monitorWell"));
 /** The largest frame that fits the player, whatever its shape. */
 function fitFrame() { const w = $("#monitorWell"), b = $("#frameBox"); if (w.classList.contains("zoomed") || !S.p) return; const { width: W, height: H } = S.p.settings, a = W / H, cw = w.clientWidth - 16, ch = w.clientHeight - 16; if (cw < 10 || ch < 10) return; const width = Math.floor(Math.min(cw, ch * a)); b.style.width = width + "px"; }
 
@@ -2420,7 +2429,7 @@ const nameOf = (el) => el.dataset.cm || labelOf(el);
 const HOME = { motion: "motion", effect: "motion", inspector: "motion", effects: "effects", transitions: "transitions", looks: "looks", text: "text", adjust: "adjust", captions: "captions", audio: "audio", asset: "assets", assets: "assets", board: "storyboard", critic: "critic", export: "export", brief: "brief", settings: "settings", agent: "agent" };
 function findTarget(t) {
   if (!t) return null;
-  const q = String(t);
+  const q = String(t); selectionDraw.flush(); drawTimeline.flush();
   let el = document.querySelector(`[data-cm="${CSS.escape(q)}"]`);
   if (el && visible(el)) return el;
   if (el) { revealFor(el); if (visible(el)) return el; }
@@ -2470,7 +2479,7 @@ function uiState() {
 function snapshot({ within, match, ids, limit = 220, boxes = true } = {}) {
   const root = within ? mustFind(within) : document;
   const want = match && String(match).toLowerCase(), set = Array.isArray(ids) && new Set(ids);
-  drawNow(); const all = $$("[data-cm]", root).filter((el) => (!set || set.has(el.dataset.cm)) && (!want || (el.dataset.cm + " " + labelOf(el)).toLowerCase().includes(want)) && visible(el));
+  selectionDraw.flush(); drawTimeline.flush(); const all = $$("[data-cm]", root).filter((el) => (!set || set.has(el.dataset.cm)) && (!want || (el.dataset.cm + " " + labelOf(el)).toLowerCase().includes(want)) && visible(el));
   const controls = all.slice(0, limit).map((el) => describe(el, boxes));
   const more = all.length - controls.length;
   return { viewport: [innerWidth, innerHeight], ...uiState(), controls, ...(more > 0 && { more }), summary: `${S.frame} frame, ${controls.length} controls${more > 0 ? ` (${more} more; narrow with within or match)` : " visible"}` };
