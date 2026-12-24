@@ -1549,7 +1549,7 @@ function animTab(c, sel) {
     section("keys", "Keyframes",
       !props.length ? h("p", { class: "fine" }, "None yet. The diamond beside Scale, Position, Rotation or Volume adds one at the playhead.") : null,
       ...props.map(([p, label, scale, unit, ks]) => h("div", { class: "kf-group", "data-cm": `motion.keys.${p}` },
-        h("div", { class: "kf-line" }, h("b", {}, label), h("div", { class: "kf-track", role: "presentation" }, ...ks.map((k) => h("button", { type: "button", class: "kf-dot" + (Math.abs(k.t - (S.t - c.start)) < 0.5 / S.fps ? " here" : ""), style: `left:${(k.t / c.duration) * 100}%`, "aria-label": `${label} ${(k.value * scale).toFixed(1)}${unit} at ${k.t.toFixed(2)}s`, title: "Go to this keyframe", onclick: () => seek(c.start + k.t) })))),
+        h("div", { class: "kf-line" }, h("b", {}, label), h("div", { class: "kf-track", role: "presentation" }, ...ks.map((k) => h("button", { type: "button", "data-cm": `keyframe.${String(label).toLowerCase().replace(/ /g, "_")}.${k.t.toFixed(2)}`, class: "kf-dot" + (Math.abs(k.t - (S.t - c.start)) < 0.5 / S.fps ? " here" : ""), style: `left:${(k.t / c.duration) * 100}%`, "aria-label": `${label} ${(k.value * scale).toFixed(1)}${unit} at ${k.t.toFixed(2)}s`, title: "Go to this keyframe", onclick: () => seek(c.start + k.t) })))),
         ...ks.map((k, i) => h("div", { class: "kf-row" },
           h("input", { type: "number", class: "num", step: 0.05, min: 0, max: c.duration, value: k.t.toFixed(2), "aria-label": `${label} keyframe ${i + 1} time, seconds`, "data-cm": `motion.keys.${p}.${i}.time`, onchange: (e) => { const list = ks.map((x, j) => ({ time: j === i ? Q.str(Q.frame(clamp(+e.target.value, 0, c.duration))) : x.time, value: x.value, easing: x.easing })); quiet(run("fx_set_keyframes", { clip_id: c.id, property: p, keyframes: list }, "Keyframe moved")); } }),
           h("input", { type: "number", class: "num", step: scale === 1 ? 0.5 : 1, value: +(k.value * scale).toFixed(2), "aria-label": `${label} keyframe ${i + 1} value`, "data-cm": `motion.keys.${p}.${i}.value`, onchange: (e) => { const q = keyCall(c, p, +e.target.value / scale, k.t); quiet(run(q.tool, q.args, "Keyframe changed")); } }),
@@ -1643,7 +1643,7 @@ function renderPanel(selectionOnly) {
   if (!selectionOnly) renderInspector();
 }
 const emptyState = (text, action) => h("div", { class: "empty" }, h("p", {}, text), action || null);
-const askBtn = (label, msg) => h("button", { class: "btn btn-agent", type: "button", onclick: () => sendToAgent(msg) }, icon("agent"), label);
+const askBtn = (label, msg) => h("button", { class: "btn btn-agent", type: "button", "data-cm": `ask.${String(label).toLowerCase().replace(/[^a-z0-9]+/g, "_")}`, onclick: () => sendToAgent(msg) }, icon("agent"), label);
 
 const chosen = {};
 /** The category list down a library panel's left side. */
@@ -1782,7 +1782,7 @@ async function importOne(u, at) {
     drawUploads();
   }
 }
-const drawUploads = perFrame(() => fill($("#uploads"), ...uploads.map((u) => h("li", { class: u.state }, h("span", {}, u.file.name), u.state === "failed" ? h("span", { class: "err" }, u.error) : h("progress", { max: 1, value: u.p, "aria-label": `Importing ${u.file.name}` }), u.state === "failed" ? h("button", { class: "btn", type: "button", onclick: () => { u.p = 0; uploadChain = uploadChain.then(() => importOne(u)); } }, "Retry") : null))));
+const drawUploads = perFrame(() => fill($("#uploads"), ...uploads.map((u, i) => h("li", { class: u.state }, h("span", {}, u.file.name), u.state === "failed" ? h("span", { class: "err" }, u.error) : h("progress", { max: 1, value: u.p, "aria-label": `Importing ${u.file.name}` }), u.state === "failed" ? h("button", { class: "btn", type: "button", "data-cm": `assets.upload.${i}.retry`, onclick: () => { u.p = 0; uploadChain = uploadChain.then(() => importOne(u)); } }, "Retry") : null))));
 $("#uploadBtn").onclick = () => $("#fileInput").click(); $("#fileInput").onchange = (e) => { importFiles(e.target.files); e.target.value = ""; };
 // Dropping: the chat attaches, everywhere else imports, the timeline also places.
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -1995,12 +1995,12 @@ const Chat = {
   },
   attView(a) {
     const pic = safeImg(a.thumbnail) || (a.kind === "image" && safeImg(a.url)), link = !a.kind || a.kind === "link", name = a.name || a.url || "Attachment";
-    const kids = [pic ? h("img", { src: pic, alt: "" }) : icon(link ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", {}, name)];
-    return link && URLISH.test(a.url || "") ? h("a", { class: "att", href: a.url, target: "_blank", rel: "noopener noreferrer", title: a.url }, ...kids) : h("span", { class: "att", title: name }, ...kids);
+    const kids = [pic ? h("img", { src: pic, alt: "", onerror: (e) => e.target.remove() }) : icon(link ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", {}, name)];
+    return link && URLISH.test(a.url || "") ? h("a", { class: "att", "data-cm": "agent.message.link", href: a.url, target: "_blank", rel: "noopener noreferrer", title: a.url }, ...kids) : h("span", { class: "att", title: name }, ...kids);
   },
   agent(text) { Chat.close(); return Chat.append(h("li", { class: "msg agent" }, ...prose(text))); },
   error(text) {
-    Chat.close(); const again = Chat.last; return Chat.append(h("li", { class: "msg err", role: "alert" }, h("p", {}, text), h("div", { class: "row" }, again ? h("button", { class: "btn", type: "button", "data-cm": "agent.retry", onclick: (e) => { e.currentTarget.closest("li").remove(); Chat.post(again); } }, icon("reset"), "Retry") : null, /key|auth|401|credential/i.test(text) ? h("button", { class: "btn btn-quiet", type: "button", onclick: () => setFrame("settings") }, "Open Settings") : null)));
+    Chat.close(); const again = Chat.last; return Chat.append(h("li", { class: "msg err", role: "alert" }, h("p", {}, text), h("div", { class: "row" }, again ? h("button", { class: "btn", type: "button", "data-cm": "agent.retry", onclick: (e) => { e.currentTarget.closest("li").remove(); Chat.post(again); } }, icon("reset"), "Retry") : null, /key|auth|401|credential/i.test(text) ? h("button", { class: "btn btn-quiet", type: "button", "data-cm": "agent.open_settings", onclick: () => setFrame("settings") }, "Open Settings") : null)));
   },
   /** One row for a stretch of tool calls, open while it runs if you like. */
   group(actor) {
@@ -2060,7 +2060,7 @@ const Chat = {
     const kids = !S.open ? [] : [Chat.ctx.playhead && chip("playhead", `At ${tc(S.t).slice(3)}`, "timeline"), Chat.ctx.selection && sel.length && chip("selection", sel.length === 1 ? clipName(sel[0]) : plural(sel.length, "clip"), "select"), Chat.ctx.range && (S.in != null || S.out != null) && chip("range", `${clock2(range()[0])} to ${clock2(range()[1])}`, "in")];
     const off = S.open && Object.values(Chat.ctx).some((v) => !v); fill($("#ctxChips"), ...kids, off && h("button", { class: "chip-add", type: "button", "data-cm": "agent.context.restore", onclick: () => { Chat.ctx = { playhead: true, selection: true, range: true }; Chat.drawContext(); } }, "Add context"));
   }),
-  drawAtt: perFrame(() => fill($("#attChips"), ...Chat.att.map((a, i) => h("span", { class: `chip-x att-chip ${a.state}`, title: a.error || a.name }, a.thumb ? h("img", { src: a.thumb, alt: "" }) : icon(a.ref?.url ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", { class: "nm" }, a.name),
+  drawAtt: perFrame(() => fill($("#attChips"), ...Chat.att.map((a, i) => h("span", { class: `chip-x att-chip ${a.state}`, title: a.error || a.name }, a.thumb ? h("img", { src: a.thumb, alt: "", onerror: (e) => e.target.remove() }) : icon(a.ref?.url ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", { class: "nm" }, a.name),
     a.state === "sending" ? h("progress", { max: 1, value: a.p, "aria-label": `Uploading ${a.name}` }) : a.state === "failed" ? h("span", { class: "err" }, a.error) : null, a.state === "failed" && a.file && !a.final ? h("button", { type: "button", "aria-label": `Retry ${a.name}`, title: "Retry", onclick: () => Chat.upload(a) }, icon("reset")) : null, h("button", { type: "button", "aria-label": `Remove ${a.name}`, title: "Remove", "data-cm": `agent.attachment.${i}.remove`, onclick: () => Chat.drop(a) }, icon("close")))))),
   drop(a) { a.stop?.abort(); if (a.local) URL.revokeObjectURL(a.thumb); Chat.att = Chat.att.filter((x) => x !== a); Chat.drawAtt(); },
   attachFiles(files) {
@@ -2088,7 +2088,7 @@ const Chat = {
   },
   async post(out) {
     if (S.dock !== "director" || !S.dockOpen || phone.matches) setFrame("agent"); Chat.last = out;
-    const el = Chat.user(out.message, out.show, "sending"); Chat.mine = el; log.scrollTop = log.scrollHeight;
+    out.el?.remove(); const el = out.el = Chat.user(out.message, out.show, "sending"); Chat.mine = el; log.scrollTop = log.scrollHeight;
     try { if (Chat.rich === null) await Chat.history(true); await api("/api/agent", Chat.rich ? { message: out.message, attachments: out.attachments, context: out.context } : { message: Chat.plain(out) }); el.classList.remove("sending"); Chat.busy(true); }
     catch (e) { el.classList.remove("sending"); Chat.mine = null; Chat.error(e.message); }
   },
