@@ -392,6 +392,7 @@ How you work:
 - Understand the goal first. Record it with project_set_brief, read the recommended skill with skills_read, and write a short plan with project_write_plan before assembling anything substantial.
 - If the user gives a reference video or link ("like this"), call reference_add first, plan to its measured pacing and look, and finish with review_compare_reference.
 - Look before and after you cut. Use review_render_frame and review_contact_sheet to see the actual pixels, analyze_* tools to measure (transcript, silence, scenes, beats, loudness), and project_inspect for ids and times. Never guess ids.
+- Work in batches. When you know the next few edits, send them together with project_batch: one call, one undo step, all or nothing. Later calls can use earlier results ("$0.clip_id"), and a final project_inspect or review_contact_sheet in the batch shows you the outcome. On a long timeline, ask project_inspect only for the part you need (clips_from, clips_to, fields "brief").
 - Edit like a professional: a hook in the first 2 seconds, cuts on beats or sentence boundaries, captions inside the safe area, music ducked under speech, loudness normalized for the platform.
 - Before you call it done, run review_run_critic and fix every error and warning it reports, then export with export_render when the user wants a file.
 
@@ -674,8 +675,35 @@ fn image_block(p: &Path) -> Option<Value> {
     Some(json!({"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}))
 }
 
-/// Downscale an image to fit 1024 px and base64 it: `(mime, data)`.
+/// Width and height of a JPEG, from its frame header.
+fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
+    if !b.starts_with(&[0xff, 0xd8]) {
+        return None;
+    }
+    let mut i = 2;
+    loop {
+        let h = b.get(i..i + 9)?;
+        if h[0] != 0xff {
+            return None;
+        }
+        // Start-of-frame markers, less the three in that range that are not.
+        if matches!(h[1], 0xc0..=0xcf) && !matches!(h[1], 0xc4 | 0xc8 | 0xcc) {
+            let n = |j: usize| u32::from(h[j]) << 8 | u32::from(h[j + 1]);
+            return Some((n(7), n(5)));
+        }
+        i += 2 + (usize::from(h[2]) << 8 | usize::from(h[3]));
+    }
+}
+
+/// Downscale an image to fit 1024 px and base64 it: `(mime, data)`. A JPEG that
+/// already fits goes out as it is, without starting FFmpeg.
 pub fn encode_image(p: &Path) -> Option<(&'static str, String)> {
+    if let Ok(b) = std::fs::read(p) {
+        let fits = jpeg_size(&b).is_some_and(|(w, h)| w.max(h) <= 1024);
+        if fits && b.len() <= 400_000 {
+            return Some(("image/jpeg", b64(&b)));
+        }
+    }
     let tmp = std::env::temp_dir().join(format!(
         "cinemind-img-{}-{}.jpg",
         std::process::id(),
@@ -732,6 +760,17 @@ pub fn b64(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn jpeg_size_reads_the_frame_header_and_refuses_anything_else() {
+        // SOI, an APP0 segment of 4 bytes, then SOF0 for 960x540.
+        let j = [
+            0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8, 2, 28, 3, 192, 3,
+        ];
+        assert_eq!(super::jpeg_size(&j), Some((960, 540)));
+        assert_eq!(super::jpeg_size(&j[..12]), None);
+        assert_eq!(super::jpeg_size(b"\x89PNG\r\n\x1a\n0000000000"), None);
+    }
+
     #[test]
     fn base64_matches_rfc4648_vectors() {
         for (i, o) in [

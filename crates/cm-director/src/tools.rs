@@ -381,25 +381,101 @@ fn project_open(st: &Studio, v: &Value) -> R<Out> {
     out(format!("Opened {}", p.display()), sum)
 }
 
-fn project_inspect(st: &Studio, _v: &Value) -> R<Out> {
-    let sum = st.with(|ws| Ok(summary_of(&ws.project)))?;
-    let n: usize = sum["tracks"]
-        .as_array()
-        .map(|t| {
-            t.iter()
-                .map(|x| x["clips"].as_array().map(|c| c.len()).unwrap_or(0))
-                .sum()
-        })
-        .unwrap_or(0);
-    out(
-        format!(
-            "{} — {:.1}s, {} clips",
-            sum["name"].as_str().unwrap_or(""),
-            sum["duration"].as_f64().unwrap_or(0.0),
-            n
-        ),
-        sum,
-    )
+/// What an agent asked to see of the project.
+struct Look<'a> {
+    from: Option<Rational>,
+    to: Option<Rational>,
+    track: Option<&'a str>,
+    brief: bool,
+}
+
+/// [`summary_of`] for agents, who pay for every character: only the clips asked
+/// for, and no field that still has its default.
+fn agent_view(p: &Project, look: &Look) -> R<Value> {
+    let mut sum = summary_of(p);
+    if let Some(id) = look.track {
+        if p.track(id).is_none() {
+            return Err(format!("no track '{id}'"));
+        }
+    }
+    let brief_clip: &[&str] = &["id", "start", "end", "source", "label"];
+    let brief_asset: &[&str] = &["id", "name", "kind", "duration"];
+    let tracks = p.tracks.iter().zip(sum["tracks"].as_array_mut().unwrap());
+    for (t, out) in tracks {
+        let wanted = look.track.map_or(true, |id| id == t.id);
+        let clips = std::mem::take(out["clips"].as_array_mut().unwrap());
+        let total = clips.len();
+        let kept: Vec<Value> = t
+            .clips
+            .iter()
+            .zip(clips)
+            .filter(|(c, _)| {
+                wanted
+                    && look.from.map_or(true, |a| c.end() > a)
+                    && look.to.map_or(true, |b| c.start < b)
+            })
+            .map(|(_, mut v)| {
+                slim(&mut v, look.brief.then_some(brief_clip));
+                if let Some(src) = v.get_mut("source") {
+                    slim(src, None);
+                }
+                v
+            })
+            .collect();
+        slim(out, None);
+        if kept.len() < total {
+            // Say what was left out, so a filtered view is not read as the whole.
+            out["clips_hidden"] = json!(total - kept.len());
+        }
+        out["clips"] = json!(kept);
+    }
+    for a in sum["assets"].as_array_mut().unwrap() {
+        a.as_object_mut().unwrap().remove("thumbnail");
+        slim(a, look.brief.then_some(brief_asset));
+    }
+    slim(&mut sum, None);
+    Ok(sum)
+}
+
+/// Drop the fields of an object that say nothing: null, empty, false and the
+/// known defaults. With `only`, drop every other field too.
+fn slim(v: &mut Value, only: Option<&[&str]>) {
+    let Some(o) = v.as_object_mut() else { return };
+    o.retain(|k, x| {
+        if only.is_some_and(|f| !f.contains(&k.as_str())) {
+            return false;
+        }
+        match (k.as_str(), &*x) {
+            // Never drop what the rest of the tools need to be told.
+            ("clips" | "tracks" | "assets", _) => true,
+            (_, Value::Null | Value::Bool(false)) => k == "has_audio",
+            (_, Value::Array(a)) => !a.is_empty(),
+            ("gain_db" | "keyframes", n) => n.as_f64() != Some(0.0),
+            ("speed", n) => n.as_f64() != Some(1.0),
+            ("fit", f) => f != "fill",
+            _ => true,
+        }
+    });
+}
+
+fn project_inspect(st: &Studio, v: &Value) -> R<Out> {
+    let look = Look {
+        from: t(v, "clips_from")?,
+        to: t(v, "clips_to")?,
+        track: s(v, "track_id"),
+        brief: match s(v, "fields") {
+            None | Some("full") => false,
+            Some("brief") => true,
+            Some(o) => return Err(format!("fields: brief or full; got '{o}'")),
+        },
+    };
+    let (sum, head) = st.with(|ws| {
+        let p = &ws.project;
+        let n: usize = p.tracks.iter().map(|t| t.clips.len()).sum();
+        let head = format!("{} — {:.1}s, {n} clips", p.name, p.duration().as_f64());
+        Ok((agent_view(p, &look)?, head))
+    })?;
+    out(head, sum)
 }
 
 fn project_get_json(st: &Studio, _v: &Value) -> R<Out> {
@@ -742,7 +818,8 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
     Ok(info)
 }
 
-const MEDIA_EXT: &[&str] = &[
+/// Extensions taken as media.
+pub const MEDIA_EXT: &[&str] = &[
     "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "aac", "flac", "ogg", "opus",
     "png", "jpg", "jpeg", "webp", "gif",
 ];
@@ -2903,7 +2980,7 @@ fn build_registry() -> Vec<Tool> {
         // project
         tool!("project_create", "Create a new project folder and open it. Start every edit here (or project_open).", obj(vec![("name", st("Project name"), true), ("aspect", en("Output frame", &["9:16", "1:1", "4:5", "16:9", "2.39:1"]), false), ("fps", time("Frame rate, default 30"), false), ("dir", st("Folder (default projects/<name>)"), false)]), project_create),
         tool!("project_open", "Open a *.cinemind.json project (file or folder).", obj(vec![("path", st("Project file or folder"), true)]), project_open),
-        tool!("project_inspect", "Compact view of the project: settings, tracks, clips with ids and times, captions, assets. Call this to get ids.", obj(vec![]), project_inspect),
+        tool!("project_inspect", "Compact view of the project: settings, tracks, clips with ids and times, captions, assets. Call this to get ids. Fields at their default (speed 1, fit fill, gain 0, no effects...) are left out. On a long edit ask for less: {\"clips_from\": 30, \"clips_to\": 45, \"fields\": \"brief\"}.", obj(vec![("clips_from", time("only clips that end after this timeline time"), false), ("clips_to", time("only clips that start before this timeline time"), false), ("track_id", st("only this track's clips"), false), ("fields", en("brief = clip ids, times, source and label, and asset ids, names and durations; default full", &["brief", "full"]), false)]), project_inspect),
         tool!("project_get_json", "Full raw project JSON (large).", obj(vec![]), project_get_json),
         tool!("project_set_settings", "Change aspect/resolution, fps, loudness target or background color.", obj(vec![("aspect", en("Output frame", &["9:16", "1:1", "4:5", "16:9", "2.39:1"]), false), ("width", num("px"), false), ("height", num("px"), false), ("fps", time("fps"), false), ("loudness_target", num("LUFS, -14 social, -23 broadcast"), false), ("background", st("#RRGGBB"), false)]), project_set_settings),
         tool!("project_set_brief", "Record the creative brief. Returns recommended skills and a plan skeleton.", obj(vec![("goal", st("What the video must achieve"), true), ("platform", st("tiktok, reels, shorts, youtube, linkedin, x, trailer..."), false), ("target_duration", time("Target length"), false), ("tone", st("e.g. energetic, cinematic, warm"), false), ("audience", st("Who it is for"), false)]), project_set_brief),

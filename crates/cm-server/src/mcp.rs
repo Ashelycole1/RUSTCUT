@@ -31,6 +31,9 @@ enum Proxied {
 
 const INSTRUCTIONS: &str = "Cinemind is an AI-native video editor. Edit with the director tools: \
 project_create/project_open first, then assets_import, analyze_*, timeline_*, fx_*, text_*, audio_*. \
+Send known edits together with project_batch: one round trip, one undo step, all or nothing; later calls can use \
+earlier results as \"$0.clip_id\", and a last project_inspect or review_contact_sheet returns the outcome in the same reply. \
+On a long edit narrow project_inspect with clips_from, clips_to, track_id and fields=brief. \
 Look at results with review_render_frame / review_contact_sheet, and run review_run_critic before export_render. \
 When the editor is open (cinemind serve --open), ui_* tools drive its screen: ui_navigate between frames, \
 ui_snapshot to see data-cm ids, ui_click/ui_type/ui_drag to operate it. Skills (resources) hold editing playbooks.";
