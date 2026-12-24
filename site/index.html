@@ -42,6 +42,7 @@
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.500"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM15 9V4H5v11h4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7"/></symbol>
   <symbol id="nib" viewBox="0 0 28 28"><path d="M3 3l19 7.500-8.200 3.300L10.500 22z" fill="#f2552c" stroke="#fff" stroke-width="1.600" stroke-linejoin="round"/></symbol>
@@ -248,7 +249,13 @@
     <h2 id="h-pro">Then take the wheel</h2>
     <p class="pro-lede">Asking is quick. Some cuts you want to feel. Underneath the Director is a full multi-track editor, with the shortcuts your hands already know.</p>
   </div>
-  <figure class="shot shot-editor" data-shot="editor"><img src="media/shot-editor.3d09aa02.webp" width="2160" height="1350" alt="The RustCut editor with a surf-trip edit: media on the left, a breaking wave in the player, the Director chat on the right, and six clips over a music track on the timeline." loading="lazy" decoding="async"></figure>
+  <figure class="shot shot-editor" data-shot="editor">
+    <div class="film" id="film">
+      <video controls playsinline preload="none" width="1280" height="800" poster="media/shot-editor.3d09aa02.webp" aria-label="A 21-second recording of the RustCut editor with music. A message asks for clips cut to a song; the Director finds the beat, cuts six shots, adds two titles and a warm look, and the result plays through."><source src="media/demo.16ad4d20.mp4" type="video/mp4"></video>
+      <button class="btn btn-ink btn-l film-play" type="button" hidden><span class="b-a">Watch it cut, with sound</span><span class="b-b" aria-hidden="true"><svg><use href="#i-play"/></svg></span></button>
+    </div>
+    <figcaption>The real editor in 21 seconds, with an example conversation and the waiting shortened. RustCut made the music too.</figcaption>
+  </figure>
   <div class="wrap pro-body">
     <ul class="can" aria-label="What the editor can do">
       <li><b>Cut</b> split, trim, ripple, roll, slip, slide</li>
@@ -310,7 +317,8 @@
 <section class="agents" id="agents" aria-labelledby="h-agents">
   <div class="wrap">
     <h2 id="h-agents">Already have an agent? Hand it the editor.</h2>
-    <div class="cmd cmd-big"><code>claude mcp add rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="claude mcp add rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div>
+    <div class="cmd cmd-big"><code>claude mcp add --scope user rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="claude mcp add --scope user rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div>
+    <p class="cmd-note">Using the Windows download, Codex, Claude Desktop or Cursor? <a href="#mcp">Follow the steps for yours</a>.</p>
     <div class="agents-body">
       <p>RustCut speaks MCP, so Claude Code and any other MCP client get the same tools as the built-in Director: more than 80, from trimming a clip to looking at a rendered frame.</p>
       <p>Keep the editor open and you see the agent’s edits land live. Its red marker points, clicks and leaves notes, and it can only reach the editor, not the rest of your screen.</p>
@@ -341,18 +349,18 @@
     </div>
 
     <ol class="steps steps-win">
-      <li><h3>Download it</h3><p>Unzip it into a folder you keep, such as Documents.</p>
+      <li><h3>Download and unzip</h3><p>Right-click the zip, choose Extract All, and pick a folder you keep, such as Documents.</p>
         <a class="btn btn-ink btn-l" id="release-link" href="https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip"><span class="b-a">Download for Windows</span><span class="b-b" aria-hidden="true"><svg><use href="#i-down"/></svg></span></a></li>
-      <li><h3>Install FFmpeg</h3><p>It does the rendering. Open PowerShell and run:</p>
+      <li><h3>Install FFmpeg</h3><p>It does the rendering. Open the Start menu, type PowerShell, press Enter, then paste this:</p>
         <div class="cmd"><code>winget install Gyan.FFmpeg</code><button class="copy" type="button" data-copy="winget install Gyan.FFmpeg"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></li>
-      <li><h3>Open rustcut.exe</h3><p>The editor opens in its own window and adds itself to your desktop and Start menu. If Windows says it protected your PC, that is because the app isn’t signed yet: choose More info, then Run anyway.</p></li>
+      <li><h3>Open rustcut.exe</h3><p>It’s in the unzipped folder. The editor opens in its own window and adds itself to your desktop and Start menu.</p><p>If Windows says it protected your PC, that is because the app isn’t signed yet: choose More info, then Run anyway.</p></li>
     </ol>
 
     <ol class="steps steps-src">
       <li><h3>Install Rust and FFmpeg</h3><p>Rust comes from <a href="https://rustup.rs">rustup.rs</a>. FFmpeg does the rendering.</p>
         <div class="for-win"><div class="cmd"><code>winget install Gyan.FFmpeg</code><button class="copy" type="button" data-copy="winget install Gyan.FFmpeg"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div>
-        <p class="for-mac">Use Homebrew or a build from <a href="https://ffmpeg.org/download.html">ffmpeg.org</a>. Pick a full build, one that includes libass for captions.</p>
-        <div class="for-lin"><div class="cmd"><code>sudo apt install ffmpeg</code><button class="copy" type="button" data-copy="sudo apt install ffmpeg"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div></li>
+        <div class="for-mac"><div class="cmd"><code>brew install ffmpeg-full &amp;&amp; brew link --force ffmpeg-full</code><button class="copy" type="button" data-copy="brew install ffmpeg-full &amp;&amp; brew link --force ffmpeg-full"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div>
+        <div class="for-lin"><div class="cmd"><code>sudo apt install ffmpeg build-essential curl</code><button class="copy" type="button" data-copy="sudo apt install ffmpeg build-essential curl"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div></li>
       <li><h3>Build RustCut</h3><p>This downloads the code and compiles it. The first build takes a while.</p>
         <div class="cmd"><code>cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli</code><button class="copy" type="button" data-copy="cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></li>
       <li><h3>Open the editor</h3><p>It gets its own window. No project yet? <code>rustcut demo</code> makes one, footage and music included.</p>
@@ -360,13 +368,50 @@
     </ol>
     <p class="dl-soon">A ready-made Windows download is on its way. It will appear on the <a href="https://github.com/Ashelycole1/RUSTCUT/releases">releases page</a>.</p>
 
+    <h3 class="dl-sub">Make your first edit</h3>
+    <ol class="steps steps-more">
+      <li><h4>Add your clips</h4><p>Drag videos, photos or a song into the editor, or press Import.</p></li>
+      <li><h4>Wake up the Director</h4><p>Press the gear, pick your AI provider and paste your key. It stays on your computer. No key? Skip this and edit by hand.</p></li>
+      <li><h4>Ask for an edit</h4><p>Open the Director panel and type something like “Cut my clips to this song”. Don’t like it? Press Undo these changes.</p></li>
+    </ol>
+
+    <h3 class="dl-sub" id="mcp">Connect your own AI agent</h3>
+    <p class="dl-lede">Optional. Claude Code, Codex and other apps that speak MCP can edit with RustCut, using the AI plan you already have.</p>
+    <ol class="steps steps-more">
+      <li><h4>Open a terminal</h4><p class="for-win">Open the folder that has rustcut.exe in it. Right-click an empty space and choose Open in Terminal. On Windows 10, hold Shift while you right-click and choose PowerShell.</p><p class="for-nix">Any folder will do.</p></li>
+      <li><h4>Connect it, once</h4><p>For Claude Code:</p>
+        <div class="for-win"><div class="cmd"><code>claude mcp add --scope user rustcut -- "$PWD/rustcut.exe" mcp</code><button class="copy" type="button" data-copy="claude mcp add --scope user rustcut -- &quot;$PWD/rustcut.exe&quot; mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div><div class="for-nix"><div class="cmd"><code>claude mcp add --scope user rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="claude mcp add --scope user rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div>
+        <p>For Codex:</p>
+        <div class="for-win"><div class="cmd"><code>codex mcp add rustcut -- "$PWD/rustcut.exe" mcp</code><button class="copy" type="button" data-copy="codex mcp add rustcut -- &quot;$PWD/rustcut.exe&quot; mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div><div class="for-nix"><div class="cmd"><code>codex mcp add rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="codex mcp add rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div></li>
+      <li><h4>Ask it to edit</h4><p>Start a new chat with your agent and tell it where your clips are:</p><p>“Use RustCut to make a 30 second vertical reel from the clips in my Videos folder, with captions.”</p><p>Keep the editor open to watch the edits land.</p></li>
+    </ol>
+    <details class="dl-other"><summary>Claude Desktop, Cursor and other apps</summary>
+      <p>Open the app’s MCP settings file and add this. In Claude Desktop, it’s under Settings, Developer, Edit Config. In Cursor, it’s the file <code>.cursor/mcp.json</code> in your home folder. Then restart the app.</p>
+      <div class="for-win"><pre><code>{
+  "mcpServers": {
+    "rustcut": {
+      "command": "C:/Users/you/Documents/rustcut/rustcut.exe",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre><p>Change the path to where your rustcut.exe is, and keep the forward slashes.</p></div>
+      <div class="for-nix"><pre><code>{
+  "mcpServers": {
+    "rustcut": {
+      "command": "rustcut",
+      "args": ["mcp"]
+    }
+  }
+}</code></pre><p>If the app can’t find it, use the full path. On most computers that is <code>.cargo/bin/rustcut</code> in your home folder.</p></div>
+    </details>
+
     <dl class="needs">
       <div><dt>System</dt><dd><span class="for-win">Windows 10 or 11, 64-bit</span><span class="for-mac">macOS, built from source</span><span class="for-lin">Linux, built from source</span></dd></div>
       <div><dt>Browser engine</dt><dd>Chrome, Edge, Chromium or Brave, already installed</dd></div>
       <div><dt>AI key</dt><dd>Optional. Only the built-in Director uses one</dd></div>
       <div><dt>Price and licence</dt><dd>Free, MIT or Apache-2.0</dd></div>
     </dl>
-    <p class="dl-doc">Something not working? <code>rustcut doctor</code> checks FFmpeg, speech recognition and your key.</p>
+    <p class="dl-doc">Something not working? Close RustCut and open it again after installing FFmpeg. Then run <code class="for-win-i">./rustcut.exe doctor</code><code class="for-nix-i">rustcut doctor</code> in the terminal: it checks FFmpeg, speech recognition and your key. Still stuck? <a href="https://github.com/Ashelycole1/RUSTCUT/issues">Tell us what happened</a>.</p>
   </div>
 </section>
 

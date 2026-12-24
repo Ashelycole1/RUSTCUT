@@ -11,7 +11,7 @@ adds titles and captions, grades, mixes, then marks its own work. You watch it h
 
 <a href="#-hand-it-to-your-agent"><img src="https://img.shields.io/badge/MCP-87%20tools-f2552c?style=for-the-badge&labelColor=17191b&logo=modelcontextprotocol&logoColor=white" alt="MCP: 87 tools"></a> <a href="https://ffmpeg.org"><img src="https://img.shields.io/badge/renders%20with-FFmpeg-2fc4c4?style=for-the-badge&labelColor=17191b&logo=ffmpeg&logoColor=white" alt="renders with: FFmpeg"></a> <img src="https://img.shields.io/badge/runs%20on-Windows%20macOS%20Linux-2fc4c4?style=for-the-badge&labelColor=17191b" alt="runs on: Windows macOS Linux"> <a href="https://github.com/Ashelycole1/RUSTCUT/releases/latest"><img src="https://img.shields.io/github/v/release/Ashelycole1/RUSTCUT?style=for-the-badge&label=download&labelColor=17191b&color=e0a526" alt="Latest release"></a> <a href="https://github.com/Ashelycole1/RUSTCUT/stargazers"><img src="https://img.shields.io/github/stars/Ashelycole1/RUSTCUT?style=for-the-badge&labelColor=17191b&color=e0a526&logo=github" alt="GitHub stars"></a>
 
-**[🌐 Website](https://rustcut-site.vercel.app)** · **[🚀 Try it](#-try-it)** · **[🤖 Use it with Claude Code](#-hand-it-to-your-agent)** · **[⚡ Speed](#-fast-where-you-wait)** · **[💛 Contribute](#-join-the-crew)**
+**[🌐 Website](https://rustcut-site.vercel.app)** · **[🚀 Install it](#-install-it-step-by-step)** · **[🤖 Use it with Claude Code](#-hand-it-to-your-agent)** · **[⚡ Speed](#-fast-where-you-wait)** · **[💛 Contribute](#-join-the-crew)**
 
 <img src="docs/media/director-at-work.gif" width="100%" alt="A message with two clips and a song goes to the Director. It finds the beat, cuts six shots to it, adds two titles and a warm look, and the player shows the result.">
 
@@ -19,30 +19,80 @@ adds titles and captions, grades, mixes, then marks its own work. You watch it h
 
 </div>
 
-## 🚀 Try it
+## 🚀 Install it, step by step
 
-### On Windows: download it
+<details open>
+<summary><b>🪟 Windows (nothing to build)</b></summary>
 
-1. **[Download RustCut for Windows](https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip)** and unzip it into a folder you keep.
-2. Install FFmpeg, which does the rendering: `winget install Gyan.FFmpeg`
-3. Open `rustcut.exe`. The editor opens and adds itself to your Desktop and Start menu.
+<br>
 
-Windows may say it protected your PC, because the app isn't signed yet: choose **More info**, then **Run anyway**.
+1. **[Download RustCut for Windows](https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip).**
+2. **Unzip it.** Right-click the zip, choose **Extract All**, and pick a folder you keep, such as Documents.
+3. **Install FFmpeg**, which does the rendering. Open the Start menu, type `PowerShell`, press Enter, and paste:
+   ```powershell
+   winget install Gyan.FFmpeg
+   ```
+4. **Open `rustcut.exe`** from the unzipped folder. The editor opens and adds itself to your Desktop and Start menu.
 
-### On any computer: three commands
+> [!NOTE]
+> Windows may say it protected your PC, because the app isn't signed yet. Choose **More info**, then **Run anyway**.
 
-You need [Rust](https://rustup.rs) and a full build of [FFmpeg](https://ffmpeg.org/download.html) on your PATH.
+</details>
 
-```sh
-cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli
-rustcut demo                                 # makes footage and music, edits them, exports an MP4
-rustcut app --project rustcut-demo/project   # opens that edit in the editor
-```
+<details>
+<summary><b>🍎 macOS (built from source)</b></summary>
 
-No account, no API key, no downloads: the demo makes every frame and note on your machine. If something looks off, `rustcut doctor` tells you what's missing.
+<br>
+
+1. **Install [Homebrew](https://brew.sh) and [Rust](https://rustup.rs)** by following the one line on each page.
+2. **Install FFmpeg.** Get the full version, since captions need it:
+   ```sh
+   brew install ffmpeg-full && brew link --force ffmpeg-full
+   ```
+3. **Build RustCut.** The first build takes a while:
+   ```sh
+   cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli
+   ```
+4. **Open the editor:**
+   ```sh
+   rustcut app --install
+   ```
+
+</details>
+
+<details>
+<summary><b>🐧 Linux (built from source)</b></summary>
+
+<br>
+
+1. **Install FFmpeg and a compiler** (Ubuntu and Debian shown):
+   ```sh
+   sudo apt install ffmpeg build-essential curl
+   ```
+2. **Install [Rust](https://rustup.rs)** by following the one line on its page, then open a new terminal.
+3. **Build RustCut.** The first build takes a while:
+   ```sh
+   cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli
+   ```
+4. **Open the editor:**
+   ```sh
+   rustcut app --install
+   ```
+
+</details>
+
+You also need Chrome, Edge, Chromium or Brave, which RustCut uses to draw its window.
+
+### Your first edit
+
+1. **Add your clips.** Drag videos, photos or a song into the editor, or press **Import**.
+2. **Wake up the Director.** Press the gear, pick your AI provider and paste your key. It stays on your computer. No key? Skip this and edit by hand.
+3. **Ask for an edit.** Type something like *"Cut my clips to this song"*. Don't like it? Press **Undo these changes**.
+
+No clips handy? `rustcut demo` makes its own footage and music, edits them and exports a video, with no account and no key.
 
 > [!TIP]
-> `rustcut app --install` adds Desktop and Start-menu shortcuts (a launcher entry on Linux). Prefer a browser tab? `rustcut serve --open`.
+> **Something not working?** Close RustCut and open it again after installing FFmpeg, then run `rustcut doctor`. It tells you what's missing. On the Windows download, open the folder that has `rustcut.exe`, right-click an empty space, choose **Open in Terminal**, and type `./rustcut.exe` wherever this page says `rustcut`.
 
 ## 🎬 What you can say to it
 
@@ -90,25 +140,44 @@ rustcut agent "Tighten the hook and add whip transitions on the drops" --project
 
 ## 🤖 Hand it to your agent
 
-Already use Claude Code? One line, and it can edit video:
+RustCut speaks MCP, so Claude Code, Codex and other AI apps can edit video with it.
 
-```sh
-claude mcp add rustcut -- rustcut mcp
-```
+**1. Open a terminal.** On the Windows download, open the folder that has `rustcut.exe`, right-click an empty space and choose **Open in Terminal**. Anywhere else, any terminal will do.
+
+**2. Connect it, once.**
+
+| | Windows download | Built with `cargo` |
+| --- | --- | --- |
+| **Claude Code** | `claude mcp add --scope user rustcut -- "$PWD/rustcut.exe" mcp` | `claude mcp add --scope user rustcut -- rustcut mcp` |
+| **Codex** | `codex mcp add rustcut -- "$PWD/rustcut.exe" mcp` | `codex mcp add rustcut -- rustcut mcp` |
+
+**3. Start a new chat and ask:**
+
+> *"Use RustCut to make a 30 second vertical reel from the clips in my Videos folder, with captions."*
+
+Keep the editor open and the agent's edits appear live, marker and all.
 
 <details>
-<summary><b>Any other MCP client</b></summary>
+<summary><b>Claude Desktop, Cursor and other apps</b></summary>
 
 <br>
 
+Open the app's MCP settings file, add this, then restart the app. In Claude Desktop, it's under **Settings → Developer → Edit Config**. In Cursor, it's `.cursor/mcp.json` in your home folder.
+
 ```json
-{ "mcpServers": { "rustcut": { "command": "rustcut", "args": ["mcp"] } } }
+{
+  "mcpServers": {
+    "rustcut": {
+      "command": "C:/Users/you/Documents/rustcut/rustcut.exe",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
-</details>
+Change the path to where your `rustcut.exe` is, and keep the forward slashes. If you built it with `cargo`, use `"rustcut"` instead. If the app can't find that, use the full path, usually `.cargo/bin/rustcut` in your home folder.
 
-Then ask: *"Make a 30 second vertical reel from the clips in ~/Videos/trip, cut to this song, with captions."*
-Keep `rustcut serve` running and the agent's edits appear live in the editor, marker and all.
+</details>
 
 <details>
 <summary>All 87 tools</summary>
@@ -230,7 +299,7 @@ Rustaceans are welcome too. Start with [CONTRIBUTING.md](CONTRIBUTING.md), or [t
 
 RustCut is the same program under a new name. Projects saved as `*.cinemind.json`, settings and keys in
 `~/.cinemind`, and `CINEMIND_*` variables all keep working. The command is now `rustcut`, so reconnect
-Claude Code with `claude mcp add rustcut -- rustcut mcp`.
+Claude Code with the steps in [Hand it to your agent](#-hand-it-to-your-agent).
 
 </details>
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The command in Settings for connecting Claude Code now uses the full path of the program, so it works with the Windows download.
+
 ## 1.0.0 (2026-12-24)
 
 The first release. RustCut is young, and it runs on your computer only: there is no phone app or online version yet.

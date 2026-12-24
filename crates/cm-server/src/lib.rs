@@ -288,7 +288,11 @@ impl Server {
                     .resolve(id, v.get("result").cloned().unwrap_or(Value::Null));
                 Ok(json!({"ok": true}))
             }
-            ("GET", "/api/settings") => Ok(json!({"agent": agent::key_status(&st.root)})),
+            ("GET", "/api/settings") => Ok(json!({
+                "agent": agent::key_status(&st.root),
+                // The full path, because a downloaded RustCut is not a command on PATH.
+                "program": std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "rustcut".into()),
+            })),
             ("POST", "/api/settings") => {
                 let v = req.json().map_err(bad)?;
                 let mut patch = json!({});

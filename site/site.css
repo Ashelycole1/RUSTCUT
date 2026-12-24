@@ -56,14 +56,15 @@ code { font-family: var(--code); font-size: .92em; }
 html:not(.js) .needs-js, html:not(.js) .asks, html:not(.js) .composer, html:not(.js) .d-tools > * { visibility: hidden; }
 
 /* release switch and computer choice */
-.if-win, .steps.steps-win, .dl-soon, .for-mac, .for-lin { display: none; }
+.if-win, .steps.steps-win, .dl-soon, .for-mac, .for-lin, .for-nix, .for-nix-i { display: none; }
 [data-release=windows]:not([data-os=other]) .if-win { display: inline; }
 [data-release=windows]:not([data-os=other]) .if-src { display: none; }
 [data-release=windows] .download:has(#os-win:checked) .steps.steps-win { display: grid; }
 [data-release=windows] .download:has(#os-win:checked) .steps.steps-src { display: none; }
 [data-release=source] .dl-soon { display: block; }
 .download:has(#os-mac:checked) .for-win, .download:has(#os-lin:checked) .for-win { display: none; }
-.download:has(#os-mac:checked) .for-mac, .download:has(#os-lin:checked) .for-lin { display: block; }
+.download:has(#os-mac:checked) .for-mac, .download:has(#os-lin:checked) .for-lin, .download:has(#os-win:not(:checked)) .for-nix { display: block; }
+.download:has(#os-win:not(:checked)) .for-nix-i { display: inline; } .download:has(#os-win:not(:checked)) .for-win-i { display: none; }
 
 /* ---------- buttons ---------- */
 .btn { display: inline-flex; align-items: stretch; border: 0; padding: 0; background: none; font: 600 1rem/1.15 var(--text); text-decoration: none; cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent; user-select: none; --face: var(--ink); --type: var(--bg); --face-hi: #fff; }
@@ -305,6 +306,10 @@ section:not(.hero) { padding-block: var(--gap); }
 .pro { padding-top: 0 !important; }
 .pro-lede { font-size: clamp(1.125rem, 1rem + .55vw, 1.4375rem); line-height: 1.5; color: var(--ink2); max-width: 50ch; margin-top: 1.25rem; }
 .shot-editor { width: min(100%, 100rem); margin: clamp(2rem, 4vw, 3.5rem) auto; padding-inline: clamp(0rem, 1.6vw, 1.5rem); }
+.film { position: relative; border-radius: 10px; overflow: hidden; background: #000; } .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; }
+.film::after { content: ""; position: absolute; inset: 0; background: rgb(4 10 11 / .5); opacity: 0; pointer-events: none; transition: opacity 200ms var(--out); } .film.waiting::after { opacity: 1; } .film.waiting video { cursor: pointer; }
+.film-play { position: absolute; inset: 0; margin: auto; width: max-content; height: 60px; z-index: 1; --face: var(--teal); --type: var(--on-teal); --face-hi: var(--teal-hi); } .film-play[hidden] { display: none; }
+.shot-editor figcaption { max-width: 62ch; padding-inline: clamp(.25rem, 1vw, 1rem); }
 .pro-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(2.5rem, 6vw, 6rem) clamp(2rem, 7vw, 7rem); }
 .can { font-size: var(--t-body); align-self: start; } .can li { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 1rem; align-items: baseline; padding: .72rem 0; border-top: 1px solid var(--line); color: var(--ink2); } .can b { font: 700 var(--t-2)/1 var(--display); font-stretch: 87.5%; color: var(--ink); }
 .keys h3 { font: 700 var(--t-2)/1 var(--display); font-stretch: 87.5%; margin: .72rem 0 1rem; } .keys dl { display: grid; gap: .1rem; } .keys dl div { display: grid; grid-template-columns: 8.2rem minmax(0, 1fr); align-items: center; gap: .75rem; min-height: 46px; } .keys dd { color: var(--ink2); line-height: 1.35; }
@@ -331,6 +336,11 @@ kbd { display: inline-grid; place-items: center; min-width: 2.1rem; height: 2.1r
 .steps h3 { font-size: var(--t-2); } .steps p { font-weight: 500; max-width: 42ch; } .steps .cmd, .steps li > div { width: 100%; } .steps .cmd { margin-top: .35rem; } .steps .btn { margin-top: .5rem; }
 .steps p code, .dl-doc code { background: rgb(3 23 22 / .13); padding: .08em .35em; border-radius: 4px; }
 .dl-soon, .dl-doc { margin-top: 2rem; font-weight: 500; } .dl-doc { margin-top: 1.5rem; }
+.dl-sub { font: 700 clamp(1.875rem, 1.4rem + 1.9vw, 3rem)/1.1 var(--display); margin-top: clamp(3rem, 6vw, 5rem); padding-top: 1.5rem; border-top: 2px solid var(--on-teal); scroll-margin-top: 5rem; } .dl-lede { margin-top: .6rem; font-weight: 500; max-width: 60ch; }
+.steps-more { margin-top: clamp(1.5rem, 3vw, 2.25rem); } .steps h4 { margin: 0; font-size: var(--t-2); font-weight: 650; line-height: 1.25; letter-spacing: -.005em; } .steps-more li::before { font-size: clamp(2.5rem, 4vw, 3.5rem); }
+.dl-other { margin-top: 2rem; } .dl-other summary { font-weight: 700; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: .6rem; width: fit-content; } .dl-other summary::before { content: "+"; font: 700 1.5rem/1 var(--display); } .dl-other[open] summary::before { content: "−"; }
+.dl-other p { max-width: 70ch; font-weight: 500; margin-top: .5rem; } .dl-other pre { background: #071011; color: #e6f3f3; border-radius: 9px; padding: 1rem 1.15rem; margin-top: 1rem; overflow-x: auto; max-width: 46rem; font-size: var(--t-s); line-height: 1.55; } .dl-other p code { background: rgb(3 23 22 / .13); padding: .08em .35em; border-radius: 4px; }
+.cmd-note { font-weight: 600; margin: calc(-1 * clamp(.75rem, 1.5vw, 1.5rem)) 0 clamp(1.75rem, 3.5vw, 3rem); }
 .needs { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 1.25rem 2rem; margin-top: clamp(2.5rem, 5vw, 4rem); padding-top: 1.25rem; border-top: 2px solid var(--on-teal); } .needs dt { font-weight: 700; } .needs dd { max-width: 27ch; font-weight: 500; line-height: 1.45; }
 
 /* ---------- questions ---------- */
@@ -394,7 +404,7 @@ kbd { display: inline-grid; place-items: center; min-width: 2.1rem; height: 2.1r
     @keyframes drop-in { from { transform: translateX(-46vw) rotate(-3deg); } }
     .talk { overflow-x: clip; }
     /* the editor opens out from a trimmed clip */
-    .shot-editor > * { animation: untrim linear both; animation-timeline: view(); animation-range: entry 0% cover 34%; }
+    .shot-editor > .film { animation: untrim linear both; animation-timeline: view(); animation-range: entry 0% cover 34%; }
     @keyframes untrim { from { clip-path: inset(0 17% 0 17% round 24px); } to { clip-path: inset(0 0 0 0 round 10px); } }
     @media (min-width: 62.01rem) {
       .lane { view-timeline: --lane block; }

@@ -20,6 +20,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   if (root.dataset.release === 'windows' && os === 'windows') $$('[data-get]').forEach(a => { a.href = $('#release-link').href; });
 }
 
+/* ---------- the recording: a cover with one button, then the browser's own controls ---------- */
+{
+  const film = $('#film'), v = $('video', film), go = $('button', film);
+  const cover = on => { film.classList.toggle('waiting', on); go.hidden = !on; v.controls = !on; };
+  const start = () => { cover(false); v.focus({ preventScroll: true }); v.play().catch(() => {}); };
+  cover(true); go.addEventListener('click', start);
+  v.addEventListener('click', e => { if (film.classList.contains('waiting')) { e.preventDefault(); start(); } });
+  v.addEventListener('ended', () => { if (document.fullscreenElement !== v) { v.load(); cover(true); } });
+  new IntersectionObserver(es => { if (!es[es.length - 1].isIntersecting && !document.pictureInPictureElement) v.pause(); }).observe(film);
+}
+
 /* ---------- menu, header, copy ---------- */
 {
   const menu = $('#menu'), shut = () => { menu.open = false; };

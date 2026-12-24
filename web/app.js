@@ -1982,7 +1982,7 @@ $("#exportForm").addEventListener("submit", (e) => {
 function addExports(files) { const have = new Set(S.exports.map((f) => f.path)); S.exports = [...(files || []).filter((f) => !have.has(f.path)), ...S.exports]; if (S.lib === "export") renderExports(); }
 
 async function renderSettings() {
-  try { S.key = (await api("/api/settings")).agent; } catch { return; }
+  try { const r = await api("/api/settings"); S.key = r.agent; if (r.program) $("#mcpCommand").textContent = `claude mcp add --scope user rustcut -- "${r.program}" mcp`; } catch { return; }
   const k = S.key, sel = $("#providerSelect"), prov = (k.providers || []).find((p) => p.id === k.provider) || {}, where = k.source === "config" ? "this machine's settings" : k.source;
   if (sel.options.length !== (k.providers || []).length) sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
   if (document.activeElement !== sel) sel.value = k.provider;
