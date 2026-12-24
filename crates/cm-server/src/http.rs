@@ -228,30 +228,48 @@ pub fn send_file(stream: &mut TcpStream, req: &Request, path: &std::path::Path) 
     }
 }
 
+/// Why a request to the local server got no answer.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CallError {
+    /// The server cannot have received the request: safe to do it elsewhere.
+    NotSent(String),
+    /// The request went out but no answer came back: it may have run.
+    Lost(String),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CallError::NotSent(e) | CallError::Lost(e) => f.write_str(e),
+        }
+    }
+}
+
 /// Tiny HTTP client for talking to a local Cinemind server (MCP proxy mode).
-pub fn local_request(
+pub fn local_call(
     port: u16,
     method: &str,
     path: &str,
     body: Option<&serde_json::Value>,
     timeout: std::time::Duration,
-) -> Result<(u16, Vec<u8>), String> {
+) -> Result<(u16, Vec<u8>), CallError> {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let mut s = TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(400))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| CallError::NotSent(e.to_string()))?;
     s.set_read_timeout(Some(timeout)).ok();
     let b = body
         .map(|b| serde_json::to_vec(b).unwrap())
         .unwrap_or_default();
+    let lost = |e: std::io::Error| CallError::Lost(e.to_string());
     let head = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len());
-    s.write_all(head.as_bytes()).map_err(|e| e.to_string())?;
-    s.write_all(&b).map_err(|e| e.to_string())?;
+    s.write_all(head.as_bytes()).map_err(lost)?;
+    s.write_all(&b).map_err(lost)?;
     let mut raw = vec![];
-    s.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    s.read_to_end(&mut raw).map_err(lost)?;
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
-        .ok_or("bad response")?;
+        .ok_or_else(|| CallError::Lost("bad response".into()))?;
     let head = String::from_utf8_lossy(&raw[..split]);
     let code = head
         .split_whitespace()
@@ -259,6 +277,17 @@ pub fn local_request(
         .and_then(|c| c.parse().ok())
         .unwrap_or(0);
     Ok((code, raw[split + 4..].to_vec()))
+}
+
+/// [`local_call`] with a plain error message.
+pub fn local_request(
+    port: u16,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+    timeout: std::time::Duration,
+) -> Result<(u16, Vec<u8>), String> {
+    local_call(port, method, path, body, timeout).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

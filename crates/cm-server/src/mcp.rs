@@ -4,7 +4,8 @@
 //! `actor = "mcp"`, so the person watching the editor sees the AI cursor and
 //! every edit live. Otherwise the tools run against an in-process studio.
 
-use crate::http::local_request;
+use crate::discovery::Discovery;
+use crate::http::{local_call, CallError};
 use cm_director::{agent, Shared, Studio};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -15,6 +16,15 @@ pub struct Mcp {
     port: u16,
     root: PathBuf,
     local: Option<Shared>,
+    /// Whether an editor server is running, kept fresh in the background.
+    server: Discovery,
+}
+
+/// What came of handing a call to the editor server.
+enum Proxied {
+    Done(bool, String, Value, Option<PathBuf>),
+    /// Nothing answered the connection, so the call was never sent.
+    NoServer,
 }
 
 const INSTRUCTIONS: &str = "Cinemind is an AI-native video editor. Edit with the director tools: \
@@ -29,20 +39,8 @@ impl Mcp {
             port,
             root,
             local: None,
+            server: Discovery::start(port),
         }
-    }
-
-    fn server_up(&self) -> bool {
-        matches!(
-            local_request(
-                self.port,
-                "GET",
-                "/api/health",
-                None,
-                Duration::from_secs(2)
-            ),
-            Ok((200, _))
-        )
     }
 
     fn studio(&mut self) -> Shared {
@@ -132,45 +130,55 @@ impl Mcp {
         })
     }
 
-    fn call(&mut self, name: &str, args: Value) -> Value {
-        let (ok, summary, data, image) = if self.server_up() {
-            match local_request(
-                self.port,
-                "POST",
-                &format!("/api/tools/{name}?actor=mcp"),
-                Some(&args),
-                Duration::from_secs(3600),
-            ) {
-                Ok((code, body)) => {
-                    let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
-                    if code == 200 {
-                        (
-                            true,
-                            v["summary"].as_str().unwrap_or("").to_string(),
-                            v["data"].clone(),
-                            v["image_path"].as_str().map(PathBuf::from),
-                        )
-                    } else {
-                        (
-                            false,
-                            v["error"].as_str().unwrap_or("request failed").to_string(),
-                            Value::Null,
-                            None,
-                        )
-                    }
-                }
-                Err(e) => (
-                    false,
-                    format!("Cinemind server error: {e}"),
-                    Value::Null,
-                    None,
-                ),
+    /// Run the call in the editor server, so the person watching sees it live.
+    fn proxy(&mut self, name: &str, args: &Value) -> Proxied {
+        let r = local_call(
+            self.port,
+            "POST",
+            &format!("/api/tools/{name}?actor=mcp"),
+            Some(args),
+            Duration::from_secs(3600),
+        );
+        match r {
+            Ok((200, body)) => {
+                let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                Proxied::Done(
+                    true,
+                    v["summary"].as_str().unwrap_or("").to_string(),
+                    v["data"].clone(),
+                    v["image_path"].as_str().map(PathBuf::from),
+                )
             }
+            Ok((_, body)) => {
+                let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                let e = v["error"].as_str().unwrap_or("request failed").to_string();
+                Proxied::Done(false, e, Value::Null, None)
+            }
+            Err(CallError::NotSent(_)) => Proxied::NoServer,
+            Err(CallError::Lost(e)) => Proxied::Done(
+                false,
+                format!("The Cinemind editor stopped answering during '{name}' ({e}). The edit may or may not have been made: call project_inspect before repeating it."),
+                Value::Null,
+                None,
+            ),
+        }
+    }
+
+    fn call(&mut self, name: &str, args: Value) -> Value {
+        let proxied = if self.server.is_up() {
+            self.proxy(name, &args)
         } else {
-            let st = self.studio();
-            match cm_director::call(&st, name, &args, "mcp") {
-                Ok(o) => (true, o.summary, o.data, o.image),
-                Err(e) => (false, e, Value::Null, None),
+            Proxied::NoServer
+        };
+        let (ok, summary, data, image) = match proxied {
+            Proxied::Done(ok, summary, data, image) => (ok, summary, data, image),
+            Proxied::NoServer => {
+                self.server.mark_down();
+                let st = self.studio();
+                match cm_director::call(&st, name, &args, "mcp") {
+                    Ok(o) => (true, o.summary, o.data, o.image),
+                    Err(e) => (false, e, Value::Null, None),
+                }
             }
         };
         let mut content = vec![

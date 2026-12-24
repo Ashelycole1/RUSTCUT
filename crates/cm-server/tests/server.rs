@@ -186,3 +186,51 @@ fn mcp_initialize_list_and_call() {
         .unwrap();
     assert_eq!(bad["error"]["code"], -32601);
 }
+
+fn tool(m: &mut Mcp, name: &str, args: Value) -> Value {
+    m.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}))
+        .unwrap()["result"]
+        .clone()
+}
+
+#[test]
+fn mcp_finds_a_server_that_was_already_running_on_its_first_call() {
+    let (port, dir) = start();
+    let mut m = Mcp::new(dir.path().to_path_buf(), port);
+    let r = tool(
+        &mut m,
+        "project_create",
+        json!({"name": "Live", "dir": dir.path().join("p").display().to_string()}),
+    );
+    assert_eq!(r["isError"], false, "{r}");
+    assert_eq!(
+        call(port, "GET", "/api/project", None).1["open"],
+        true,
+        "the edit went through the running server"
+    );
+}
+
+#[test]
+fn mcp_switches_to_a_server_that_appears_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l);
+    let mut m = Mcp::new(dir.path().to_path_buf(), port);
+    let r = tool(&mut m, "skills_list", json!({}));
+    assert_eq!(r["isError"], false, "in-process with no server: {r}");
+
+    let l = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let srv = Server::new(Studio::new(dir.path().to_path_buf()), port);
+    let rx = srv.studio.bus.subscribe();
+    std::thread::spawn(move || srv.serve(l));
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        tool(&mut m, "skills_list", json!({}));
+        if rx.try_iter().any(|e| e.contains("\"actor\":\"mcp\"")) {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "never reached the server");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
