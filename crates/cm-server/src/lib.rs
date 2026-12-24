@@ -16,6 +16,7 @@
 pub mod discovery;
 pub mod http;
 pub mod mcp;
+pub mod upload;
 
 use cm_director::agent::{self, Agent};
 use cm_director::Shared;
@@ -88,27 +89,31 @@ impl Server {
             let mut req = match conn.next_head() {
                 Ok(Some(r)) => r,
                 Ok(None) => return,
-                Err(e) => {
-                    http::close_after();
-                    json(&mut s, 400, &json!({"error": e}));
-                    return conn.finish_refused();
+                Err(e) => return refuse(s, conn, 400, e),
+            };
+            if let Err(e) = self.guard(&req) {
+                return refuse(s, conn, 403, e);
+            }
+            match (req.method.as_str(), req.path.as_str()) {
+                // Streamed to disk, not read into the request.
+                ("POST", "/api/upload") => {
+                    let name = req.query.get("name").map(String::as_str).unwrap_or("");
+                    match upload::receive(&self.studio, &mut conn, name) {
+                        Ok(v) => json(&mut s, 200, &v),
+                        Err((c, e)) if conn.body_len() > 0 => return refuse(s, conn, c, e),
+                        Err((c, e)) => json(&mut s, c, &json!({"error": e})),
+                    }
                 }
-            };
-            let refused = match self.guard(&req) {
-                Err(e) => Some((403, e)),
-                Ok(()) => conn.read_body(&mut req).err().map(|e| (400, e)),
-            };
-            if let Some((code, e)) = refused {
-                http::close_after();
-                json(&mut s, code, &json!({"error": e}));
-                return conn.finish_refused();
+                ("GET", "/api/events") => return self.events(s, &req),
+                _ => {
+                    if let Err(e) = conn.read_body(&mut req) {
+                        return refuse(s, conn, 400, e);
+                    }
+                    self.route(&mut s, &req);
+                }
             }
-            if req.method == "GET" && req.path == "/api/events" {
-                return self.events(s, &req);
-            }
-            self.route(&mut s, &req);
             if !http::stays_open() {
-                return;
+                return conn.finish();
             }
         }
     }
@@ -613,6 +618,13 @@ impl Server {
         });
         Ok(json!({"ok": true, "started": true}))
     }
+}
+
+/// Answer a request whose body was not read, and close.
+fn refuse(mut s: TcpStream, mut conn: http::Conn, code: u16, error: String) {
+    http::close_after();
+    json(&mut s, code, &json!({"error": error}));
+    conn.finish();
 }
 
 /// Resolve `rel` inside `dir`, refusing anything that escapes it.

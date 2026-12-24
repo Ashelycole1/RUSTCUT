@@ -417,3 +417,97 @@ fn mcp_edits_made_in_process_reach_an_editor_that_opens_later() {
     let n = editor.with(|w| Ok(w.project.markers.len())).unwrap();
     assert_eq!(n, 1);
 }
+
+#[track_caller]
+fn upload(port: u16, name: &str, extra: &str, len: u64, body: &[u8]) -> String {
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.write_all(format!("POST /api/upload?name={name} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{extra}Content-Length: {len}\r\n\r\n").as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut out = String::new();
+    let r = s.read_to_string(&mut out);
+    assert!(r.is_ok(), "{name}, {len} bytes: {r:?} after {out:?}");
+    out
+}
+
+#[test]
+fn uploads_are_stored_safely_and_refused_with_a_reason() {
+    let (port, dir) = start();
+    let r = upload(port, "a.mp4", "", 3, b"abc");
+    assert!(
+        r.starts_with("HTTP/1.1 409") && r.contains("No project"),
+        "{r}"
+    );
+    let pdir = dir.path().join("proj");
+    call(
+        port,
+        "POST",
+        "/api/tools/project_create",
+        Some(json!({"name": "U", "dir": pdir})),
+    );
+    let r = upload(port, "a.mp4", "Origin: https://evil.example\r\n", 3, b"abc");
+    assert!(r.starts_with("HTTP/1.1 403"), "{r}");
+    let r = upload(port, "page.html", "", 3, b"abc");
+    assert!(r.starts_with("HTTP/1.1 415"), "{r}");
+    let r = upload(port, "a.mp4", "", 0, b"");
+    assert!(r.starts_with("HTTP/1.1 411"), "{r}");
+    let r = upload(port, "a.mp4", "", 1 << 50, b"abc");
+    assert!(r.starts_with("HTTP/1.1 413"), "{r}");
+    let r = upload(port, "a.mp4", "", 100, b"abc");
+    assert!(
+        r.starts_with("HTTP/1.1 400") && r.contains("stopped"),
+        "{r}"
+    );
+    // Not a real video: reported, and nothing is left behind.
+    let r = upload(port, "a.mp4", "", 3, b"abc");
+    assert!(r.contains("\"assets\":[]"), "{r}");
+    let left = |d: &str| {
+        std::fs::read_dir(pdir.join(d))
+            .map(|r| r.count())
+            .unwrap_or(0)
+    };
+    assert_eq!((left("media"), left(".cinemind/uploads")), (0, 0));
+}
+
+#[test]
+fn an_upload_is_imported_and_never_overwrites_a_file() {
+    if cm_media::tools().is_err() {
+        eprintln!("skipping: ffmpeg not found");
+        return;
+    }
+    let (port, dir) = start();
+    let pdir = dir.path().join("proj");
+    call(
+        port,
+        "POST",
+        "/api/tools/project_create",
+        Some(json!({"name": "U", "dir": pdir})),
+    );
+    let clip = dir.path().join("c.mp4");
+    cm_media::generate_test_clip(&clip, 1.0, 320, 180, "testsrc", 440).unwrap();
+    let bytes = std::fs::read(&clip).unwrap();
+    for (name, stored) in [
+        ("..%2f..%2fmy%20clip.mp4", "my clip.mp4"),
+        ("my%20clip.mp4", "my clip-2.mp4"),
+    ] {
+        let r = upload(port, name, "", bytes.len() as u64, &bytes);
+        assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+        let v: Value = serde_json::from_str(r.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert!(v["data"]["assets"][0]["id"].is_string(), "{v}");
+        assert_eq!(
+            std::fs::read(pdir.join("media").join(stored)).unwrap(),
+            bytes
+        );
+    }
+    let p = call(port, "GET", "/api/project", None).1;
+    let paths: Vec<_> = p["project"]["assets"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|a| a["path"].as_str().unwrap().to_string())
+        .collect();
+    assert!(
+        paths.contains(&"media/my clip.mp4".to_string()),
+        "{paths:?}"
+    );
+}

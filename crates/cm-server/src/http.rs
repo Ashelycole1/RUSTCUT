@@ -144,9 +144,10 @@ impl Conn {
         Ok(n)
     }
 
-    /// After refusing a request whose body was not read: take in what is still
-    /// arriving for a moment, so the client reads the answer instead of a reset.
-    pub fn finish_refused(&mut self) {
+    /// End the connection gently: send the end of the stream at once, then take
+    /// in what is still arriving for a moment. Closing with anything unread
+    /// makes Windows reset the connection, and the client can lose the answer.
+    pub fn finish(&mut self) {
         let _ = self.r.get_ref().shutdown(std::net::Shutdown::Write);
         let end = Instant::now() + Duration::from_secs(2);
         self.r
@@ -247,6 +248,9 @@ pub fn status_text(code: u16) -> &'static str {
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        411 => "Length Required",
+        413 => "Content Too Large",
+        415 => "Unsupported Media Type",
         416 => "Range Not Satisfiable",
         _ => "Error",
     }
