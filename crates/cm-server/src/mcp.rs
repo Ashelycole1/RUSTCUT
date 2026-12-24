@@ -5,7 +5,7 @@
 //! every edit live. Otherwise the tools run against an in-process studio.
 
 use crate::discovery::Discovery;
-use crate::http::{local_call, CallError};
+use crate::http::{CallError, Client};
 use cm_director::{agent, Shared, Studio};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub struct Mcp {
-    port: u16,
+    client: Client,
     root: PathBuf,
     local: Option<Shared>,
     /// Whether an editor server is running, kept fresh in the background.
@@ -36,7 +36,7 @@ ui_snapshot to see data-cm ids, ui_click/ui_type/ui_drag to operate it. Skills (
 impl Mcp {
     pub fn new(root: PathBuf, port: u16) -> Self {
         Mcp {
-            port,
+            client: Client::new(port),
             root,
             local: None,
             server: Discovery::start(port),
@@ -132,8 +132,7 @@ impl Mcp {
 
     /// Run the call in the editor server, so the person watching sees it live.
     fn proxy(&mut self, name: &str, args: &Value) -> Proxied {
-        let r = local_call(
-            self.port,
+        let r = self.client.request(
             "POST",
             &format!("/api/tools/{name}?actor=mcp"),
             Some(args),

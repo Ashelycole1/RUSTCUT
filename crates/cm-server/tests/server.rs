@@ -234,3 +234,150 @@ fn mcp_switches_to_a_server_that_appears_later() {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+/// Read exactly one response off a kept-open connection.
+fn one(r: &mut impl std::io::BufRead) -> (String, String) {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        assert_ne!(r.read_line(&mut head).unwrap(), 0, "closed after {head:?}");
+    }
+    let len = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: "))
+        .map(|n| n.trim().parse::<usize>().unwrap())
+        .unwrap();
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).unwrap();
+    (head, String::from_utf8(body).unwrap())
+}
+
+#[test]
+fn keep_alive_serves_many_requests_including_pipelined_ranges() {
+    let (port, dir) = start();
+    let pdir = dir.path().join("proj");
+    call(
+        port,
+        "POST",
+        "/api/tools/project_create",
+        Some(json!({"name": "K", "dir": pdir.display().to_string()})),
+    );
+    std::fs::write(pdir.join("clip.bin"), b"0123456789").unwrap();
+    let s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut r = std::io::BufReader::new(s);
+    let h = format!("Host: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n");
+    // Three requests in one packet: the reader must not drop the later ones.
+    r.get_mut()
+        .write_all(
+            format!("GET /files/clip.bin HTTP/1.1\r\n{h}Range: bytes=2-5\r\n\r\nPOST /api/tools/project_history HTTP/1.1\r\n{h}Content-Length: 2\r\n\r\n{{}}HEAD /files/clip.bin HTTP/1.1\r\n{h}\r\n")
+                .as_bytes(),
+        )
+        .unwrap();
+    let (head, body) = one(&mut r);
+    assert!(head.starts_with("HTTP/1.1 206") && head.contains("Connection: keep-alive"));
+    assert_eq!(body, "2345");
+    assert!(one(&mut r).1.contains("\"ok\":true"));
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        std::io::BufRead::read_line(&mut r, &mut head).unwrap();
+    }
+    assert!(head.contains("Content-Length: 10"), "{head}");
+    // An error answer keeps the connection too.
+    r.get_mut()
+        .write_all(format!("GET /api/nope HTTP/1.1\r\n{h}\r\n").as_bytes())
+        .unwrap();
+    assert!(one(&mut r).0.starts_with("HTTP/1.1 404"));
+}
+
+#[test]
+fn close_and_http_1_0_clients_and_bad_framing_get_a_closed_connection() {
+    let (port, _dir) = start();
+    let r = raw(port, "GET /api/health HTTP/1.0\r\n\r\n");
+    assert!(
+        r.contains("Connection: close") && r.contains("\"ok\":true"),
+        "{r}"
+    );
+    let r = raw(
+        port,
+        &format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"),
+    );
+    assert!(r.contains("Connection: close"), "{r}");
+    // Two readings of where the body ends would let a second request hide in it.
+    for bad in ["Transfer-Encoding: chunked", "Content-Length: x"] {
+        let r = raw(
+            port,
+            &format!("POST /api/tools/project_undo HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n{bad}\r\n\r\n0\r\n\r\n"),
+        );
+        assert!(r.starts_with("HTTP/1.1 400"), "{r}");
+    }
+    // The guard holds on every request of a connection, not just the first.
+    let r = raw(
+        port,
+        &format!("GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive\r\n\r\nGET /api/health HTTP/1.1\r\nHost: evil.example\r\nConnection: keep-alive\r\n\r\n"),
+    );
+    assert!(r.contains("HTTP/1.1 403"), "{r}");
+}
+
+/// A server that answers `answers` requests on a connection and then drops the
+/// next one after reading it, counting what it received.
+fn flaky(answers: usize) -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = std::sync::Arc::new(AtomicUsize::new(0));
+    let n = seen.clone();
+    std::thread::spawn(move || {
+        for mut s in l.incoming().flatten() {
+            for i in 0..=answers {
+                let mut buf = [0; 4096];
+                if s.read(&mut buf).unwrap_or(0) == 0 {
+                    break;
+                }
+                n.fetch_add(1, Ordering::SeqCst);
+                if i < answers {
+                    s.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\n{}",
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    });
+    (port, seen)
+}
+
+#[test]
+fn a_call_the_server_may_have_received_is_never_sent_twice() {
+    use cm_server::http::{CallError, Client};
+    let (port, seen) = flaky(1);
+    let mut c = Client::new(port);
+    let t = Duration::from_secs(5);
+    assert!(c.request("POST", "/x", Some(&json!({})), t).is_ok());
+    let r = c.request("POST", "/x", Some(&json!({})), t);
+    assert!(matches!(r, Err(CallError::Lost(_))), "{r:?}");
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2);
+    // The next call gets a connection of its own.
+    assert!(c.request("POST", "/x", Some(&json!({})), t).is_ok());
+}
+
+#[test]
+fn a_connection_the_server_closed_while_idle_is_replaced_without_an_error() {
+    use cm_server::http::Client;
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut s in l.incoming().flatten() {
+            let mut buf = [0; 4096];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
+            );
+        } // closed here, though it said keep-alive
+    });
+    let mut c = Client::new(port);
+    for _ in 0..3 {
+        assert!(c
+            .request("POST", "/x", None, Duration::from_secs(5))
+            .is_ok());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

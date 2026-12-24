@@ -75,31 +75,56 @@ impl Server {
         }
     }
 
+    /// Serve one connection until the client is done with it.
     fn handle(&self, mut s: TcpStream) {
-        s.set_read_timeout(Some(Duration::from_secs(30))).ok();
-        let req = match http::read_request(&mut s) {
-            Ok(r) => r,
-            Err(e) => return json(&mut s, 400, &json!({"error": e})),
+        s.set_nodelay(true).ok();
+        let Ok(mut conn) = http::Conn::new(&s) else {
+            return;
         };
-        if let Err(e) = self.guard(&req) {
-            return json(&mut s, 403, &json!({"error": e}));
-        }
-        let p = req.path.clone();
-        match (req.method.as_str(), p.as_str()) {
-            ("GET", "/api/events") => self.events(s, &req),
-            ("GET", "/api/frame") => self.frame(&mut s, &req),
-            ("GET", "/api/thumb") => self.thumb(&mut s, &req),
-            ("GET", "/api/chunk") => self.chunk(&mut s, &req),
-            ("GET" | "HEAD", f) if f.starts_with("/files/") => {
-                self.file(&mut s, &req, &f["/files/".len()..])
+        loop {
+            let mut req = match conn.next_head() {
+                Ok(Some(r)) => r,
+                Ok(None) => return,
+                Err(e) => {
+                    http::close_after();
+                    json(&mut s, 400, &json!({"error": e}));
+                    return conn.finish_refused();
+                }
+            };
+            let refused = match self.guard(&req) {
+                Err(e) => Some((403, e)),
+                Ok(()) => conn.read_body(&mut req).err().map(|e| (400, e)),
+            };
+            if let Some((code, e)) = refused {
+                http::close_after();
+                json(&mut s, code, &json!({"error": e}));
+                return conn.finish_refused();
             }
-            ("GET", f) if !f.starts_with("/api/") => self.web(&mut s, f),
+            if req.method == "GET" && req.path == "/api/events" {
+                return self.events(s, &req);
+            }
+            self.route(&mut s, &req);
+            if !http::stays_open() {
+                return;
+            }
+        }
+    }
+
+    fn route(&self, s: &mut TcpStream, req: &Request) {
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/api/frame") => self.frame(s, req),
+            ("GET", "/api/thumb") => self.thumb(s, req),
+            ("GET", "/api/chunk") => self.chunk(s, req),
+            ("GET" | "HEAD", f) if f.starts_with("/files/") => {
+                self.file(s, req, &f["/files/".len()..])
+            }
+            ("GET", f) if !f.starts_with("/api/") => self.web(s, f),
             _ => {
-                let (code, v) = match self.api(&req) {
+                let (code, v) = match self.api(req) {
                     Ok(v) => (200, v),
                     Err((c, e)) => (c, json!({"error": e})),
                 };
-                json(&mut s, code, &v)
+                json(s, code, &v)
             }
         }
     }
