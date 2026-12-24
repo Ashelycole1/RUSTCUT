@@ -5,7 +5,9 @@ use crate::args::*;
 use crate::studio::{Studio, Workspace};
 use cm_core::*;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Tool output: data for machines, a one-line summary for people, and an
@@ -27,6 +29,7 @@ fn out(summary: impl Into<String>, data: Value) -> R<Out> {
 
 type Handler = fn(&Studio, &Value) -> R<Out>;
 
+#[derive(Clone, Copy)]
 pub struct Tool {
     pub name: &'static str,
     pub description: &'static str,
@@ -2875,7 +2878,27 @@ macro_rules! tool {
     };
 }
 
+/// Every tool, in the order agents see them.
 pub fn registry() -> Vec<Tool> {
+    tools().to_vec()
+}
+
+/// [`registry`] without the copy: built once.
+pub fn tools() -> &'static [Tool] {
+    static TOOLS: OnceLock<Vec<Tool>> = OnceLock::new();
+    TOOLS.get_or_init(build_registry)
+}
+
+/// The tool with this name.
+pub fn find(name: &str) -> Option<&'static Tool> {
+    static BY_NAME: OnceLock<HashMap<&'static str, &'static Tool>> = OnceLock::new();
+    BY_NAME
+        .get_or_init(|| tools().iter().map(|t| (t.name, t)).collect())
+        .get(name)
+        .copied()
+}
+
+fn build_registry() -> Vec<Tool> {
     vec![
         // project
         tool!("project_create", "Create a new project folder and open it. Start every edit here (or project_open).", obj(vec![("name", st("Project name"), true), ("aspect", en("Output frame", &["9:16", "1:1", "4:5", "16:9", "2.39:1"]), false), ("fps", time("Frame rate, default 30"), false), ("dir", st("Folder (default projects/<name>)"), false)]), project_create),
@@ -2977,25 +3000,33 @@ pub fn registry() -> Vec<Tool> {
     ]
 }
 
+fn unknown_tool(name: &str) -> String {
+    // Rank by shared words, so `history_undo` finds `project_undo`.
+    let want: Vec<&str> = name.split('_').filter(|w| !w.is_empty()).collect();
+    let mut close: Vec<(usize, &str)> = tools()
+        .iter()
+        .map(|t| {
+            (
+                t.name.split('_').filter(|w| want.contains(w)).count(),
+                t.name,
+            )
+        })
+        .filter(|(n, _)| *n > 0)
+        .collect();
+    close.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    let close: Vec<&str> = close.into_iter().take(6).map(|(_, n)| n).collect();
+    if close.is_empty() {
+        format!(
+            "unknown tool '{name}'. See the tool list (cinemind tools, or tools/list over MCP)."
+        )
+    } else {
+        format!("unknown tool '{name}'. Similar: {}", close.join(", "))
+    }
+}
+
 /// Run a tool by name, broadcasting activity. `actor` = "agent" | "user" | "mcp".
 pub fn call(st: &Studio, name: &str, args: &Value, actor: &str) -> R<Out> {
-    let tools = registry();
-    let tool = tools.iter().find(|t| t.name == name).ok_or_else(|| {
-        // Rank by shared words, so `history_undo` finds `project_undo`.
-        let want: Vec<&str> = name.split('_').filter(|w| !w.is_empty()).collect();
-        let mut close: Vec<(usize, &str)> = tools
-            .iter()
-            .map(|t| (t.name.split('_').filter(|w| want.contains(w)).count(), t.name))
-            .filter(|(n, _)| *n > 0)
-            .collect();
-        close.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-        let close: Vec<&str> = close.into_iter().take(6).map(|(_, n)| n).collect();
-        if close.is_empty() {
-            format!("unknown tool '{name}'. See the tool list (cinemind tools, or tools/list over MCP).")
-        } else {
-            format!("unknown tool '{name}'. Similar: {}", close.join(", "))
-        }
-    })?;
+    let tool = find(name).ok_or_else(|| unknown_tool(name))?;
     if !name.starts_with("ui_") {
         st.bus
             .emit(json!({"type": "tool_started", "tool": name, "actor": actor}));

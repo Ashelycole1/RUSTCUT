@@ -22,12 +22,15 @@ use std::path::Path;
 
 /// Tool list in MCP / Anthropic tool format.
 pub fn tool_specs() -> Vec<Value> {
-    registry()
-        .iter()
-        .map(
-            |t| json!({"name": t.name, "description": t.description, "input_schema": (t.schema)()}),
-        )
-        .collect()
+    static SPECS: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    SPECS
+        .get_or_init(|| {
+            tools::tools()
+                .iter()
+                .map(|t| json!({"name": t.name, "description": t.description, "input_schema": (t.schema)()}))
+                .collect()
+        })
+        .clone()
 }
 
 /// Synthesize a 120 BPM groove with a drop at 8 s (kick, hats, bass), so the
