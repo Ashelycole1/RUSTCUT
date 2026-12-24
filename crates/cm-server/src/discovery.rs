@@ -14,13 +14,18 @@ use std::time::Duration;
 const EVERY: Duration = Duration::from_secs(1);
 /// A listening port accepts within a millisecond or so; a closed one is given up on here.
 const CONNECT: Duration = Duration::from_millis(400);
-/// The most the very first call waits when nothing has accepted a connection yet.
+/// The most the first call waits for the probe's thread to get the processor:
+/// normally microseconds, longer on a machine that is busy rendering.
+const START_WAIT: Duration = Duration::from_millis(500);
+/// The most the first call waits, once the probe is connecting, for something to accept.
 const FIRST_WAIT: Duration = Duration::from_millis(40);
 /// How long the first call waits for a server that accepted but has not answered.
 const HEALTH_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Seen {
+    /// The probe's thread has not run yet.
+    Starting,
     /// The first probe has not finished connecting.
     Unknown,
     /// Something accepted the connection; its health answer is on the way.
@@ -34,6 +39,16 @@ struct Shared {
     cv: Condvar,
 }
 
+impl Shared {
+    fn step(&self, from: Seen, to: Seen) {
+        let mut g = self.seen.lock().unwrap();
+        if g.0 == from {
+            g.0 = to;
+            self.cv.notify_all();
+        }
+    }
+}
+
 /// The latest known state of the editor server.
 pub struct Discovery {
     shared: Arc<Shared>,
@@ -43,11 +58,12 @@ impl Discovery {
     /// Start probing `port` in the background.
     pub fn start(port: u16) -> Self {
         let shared = Arc::new(Shared {
-            seen: Mutex::new((Seen::Unknown, false)),
+            seen: Mutex::new((Seen::Starting, false)),
             cv: Condvar::new(),
         });
         let s = shared.clone();
         std::thread::spawn(move || loop {
+            s.step(Seen::Starting, Seen::Unknown);
             let up = probe(port, &s);
             let mut g = s.seen.lock().unwrap();
             g.0 = if up { Seen::Up } else { Seen::Down };
@@ -66,7 +82,11 @@ impl Discovery {
     /// never missed.
     pub fn is_up(&self) -> bool {
         let mut g = self.shared.seen.lock().unwrap();
-        for (state, limit) in [(Seen::Unknown, FIRST_WAIT), (Seen::Listening, HEALTH_WAIT)] {
+        for (state, limit) in [
+            (Seen::Starting, START_WAIT),
+            (Seen::Unknown, FIRST_WAIT),
+            (Seen::Listening, HEALTH_WAIT),
+        ] {
             g = self
                 .shared
                 .cv
@@ -100,13 +120,7 @@ fn probe(port: u16, s: &Shared) -> bool {
     if TcpStream::connect_timeout(&addr, CONNECT).is_err() {
         return false;
     }
-    {
-        let mut g = s.seen.lock().unwrap();
-        if g.0 == Seen::Unknown {
-            g.0 = Seen::Listening;
-            s.cv.notify_all();
-        }
-    }
+    s.step(Seen::Unknown, Seen::Listening);
     matches!(
         local_request(port, "GET", "/api/health", None, HEALTH_WAIT),
         Ok((200, _))
@@ -134,7 +148,7 @@ mod tests {
             "{:?}",
             t.elapsed()
         );
-        while d.shared.seen.lock().unwrap().0 == Seen::Unknown {
+        while d.shared.seen.lock().unwrap().0 != Seen::Down {
             std::thread::sleep(Duration::from_millis(20));
         }
         let t = Instant::now();
