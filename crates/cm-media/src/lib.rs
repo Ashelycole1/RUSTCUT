@@ -27,24 +27,25 @@ fn st(s: &str) -> String {
 /// every frame for shot changes. Decoding is the slow part of both jobs (a
 /// 1080p60 VP9 film decodes at about 2x real time), so doing them in one pass
 /// halves the work. Returns `(time, scene score)` for frames scoring above 0.1;
-/// [`cuts_from_scores`] turns them into cuts at any threshold.
+/// [`cuts_from_scores`] turns them into cuts at any threshold. The proxy appears
+/// at `out` only once it is complete and as long as its source.
 pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
-    if let Some(p) = out.parent() {
-        std::fs::create_dir_all(p)?;
-    }
-    let info = probe(src).ok();
-    let src_fps = info
-        .as_ref()
-        .and_then(|a| a.fps)
-        .map(|f| f.as_f64())
-        .unwrap_or(30.0);
+    let info = probe(src)?;
+    atomically(out, |part| encode_proxy(src, &info, part))
+}
+
+fn encode_proxy(src: &Path, info: &cm_core::Asset, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
+    let src_fps = info.fps.map(|f| f.as_f64()).unwrap_or(30.0);
     let cap = if src_fps > 30.5 { "fps=30," } else { "" };
+    // Every frame reaches the null output and only the log is filtered: an output
+    // that receives no frames (footage without a single cut) is an error in
+    // FFmpeg 8 and later, and it would take the finished proxy down with it.
     let graph = format!(
         "[0:v]{cap}split=2[p][s];\
          [p]scale='if(gt(iw,ih),-2,540)':'if(gt(iw,ih),540,-2)':flags=bilinear,format=yuv420p[pv];\
-         [s]scale=160:-2,select='gt(scene,0.1)',metadata=print[sv]"
+         [s]scale=160:-2,select='gte(scene,0)',\
+         metadata=mode=print:key=lavfi.scene_score:value=0.1:function=greater[sv]"
     );
-    let has_audio = info.map(|a| a.has_audio).unwrap_or(false);
     let mut args = vec![
         st("-y"),
         st("-threads"),
@@ -56,7 +57,7 @@ pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
         st("-map"),
         st("[pv]"),
     ];
-    if has_audio {
+    if info.has_audio {
         args.extend([
             st("-map"),
             st("0:a:0"),
@@ -85,7 +86,45 @@ pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
         st("-"),
     ]);
     let log = ffmpeg::run(&args)?;
+    // FFmpeg reports success on footage that breaks off half way. A proxy that
+    // stops early would show the wrong pictures, so compare lengths.
+    let len = |a: &cm_core::Asset| a.duration.map(|d| d.as_f64()).unwrap_or(0.0);
+    let (want, got) = (len(info), len(&probe(out)?));
+    if got < want - (want * 0.05).max(1.0) {
+        return Err(MediaError::Probe {
+            path: src.display().to_string(),
+            reason: format!("the file is damaged: only {got:.1} of {want:.1} seconds decode"),
+        });
+    }
     Ok(parse_scene_scores(&log))
+}
+
+/// Write a file through `make(temporary path)` and move it into place only when
+/// that succeeds, so no reader ever sees half a file and a failure leaves none.
+/// The temporary sits beside `out` with the same extension (FFmpeg picks the
+/// container from it).
+pub fn atomically<T>(out: &Path, make: impl FnOnce(&Path) -> MediaResult<T>) -> MediaResult<T> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    if let Some(p) = out.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    let name = |x: Option<&std::ffi::OsStr>| x.unwrap_or_default().to_string_lossy().into_owned();
+    let part = out.with_file_name(format!(
+        "{}.{}-{}.part.{}",
+        name(out.file_stem()),
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed),
+        name(out.extension())
+    ));
+    let made = make(&part).and_then(|v| {
+        std::fs::rename(&part, out)?;
+        Ok(v)
+    });
+    if made.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    made
 }
 
 /// `metadata=print` log lines → `(pts_time, lavfi.scene_score)`.
