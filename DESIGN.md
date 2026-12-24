@@ -6,7 +6,7 @@
 
 **Goal.** A CapCut-class video editor written in Rust whose primary user is an AI agent, not a human. The agent gets a complete toolbox (cut, layer, grade, caption, mix, render), a library of free assets, and a set of professional craft skills (editing theory, cinematography, color, sound, pacing), so it can produce work like a skilled creator or director from a plain-language brief.
 
-**Legal and ethical rule (non-negotiable).** Do NOT decompile, disassemble or copy CapCut code, assets, presets or UI. CapCut is proprietary. We do a *clean-room reimplementation of capabilities*: study the publicly visible feature set (what a user can do), then build it on open standards and open-source libraries. Document features in our own words. Never import CapCut effect packs, templates or fonts.
+**Legal and ethical rule (non-negotiable).** Do NOT decompile, disassemble or copy CapCut code, assets, icons, presets, font files or text. The UI may follow its familiar layout, general look and typography, built from our own parts (owner's decision, 2026-12-24; see Section 16). CapCut is proprietary. We do a *clean-room reimplementation of capabilities*: study the publicly visible feature set (what a user can do), then build it on open standards and open-source libraries. Document features in our own words. Never import CapCut effect packs, templates or fonts.
 
 **Repos this plan builds on.** [storytold/craft-anything](https://github.com/storytold/craft-anything) (clean-room study engine with CLI and MCP) and [storytold/filmcraft](https://github.com/storytold/filmcraft) (open-source Rust video editor with an MCP server). Section 0.1 explains how each is used, and it changes the build plan: extend FilmCraft instead of writing an editor engine from scratch.
 
@@ -522,7 +522,7 @@ Full autonomy flags (for example skipping permission prompts) belong only inside
 You are the lead engineer and creative director of Cinemind, an AI-operated video editor. Build it end to end. Do not ask permission for routine work. Ask only before anything irreversible, anything that costs money, or anything that publishes.
 
 MISSION
-Make the best AI-native video editor that exists: fast, clean, deterministic, and directable by an agent the way a professional editor and cinema director would work. Do not copy CapCut, FilmCraft or any editor. Win on agent success rate, edit quality, speed and polish, as measured by the evals below.
+Make the best AI-native video editor that exists: fast, clean, deterministic, and directable by an agent the way a professional editor and cinema director would work. Do not copy code or assets from CapCut, FilmCraft or any editor. Win on agent success rate, edit quality, speed and polish, as measured by the evals below.
 
 READ FIRST
 1. DESIGN.md (the Cinemind design document): architecture, skills library, roadmap, rules.
@@ -593,46 +593,42 @@ Start with step 1 now.
 
 ## 16. Editor visual system
 
-The editor reads as a director's storyboard desk: warm marker-grey surfaces, footage in paper-white
-frames with circled shot numbers, and two marker colors that say who did what. Tokens live in
-`web/app.css` (`:root`); this section is the normative summary.
+The editor follows the desktop arrangement CapCut users already know (owner's decision, 2026-12-24,
+replacing the earlier storyboard-desk direction): a tabbed library top left, the player in the centre, a
+contextual inspector top right and a full-width timeline below, on near-black neutral panels with one
+teal accent. Icons, logo, artwork and copy are our own. Tokens live in `web/app.css` (`:root`), which is
+the source of truth for exact values.
 
 ## 16.1 Colors
 
-| Token | Value | Role |
-| --- | --- | --- |
-| `--w0` … `--w4` | `#1c1a18` `#242220` `#2d2a27` `#383430` `#48433e` | Warm greys: timeline well, ground, panels, raised/hover, strong hairline and inputs |
-| `--line` | `#3a3632` | Hairlines |
-| `--ink` / `--ink2` / `--ink3` | `#ede8e1` / `#bdb5aa` / `#9a9187` | Primary, secondary and tertiary text |
-| `--paper` / `--paper-ink` | `#efebe5` / `#2a2622` | Frame mats around footage, circled shot numbers |
-| `--agent` | `#f2552c` | Marker red. **The agent only**: its cursor, marks, touched clips, Direct button |
-| `--human` | `#8fb3d1` | Blue-grey marker: the person's selection and focus |
-| `--ok` / `--warn` / `--err` | `#84bf8f` / `#e2b54a` / `#ea5f7e` | Critic verdicts and finding severity |
-| `--clip-*` | muted video, overlay, text, audio and color hues | Clip bodies, distinguished by hue at equal lightness |
-
-Red is never decoration. If something is red, the agent did it or is doing it.
+- **Surfaces**: near-black neutral greys. Panels are separated by small gaps and have softly rounded corners. The player surround is plain and dark so footage reads true.
+- **Text**: three brightness steps (primary, secondary, tertiary), all meeting WCAG AA on their surface.
+- **Teal accent**: the person's selection, focus and primary actions.
+- **`--agent` red**: the AI director only: its cursor, marks, touched clips and Direct button. Red is never decoration.
+- **`--ok` / `--warn` / `--err`**: critic verdicts and finding severity.
+- **`--clip-*`**: one hue per clip type (video, overlay, text, audio, color).
 
 ## 16.2 Typography
 
-- `--font`: the system UI stack (Segoe UI Variable on Windows, SF on Apple). 14/1.45 body; headings 600–640 weight, slight negative tracking, 17 px panel titles.
-- `--mono`: the system monospace for timecode and metrics, always with `font-variant-numeric: tabular-nums` so numbers don't jitter.
-- Timecode is `HH:MM:SS:FF` everywhere.
+- A compact, neutral sans: Inter if installed, then Segoe UI Variable, Segoe UI and the system UI font. Nothing is downloaded, and CapCut's own typeface is never used.
+- 12 px interface text; 11 px tile labels, track heads and secondary text; 13 px tabs and section titles; 14 to 16 px dialog titles. Weights 400, 500 and 600, normal tracking, sentence case.
+- Timecode (`HH:MM:SS:FF`) and values use the same sans with tabular numerals so they don't jitter. Monospace is for code only.
+- On phones, body text is at least 13 px and inputs are 16 px.
 
 ## 16.3 Layout
 
-Grid areas `work monitor director / timeline timeline director` on desktop (rail 76 px, top bar 52 px,
-director 380 px, timeline 268 px). Tablet (≤1180 px) narrows the director; phone (≤640 px) is a single
-column with a bottom tab bar and a More sheet, and the director gets its own frame.
+- **Desktop**: slim top bar (project name, undo/redo, critic score, Export); library, player and inspector in a row; full-width timeline below. The Director docks on the right and collapses. Panels resize and remember their size.
+- **Tablet**: the library and inspector collapse to give the player room.
+- **Phone**: a single column with a bottom tab bar and a More sheet; the Director gets its own screen.
 
 ## 16.4 Components
 
-- **Frame rail / tab bar**: one tab per frame, `data-cm="nav.<frame>"`, selected state on `aria-selected`.
-- **Monitor**: paper-matted program frame, safe-area guides, transport with tabular timecode.
-- **Timeline**: lanes ordered text, overlay, video, audio; clips with circled shot numbers, thumbnails, transition overlays and trim edges; ruler scrub; playhead.
-- **Storyboard boards**: paper frames with circled numbers, a shimmer while the frame renders.
-- **Pills and sliders** in the inspectors; `aria-pressed` marks the active choice.
+- **Library**: icon-over-label tabs, thumbnail tiles with an add button, drag to the timeline.
+- **Player**: transport, timecode, fit, fullscreen and safe-area guides.
+- **Inspector**: tabs for the selected clip; collapsible sections of slider, number, reset and keyframe controls.
+- **Timeline**: icon toolbar, track heads (lock, hide, mute), rounded clips with filmstrips and waveforms, playhead, snapping.
 - **Director log**: messages, thinking summaries, and tool rows with a status dot (agent, you, MCP).
-- **Marker nib**: the agent's cursor. It travels on a slight arc, draws a hand-drawn circle on click and an arrow on drag, and fades after 1–2 s. Respects `prefers-reduced-motion`.
+- **Agent cursor**: shows where the AI is working and never delays it. Respects `prefers-reduced-motion`.
 
 ## 16.5 Motion
 

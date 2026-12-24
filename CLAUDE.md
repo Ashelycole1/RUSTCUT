@@ -23,12 +23,13 @@ director-level tools and can see and drive the editor screen. Product truth live
 
 ## Hard rules
 
-- Clean-room only. Never reference, copy or reconstruct CapCut (or any other editor's) code, assets, presets, UI, fonts or text.
+- Clean-room only. Never copy or reconstruct CapCut's (or any other editor's) code, assets, icons, logo, presets, font files or text.
+- The UI deliberately follows CapCut's familiar desktop layout, general look and compact typography (owner's decision, 2026-12-24). Build it with our own icons, artwork, copy and a locally available font stack.
 - Time is always `Rational` in the model; never f64 seconds in `cm-core`.
 - Every edit goes through an invertible `Operation` (undo must work for humans and agents alike).
 - New capability = engine function, then a director tool in `cm-director/src/tools.rs` (agent-facing description and schema), then a skill if it carries craft knowledge, then UI.
 - Every interactive element in `web/` carries a stable `data-cm` id; agents target those ids.
-- Marker red (`--agent`) belongs to the agent only. The human's selection is the blue-grey marker.
+- Marker red (`--agent`) belongs to the agent only. The human's selection and primary actions use the teal accent.
 - API keys: read from env, `.env.local` or `~/.cinemind/config.json` only. Never print, log or commit them.
 - Never commit media over 5 MB or downloaded third-party assets. Every import is recorded in the license ledger.
 - No new dependency without checking its license. Builds must work `--offline` from the lockfile.

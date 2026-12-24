@@ -11,6 +11,10 @@ Mode: Operate. Build path: code-led (operate surfaces always). Decision round sk
 
 Audience: AI agents operating the screen through ui_* commands, and creators watching, approving and fine-editing. Task: brief, watch the agent, review frames and critic findings, adjust, export. Constraints: every control carries data-cm; one command layer; phone/tablet/desktop; 44px touch targets; clean-room.
 
+## Superseded (2026-12-24)
+
+The owner replaced the direction below with a CapCut-like desktop layout, look and typography, built from original icons, artwork and copy. DESIGN.md section 16 is current; the contract below is kept as history.
+
 ## Direction contract
 
 THESIS: The editor is a director's storyboard desk. Every shot is a numbered panel and the agent's intent is drawn the way a storyboard artist marks camera direction: marker arrows, circled shot numbers. It refuses the category default of a black NLE with one neon accent and floating cards.

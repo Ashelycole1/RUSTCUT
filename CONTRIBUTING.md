@@ -49,7 +49,7 @@ CINEMIND_WEB_DIR=web cinemind serve --project cinemind-demo/project
 Rules:
 
 - Every interactive element gets a stable `data-cm` id. Agents target those ids, so don't rename one without a reason.
-- Marker red (`--agent`) means "the AI did this". Never use it for anything else. The human's selection is blue-grey.
+- Marker red (`--agent`) means "the AI did this". Never use it for anything else. The human's selection is teal.
 - Check phone (390 px), tablet (900 px) and desktop (1440 px) before opening a PR.
 - Edits go through `POST /api/tools/<name>`, never around it. That keeps undo, the activity log and the critic consistent.
 

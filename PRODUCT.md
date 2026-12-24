@@ -38,13 +38,13 @@ The agent *sees and measures* its own edit (frames, contact sheets, a critic wit
 - Every UI action is an engine command (one command layer); undo and redo work everywhere.
 - Every interactive element carries a stable `data-cm` automation id so agents can target it.
 - Phone under 600 px, tablet 600 to 1024 px, desktop over 1024 px; touch targets of at least 44 px; no hover-only controls *(from DESIGN.md 4.5)*.
-- Clean-room: no CapCut code, assets, presets, UI, fonts or text, and no imitation of its look.
+- Clean-room: no CapCut code, assets, icons, logo, presets, font files or text. The layout, general look and typography may follow CapCut's familiar desktop editor (owner's decision, 2026-12-24).
 - Preview comes from server-rendered frames and proxies; full resolution renders only at export.
 
 ## Brand Commitments
 
-- Name: Cinemind. Tagline: "Describe the video. The agent edits it like a director."
-- Original identity, not modeled on any other editor.
+- Name: RustCut (formerly Cinemind). Tagline: "Describe the video. The agent edits it like a director."
+- Familiar editor layout modeled on CapCut's desktop arrangement; original name, logo, icons and copy.
 
 ## Evidence on Hand
 
