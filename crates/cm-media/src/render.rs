@@ -2049,8 +2049,10 @@ mod fast_path_tests {
             args.extend(["-ac", "1", "-ar", "8000", "-f", "s16le", "-"].map(String::from));
             let raw = ffmpeg::run_stdout(&args).unwrap();
             let s: Vec<f64> = raw
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f64)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b) as f64)
                 .collect();
             let i = (skip * 8000.0) as usize;
             let part = &s[i..(i + 400).min(s.len())];
@@ -2246,8 +2248,10 @@ mod piece_tests {
         ffmpeg::run(&args).unwrap();
         let read = |f: &Path| -> Vec<f64> {
             raw(f, "-ac 1 -f s16le")
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f64)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b) as f64)
                 .collect()
         };
         let (x, y) = (read(&grouped), read(&single));
