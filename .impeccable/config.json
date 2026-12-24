@@ -10,6 +10,15 @@
           "web/index.html"
         ],
         "createdAt": "2026-12-15T11:41:44.785Z"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "web/index.html"
+        ],
+        "createdAt": "2026-12-24T14:17:01.380Z",
+        "reason": "Claude: #marquee is the timeline's drag-to-select box (app.js marquee()), hidden until dragging; nothing auto-scrolls"
       }
     ]
   }
