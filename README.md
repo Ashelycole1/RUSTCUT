@@ -1,68 +1,64 @@
 <div align="center">
 
-# RustCut
+<img src="docs/media/banner.svg" width="100%" alt="RustCut: edit video by asking. A small red crab walks the playhead along a timeline.">
 
-**A video editor in Rust that an AI agent operates like a director.**
+### Tell it what you want. A crab does the editing. 🦀
 
-Describe the video. The director plans the shots, cuts to the beat, grades, captions and mixes,
-then reviews its own edit and fixes what fails, while you watch its marker move across the editor.
+RustCut is a video editor written in Rust, with an AI director inside. It plans the shots, cuts to the beat,
+adds titles and captions, grades, mixes, then marks its own work. You watch it happen on a real timeline, and you can undo any of it.
 
-[![CI](https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml)
-![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3b3a38)
-![rust](https://img.shields.io/badge/rust-stable-3b3a38)
-![MCP](https://img.shields.io/badge/MCP-87%20tools-f2552c)
+<a href="https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ashelycole1/RUSTCUT/ci.yml?branch=main&style=for-the-badge&label=tests&labelColor=17191b&logo=githubactions&logoColor=white" alt="Test status"></a> <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/made%20with-Rust-f2552c?style=for-the-badge&labelColor=17191b&logo=rust&logoColor=white" alt="made with: Rust"></a> <a href="#-powered-by-rust"><img src="https://img.shields.io/badge/unsafe-zero%20lines-2fc4c4?style=for-the-badge&labelColor=17191b&logo=rust&logoColor=white" alt="unsafe: zero lines"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-2fc4c4?style=for-the-badge&labelColor=17191b" alt="license: MIT or Apache 2.0"></a>
 
-<img src="docs/media/editor.jpg" width="860" alt="The RustCut editor: media on the left, a breaking wave in the player, the Director chat on the right, and a surf-trip edit on the timeline.">
+<a href="#-hand-it-to-your-agent"><img src="https://img.shields.io/badge/MCP-87%20tools-f2552c?style=for-the-badge&labelColor=17191b&logo=modelcontextprotocol&logoColor=white" alt="MCP: 87 tools"></a> <a href="https://ffmpeg.org"><img src="https://img.shields.io/badge/renders%20with-FFmpeg-2fc4c4?style=for-the-badge&labelColor=17191b&logo=ffmpeg&logoColor=white" alt="renders with: FFmpeg"></a> <img src="https://img.shields.io/badge/runs%20on-Windows%20macOS%20Linux-2fc4c4?style=for-the-badge&labelColor=17191b" alt="runs on: Windows macOS Linux"> <a href="#-honest-status"><img src="https://img.shields.io/badge/status-alpha-e0a526?style=for-the-badge&labelColor=17191b" alt="status: alpha"></a> <a href="https://github.com/Ashelycole1/RUSTCUT/stargazers"><img src="https://img.shields.io/github/stars/Ashelycole1/RUSTCUT?style=for-the-badge&labelColor=17191b&color=e0a526&logo=github" alt="GitHub stars"></a>
 
-<sub>A real edit made through the Director chat. Red marks are always the AI; teal is you. Footage: <a href="site/media/SOURCES.md">Pexels</a>.</sub>
+**[🌐 Website](https://rustcut-site.vercel.app)** · **[🚀 Try it](#-try-it-in-three-commands)** · **[🤖 Use it with Claude Code](#-hand-it-to-your-agent)** · **[⚡ Speed](#-fast-where-you-wait)** · **[💛 Contribute](#-join-the-crew)**
+
+<img src="docs/media/director-at-work.gif" width="100%" alt="A message with two clips and a song goes to the Director. It finds the beat, cuts six shots to it, adds two titles and a warm look, and the player shows the result.">
+
+<sub>The real editor, with a scripted example conversation and the waiting shortened. Orange-red is always the AI; teal is always you. Footage: <a href="site/media/SOURCES.md">Pexels</a>.</sub>
 
 </div>
 
----
+## 🚀 Try it in three commands
 
-**Website:** [rustcut-site.vercel.app](https://rustcut-site.vercel.app)
-
-## Try it in 60 seconds
-
-You need [Rust](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html) on your PATH (a "full" build, for libass and loudnorm).
+You need [Rust](https://rustup.rs) and a full build of [FFmpeg](https://ffmpeg.org/download.html) on your PATH.
 
 ```sh
 cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli
-rustcut demo            # generates footage and music, edits, critiques and exports an MP4
-rustcut app --project rustcut-demo/project   # the editor in its own window
+rustcut demo                                 # makes footage and music, edits them, exports an MP4
+rustcut app --project rustcut-demo/project   # opens that edit in the editor
 ```
 
-`rustcut app` opens the editor as a desktop app: its own window and taskbar entry, no browser
-tabs or toolbars, and it quits when you close the window. It uses the Edge, Chrome, Chromium or
-Brave already on your machine, so there is nothing else to install. `rustcut app --install` adds
-Desktop and Start-menu shortcuts (a launcher entry on Linux). Prefer a browser tab? `rustcut serve --open`.
+No account, no API key, no downloads: the demo makes every frame and note on your machine. If something looks off, `rustcut doctor` tells you what's missing.
 
-`rustcut demo` needs no API key and no downloads. Every frame and note in it is generated locally,
-so it is free to share. `rustcut doctor` checks FFmpeg, its filters, Whisper and your key.
+> [!TIP]
+> `rustcut app --install` adds Desktop and Start-menu shortcuts (a launcher entry on Linux). Prefer a browser tab? `rustcut serve --open`.
 
-## Use it from Claude Code (or any MCP client)
+## 🎬 What you can say to it
 
-```sh
-claude mcp add rustcut -- rustcut mcp
-```
+> *"Cut my clips to this song. Open on the sunrise, end at the fire."*
+>
+> *"Take out the silences and the ums, then add captions."*
+>
+> *"Make it feel like this video"* (and paste a link)
+>
+> *"The hook is slow. Fix it."*
 
-Other clients take the same server:
+Attach clips, photos, notes or links to any message, plus the moment or selection you mean. If you don't like the answer, one click undoes everything the Director did in that turn.
 
-```json
-{ "mcpServers": { "rustcut": { "command": "rustcut", "args": ["mcp"] } } }
-```
-
-Then ask: *"Make a 30 second vertical reel from the clips in ~/Videos/trip, cut to this song, with captions."*
-If `rustcut serve` is running, the MCP agent's edits appear live in the editor, and its `ui_*`
-tools move the marker on your screen.
-
-## Or let the built-in director do it
+## 🔑 Wake up the Director
 
 ```sh
 rustcut key set anthropic     # or openai, openrouter, gemini, groq, deepseek, mistral, xai
-rustcut app                   # type in the Director panel
-rustcut agent "Tighten the hook and add whip transitions on the drops" --project my-edit
+rustcut app                   # then type in the Director panel
 ```
+
+The key is optional. Everything except the built-in Director works without one.
+
+<details>
+<summary><b>Models, local AI and where your key goes</b></summary>
+
+<br>
 
 Bring any model. The director runs on Claude natively and on any service that speaks the
 OpenAI-style Chat Completions API: OpenAI, OpenRouter (hundreds of models behind one key), Google
@@ -74,50 +70,35 @@ Keys are also read from the usual variables (`OPENAI_API_KEY`, `OPENROUTER_API_K
 the provider you chose. Results depend on the model: editing takes many careful tool calls, and
 smaller models may give up or call tools wrongly.
 
-The key is optional. Everything except the in-app director works without it.
+You can also direct from the terminal:
 
-## What makes it different
-
-| | |
-| --- | --- |
-| **The agent is the primary user** | 87 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
-| **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
-| **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
-| **It knows the craft** | 15 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
-| **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker nib circles clicks and draws arrows on drags. |
-| **It follows a reference** | Give it a link (YouTube, TikTok, Instagram, Vimeo... through yt-dlp) or a file. `reference_add` measures its shot lengths, how the pace builds, tempo, cuts on the beat, loudness and look, and shows the model every shot. `review_compare_reference` then says where your edit differs. References are studied, never used: the critic blocks any reference footage in the edit. |
-| **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
-| **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
-| **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |
-
-## The editor
-
-Media on the left, the player in the middle, the inspector and the Director chat on the right, the timeline
-along the bottom: the arrangement most editors already know. It adapts to tablets and phones.
-
-Attach clips, photos, notes or links to a message, along with the playhead, selection or range you mean.
-Everything the Director does in one turn can be undone with one click.
-
-Drag clips to move them across lanes, drag edges to trim, `S` to split, `Space` to play, `Ctrl+Z` to undo.
-`Q` and `W` trim to the playhead, `Ctrl+K` finds any action, `?` lists every shortcut.
-Clips the director touched get red circled numbers until you look at them.
-
-## What's in the box
-
+```sh
+rustcut agent "Tighten the hook and add whip transitions on the drops" --project my-edit
 ```
-crates/
-  cm-core      rational time, project model, invertible operations, history, edit algorithms
-  cm-media     FFmpeg probe, timeline→filtergraph renderer, ASS titles and captions, looks
-  cm-analysis  silence, scenes, loudness, beats (own FFT), Whisper transcription
-  cm-critic    measured review with fixes phrased as tool calls
-  cm-skills    editing playbooks, embedded and recommendable
-  cm-assets    free stock providers + license ledger
-  cm-director  tool registry, studio state, event bus, UI bridge, the in-app agent
-  cm-server    HTTP + SSE editor server, frame endpoint, MCP over stdio
-  cm-cli       the `rustcut` binary
-web/           the editor: plain HTML/CSS/JS, embedded in the binary, no build step
-skills/        the craft playbooks (Markdown)
+
+</details>
+
+## 🤖 Hand it to your agent
+
+Already use Claude Code? One line, and it can edit video:
+
+```sh
+claude mcp add rustcut -- rustcut mcp
 ```
+
+<details>
+<summary><b>Any other MCP client</b></summary>
+
+<br>
+
+```json
+{ "mcpServers": { "rustcut": { "command": "rustcut", "args": ["mcp"] } } }
+```
+
+</details>
+
+Then ask: *"Make a 30 second vertical reel from the clips in ~/Videos/trip, cut to this song, with captions."*
+Keep `rustcut serve` running and the agent's edits appear live in the editor, marker and all.
 
 <details>
 <summary>All 87 tools</summary>
@@ -139,9 +120,70 @@ Run `rustcut tools` for descriptions. Groups:
 
 </details>
 
-<img src="docs/media/demo-contact-sheet.jpg" width="420" align="right" alt="Contact sheet of the 16 shots in the generated demo edit.">
+## ⚡ Fast where you wait
 
-## Gallery
+Milliseconds per action for an agent working over MCP. Lower is better.
+
+| Action | Before | Now | |
+| :--- | ---: | ---: | :--- |
+| Add a clip | 421 | **0.25** | 🦀🦀🦀🦀🦀 about 1,700× |
+| Undo a step | 422 | **0.22** | 🦀🦀🦀🦀🦀 about 1,900× |
+| Look at a frame again | 714 | **0.8** | 🦀🦀🦀🦀 about 850× |
+| Look at a new frame | 905 | **131** | 🦀🦀 7× |
+| Import four clips | 10,525 | **1,609** | 🦀🦀 6.5× |
+| First 10-second preview | 7,245 | **5,050** | 🦀 1.4× |
+
+<sub>Median times on a 2016 laptop (Intel Core i5-6300U, 8 GB, built-in graphics), with four 1080p clips and a 200-cut timeline. New pictures still have to be rendered, so they gain the least. Time your own machine with <code>rustcut bench</code>.</sub>
+
+## 🦀 Powered by Rust
+
+- **Zero lines of `unsafe`.** Every crate says `#![forbid(unsafe_code)]`, so the compiler holds us to it.
+- **Time is a fraction, never a float.** A cut at 1001/30000 of a second stays exactly there, however many edits later.
+- **Every edit knows its own opposite.** Undo isn't a snapshot; it's the same operation run backwards, for you and the AI alike.
+- **It hears the beat by itself.** The beat finder runs on our own FFT.
+- **A tiny crate list.** No async runtime and no web framework: the server is plain `std`. The Windows program is about 6 MB, editor included.
+
+```mermaid
+flowchart LR
+    you(["🧑 You"]) --> server
+    agent(["🤖 Claude Code or any MCP client"]) --> server
+    server["cm-server<br>editor + MCP"] --> director["cm-director<br>87 tools"]
+    director --> core["cm-core<br>timeline + undo"]
+    director --> media["cm-media<br>FFmpeg renders"]
+    director --> analysis["cm-analysis<br>beats, silence, speech"]
+    director --> critic["cm-critic<br>marks the work"]
+    director --> skills["cm-skills<br>15 playbooks"]
+    director --> assets["cm-assets<br>free stock + licenses"]
+    critic -. "fix this" .-> director
+```
+
+## 🎛️ The editor
+
+<img src="docs/media/editor.jpg" width="100%" alt="The RustCut editor: media on the left, a breaking wave in the player, the Director chat on the right, and a surf-trip edit on the timeline.">
+
+Media on the left, player in the middle, Director on the right, timeline along the bottom. If you've edited video before, your hands already know it. It fits tablets and phones too.
+
+| Key | Does | Key | Does |
+| :---: | --- | :---: | --- |
+| <kbd>Space</kbd> | Play | <kbd>S</kbd> | Split |
+| <kbd>Q</kbd> <kbd>W</kbd> | Trim to the playhead | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo, no matter who did it |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Find any action | <kbd>?</kbd> | Every shortcut |
+
+## ✨ What makes it different
+
+| | |
+| --- | --- |
+| **The agent is the primary user** | 87 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
+| **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
+| **It knows the craft** | 15 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
+| **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker nib circles clicks and draws arrows on drags. |
+| **It follows a reference** | Give it a link (YouTube, TikTok, Instagram, Vimeo... through yt-dlp) or a file. `reference_add` measures its shot lengths, how the pace builds, tempo, cuts on the beat, loudness and look, and shows the model every shot. `review_compare_reference` then says where your edit differs. References are studied, never used: the critic blocks any reference footage in the edit. |
+| **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
+| **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
+| **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |
+
+## 🍿 Made with RustCut
 
 **[Big Buck Bunny: a 30-second trailer](examples/big-buck-bunny-trailer/).** A real edit of the Blender
 Foundation's open film, made entirely through the tool API: 125 shots detected, 20 chosen, cut on a
@@ -153,7 +195,7 @@ University speech: transcribed locally with Whisper, captioned word by word, the
 viral 5.6M-view motivational edit given as a YouTube reference, with public-domain NASA footage and a
 96 BPM music bed whose drop lands on the line. All public domain or CC BY.
 
-## Honest status
+## 🚧 Honest status
 
 This is **alpha**. What works today: multi-track editing with ripple, roll, slip and slide; speed;
 transforms and keyframes; 17 transitions; 12 looks and LUT support; blur, sharpen, vignette, grain,
@@ -165,22 +207,25 @@ Not yet: GPU preview (frames render through FFmpeg: scrubbing is near-real-time,
 OpenTimelineIO and FCPXML interchange, tracking and stabilization, and prebuilt binaries.
 See [`docs/capability-map.md`](docs/capability-map.md) for the full list.
 
-<br clear="right">
+## 💛 Join the crew
 
-## Coming from Cinemind?
+You don't need to know Rust to help. The easiest first contribution is a **skill pack**: a Markdown playbook in [`skills/`](skills) that teaches the Director a style. Wedding highlights, cooking reels, football recaps, anime edits: if you know how it's cut, write it down.
+
+Rustaceans are welcome too. Start with [CONTRIBUTING.md](CONTRIBUTING.md), or [tell us what broke](https://github.com/Ashelycole1/RUSTCUT/issues). And if the crab made you smile, a ⭐ helps other people find it.
+
+<details>
+<summary><b>Coming from Cinemind?</b></summary>
+
+<br>
 
 RustCut is the same program under a new name. Projects saved as `*.cinemind.json`, settings and keys in
 `~/.cinemind`, and `CINEMIND_*` variables all keep working. The command is now `rustcut`, so reconnect
 Claude Code with `claude mcp add rustcut -- rustcut mcp`.
 
-## Contributing
+</details>
 
-The easiest place to start is a **skill pack**: a Markdown playbook in `skills/` (wedding highlights,
-cooking reels, football recaps, anime edits...), with no Rust required. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## 📜 License
 
-RustCut is a clean-room project. It is not affiliated with, and contains no code, assets or presets
-from, any commercial editor.
+MIT or Apache-2.0, at your option. RustCut is a clean-room project. It is not affiliated with, and contains no code, assets or presets from, any commercial editor.
 
-## License
-
-MIT or Apache-2.0, at your option.
+<div align="center"><sub>Made with 🦀 and a lot of <code>cargo test</code>.</sub></div>
