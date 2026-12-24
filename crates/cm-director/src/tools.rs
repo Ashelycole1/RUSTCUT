@@ -686,6 +686,14 @@ fn project_diff_versions(st: &Studio, v: &Value) -> R<Out> {
 // ---------- assets ----------
 
 fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
+    let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
+    let asset = read_asset(path, license, &cm, &dir)?;
+    add_asset(st, path, asset, &cm)
+}
+
+/// Look at a file on its way in: what it is, and a thumbnail. Touches no shared
+/// state, so many files can be read at once.
+fn read_asset(path: &Path, license: Option<License>, cm: &Path, dir: &Path) -> R<Asset> {
     let mut a = cm_media::probe(path).map_err(media_err)?;
     a.license = license.or(Some(License {
         id: "Own".into(),
@@ -697,11 +705,9 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
         commercial_ok: true,
         requires_attribution: false,
     }));
-    let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
-    if let Ok(rel) = path.strip_prefix(&dir) {
+    if let Ok(rel) = path.strip_prefix(dir) {
         a.path = rel.to_string_lossy().replace('\\', "/");
     }
-    // Thumbnail now (fast); proxy for large video in the background.
     if a.kind != AssetKind::Audio {
         let th = cm.join("thumbs").join(format!("{}.jpg", a.id));
         let at = a
@@ -715,6 +721,12 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
             );
         }
     }
+    Ok(a)
+}
+
+/// Put a file that was read into the project, and start its proxy in the
+/// background if it is a large video.
+fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
     let info = json!({"id": a.id, "name": a.name, "kind": a.kind, "duration": a.duration.map(ms), "size": a.width.zip(a.height).map(|(w,h)| format!("{w}x{h}")), "has_audio": a.has_audio});
     let id = a.id.clone();
     let needs_proxy =
@@ -783,10 +795,14 @@ fn assets_import(st: &Studio, v: &Value) -> R<Out> {
     if files.is_empty() {
         return Err("give 'paths' (files or folders) to import".into());
     }
+    let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
+    // Read them all before adding any: proxies start as assets are added, and
+    // would take the processor from the files still waiting to be read.
+    let read = cm_media::in_parallel(&files, |f| read_asset(f, None, &cm, &dir));
     let mut ok = vec![];
     let mut errs = vec![];
-    for f in files {
-        match import_one(st, &f, None) {
+    for (f, asset) in files.iter().zip(read) {
+        match asset.and_then(|a| add_asset(st, f, a, &cm)) {
             Ok(i) => ok.push(i),
             Err(e) => errs.push(format!("{}: {e}", f.display())),
         }

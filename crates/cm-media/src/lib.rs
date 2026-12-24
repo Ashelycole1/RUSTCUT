@@ -25,14 +25,59 @@ fn st(s: &str) -> String {
     s.to_string()
 }
 
+/// Do independent work on every item, a few at a time, and return the results in
+/// the order of the items. Meant for work that is mostly FFmpeg processes: one
+/// fewer at once than the machine has threads, and never more than three.
+pub fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let n = workers().min(items.len());
+    if n <= 1 {
+        return items.iter().map(f).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..n)
+            .map(|_| {
+                sc.spawn(|| {
+                    let mut mine = vec![];
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(x) = items.get(i) else { return mine };
+                        mine.push((i, f(x)));
+                    }
+                })
+            })
+            .collect();
+        hs.into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
+
+/// How many FFmpeg processes to run at once. More than a few adds memory, not
+/// speed: each already uses several threads.
+fn workers() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get().saturating_sub(1))
+        .unwrap_or(1)
+        .clamp(1, 3)
+}
+
 /// Make a 540p H.264 proxy capped at 30 fps and, from the same decode, score
 /// every frame for shot changes. Decoding is the slow part of both jobs (a
 /// 1080p60 VP9 film decodes at about 2x real time), so doing them in one pass
 /// halves the work. Returns `(time, scene score)` for frames scoring above 0.1;
 /// [`cuts_from_scores`] turns them into cuts at any threshold. The proxy appears
 /// at `out` only once it is complete and as long as its source.
+///
+/// Proxies are made one at a time, whoever asks: one already keeps the whole
+/// processor busy, so importing 50 files must not start 50 encoders.
 pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let info = probe(src)?;
+    let _turn = ONE.lock().unwrap_or_else(|e| e.into_inner());
     atomically(out, |part| encode_proxy(src, &info, part))
 }
 
@@ -87,7 +132,7 @@ fn encode_proxy(src: &Path, info: &cm_core::Asset, out: &Path) -> MediaResult<Ve
         st("null"),
         st("-"),
     ]);
-    let log = ffmpeg::run(&args)?;
+    let log = ffmpeg::run_in_background(&args)?;
     // FFmpeg reports success on footage that breaks off half way. A proxy that
     // stops early would show the wrong pictures, so compare lengths.
     let len = |a: &cm_core::Asset| a.duration.map(|d| d.as_f64()).unwrap_or(0.0);
@@ -220,43 +265,39 @@ fn strip_tiles(src: &Path, l: StripLayout, dir: &Path) -> MediaResult<Vec<PathBu
     let cell = |i: u32| dir.join(format!("{i}.jpg"));
     let all: Vec<u32> = (0..l.count).collect();
     // Many seeks per process, a few processes: see `render_stills`.
-    let size = all.len().div_ceil(render::workers()).clamp(4, 34);
-    let errors: Vec<MediaError> = std::thread::scope(|sc| {
-        let hs: Vec<_> = all
-            .chunks(size)
-            .map(|part| {
-                sc.spawn(move || {
-                    let mut args = vec![st("-y")];
-                    for i in part {
-                        args.extend([st("-threads"), st("1")]);
-                        if *i > 0 {
-                            args.extend([st("-ss"), format!("{:.3}", *i as f64 * l.every)]);
-                        }
-                        args.extend([st("-an"), st("-i"), src.to_string_lossy().into()]);
-                    }
-                    for (n, i) in part.iter().enumerate() {
-                        args.extend([
-                            st("-map"),
-                            format!("{n}:v:0"),
-                            st("-vf"),
-                            format!("scale={}:{}:flags=bilinear,setsar=1", l.tile_w, l.tile_h),
-                            st("-pix_fmt"),
-                            st("yuvj420p"),
-                            st("-frames:v"),
-                            st("1"),
-                            st("-update"),
-                            st("1"),
-                            st("-q:v"),
-                            st("5"),
-                            cell(*i).to_string_lossy().into(),
-                        ]);
-                    }
-                    ffmpeg::run(&args).err()
-                })
-            })
-            .collect();
-        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    let size = all.len().div_ceil(workers()).clamp(4, 34);
+    let parts: Vec<&[u32]> = all.chunks(size).collect();
+    let ran = in_parallel(&parts, |part| {
+        let mut args = vec![st("-y")];
+        for i in *part {
+            args.extend([st("-threads"), st("1")]);
+            if *i > 0 {
+                args.extend([st("-ss"), format!("{:.3}", *i as f64 * l.every)]);
+            }
+            args.extend([st("-an"), st("-i"), src.to_string_lossy().into()]);
+        }
+        for (n, i) in part.iter().enumerate() {
+            args.extend([
+                st("-map"),
+                format!("{n}:v:0"),
+                st("-vf"),
+                format!("scale={}:{}:flags=bilinear,setsar=1", l.tile_w, l.tile_h),
+                st("-pix_fmt"),
+                st("yuvj420p"),
+                st("-frames:v"),
+                st("1"),
+                st("-update"),
+                st("1"),
+                st("-threads"),
+                st("1"),
+                st("-q:v"),
+                st("5"),
+                cell(*i).to_string_lossy().into(),
+            ]);
+        }
+        ffmpeg::run(&args).err()
     });
+    let errors = ran.into_iter().flatten();
     // Sound can outlast the picture: a tile past the last frame repeats it.
     let good = |i: u32| std::fs::metadata(cell(i)).is_ok_and(|m| m.len() > 0);
     if !good(0) {
@@ -530,19 +571,13 @@ pub fn source_sheet(src: &Path, times: &[f64], out: &Path, width: u32) -> MediaR
     let tmp = out.with_extension("frames");
     std::fs::create_dir_all(&tmp)?;
     let times: Vec<f64> = times.iter().take(36).copied().collect();
-    // Seek-and-grab per frame, in parallel: each is an independent, short decode.
-    let results: Vec<MediaResult<()>> = std::thread::scope(|sc| {
-        let hs: Vec<_> = times
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let f = tmp.join(format!("f-{i:03}.jpg"));
-                sc.spawn(move || thumbnail(src, *t, &f, width))
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    results.into_iter().collect::<MediaResult<Vec<()>>>()?;
+    // Seek-and-grab per frame: each is an independent, short decode.
+    let numbered: Vec<(usize, f64)> = times.iter().copied().enumerate().collect();
+    in_parallel(&numbered, |(i, t)| {
+        thumbnail(src, *t, &tmp.join(format!("f-{i:03}.jpg")), width)
+    })
+    .into_iter()
+    .collect::<MediaResult<Vec<()>>>()?;
     let n = times.len() as u32;
     let cols = (n as f64).sqrt().ceil() as u32;
     let rows = n.div_ceil(cols);

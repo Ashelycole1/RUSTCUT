@@ -172,16 +172,34 @@ pub fn has_filter(name: &str) -> bool {
 
 /// Run ffmpeg with arguments; returns stderr (where FFmpeg writes its logs).
 pub fn run(args: &[String]) -> MediaResult<String> {
+    run_with(args, |_| {})
+}
+
+/// Like [`run`], for long work nobody is waiting for: on Windows the process gets
+/// lower priority, so a frame or preview asked for meanwhile comes first.
+pub fn run_in_background(args: &[String]) -> MediaResult<String> {
+    run_with(args, |_c| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+            _c.creation_flags(BELOW_NORMAL_PRIORITY_CLASS);
+        }
+    })
+}
+
+fn run_with(args: &[String], setup: impl FnOnce(&mut Command)) -> MediaResult<String> {
     let t = tools()?;
     if std::env::var_os("CINEMIND_DEBUG").is_some() {
         eprintln!("[ffmpeg] {}", args.join(" "));
     }
-    let out = Command::new(&t.ffmpeg)
-        .arg("-hide_banner")
+    let mut c = Command::new(&t.ffmpeg);
+    c.arg("-hide_banner")
         .arg("-nostdin")
         .args(args)
-        .stdin(Stdio::null())
-        .output()?;
+        .stdin(Stdio::null());
+    setup(&mut c);
+    let out = c.output()?;
     let err = String::from_utf8_lossy(&out.stderr).to_string();
     if !out.status.success() {
         let tail: Vec<&str> = err

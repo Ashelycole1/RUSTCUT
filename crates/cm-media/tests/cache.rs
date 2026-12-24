@@ -168,6 +168,8 @@ fn every_input_changes_the_key_and_far_edits_do_not() {
         ("ducking", |p| {
             p.metadata.insert("ducking".into(), "off".into());
         }),
+        // Shows through the faded, shifted shot here; the far one covers it.
+        ("background", |p| p.settings.background = "#336699".into()),
         ("title track hidden", |p| p.tracks[1].hidden = true),
         ("proxy recorded", |p| {
             p.assets.get_mut("a").unwrap().proxy = Some("proxy.mp4".into())
@@ -188,7 +190,6 @@ fn every_input_changes_the_key_and_far_edits_do_not() {
         ("caption look", |p| p.captions[0].style.text.size *= 1.5),
         ("frame size", |p| p.settings.height = 1920),
         ("frame rate", |p| p.settings.fps = r(25.0)),
-        ("background", |p| p.settings.background = "#336699".into()),
         ("loudness target", |p| p.settings.loudness_target = -20.0),
     ];
     for (what, edit) in global {
