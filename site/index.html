@@ -25,7 +25,7 @@
   <meta property="og:image" content="https://rustcut-cm-cli.vercel.app/media/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="RustCut: edit video by asking. A timeline whose clips are cut on the beat.">
+  <meta property="og:image:alt" content="RustCut: edit video by asking. A surf film on a timeline, cut on the beat.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="site.css">
   <script src="site.js" defer></script>
@@ -95,10 +95,8 @@
 
     <div class="demo" id="demo" role="group" aria-label="Interactive demo: a miniature video editor">
       <div class="d-stage">
-        <canvas class="d-canvas" id="screen" role="img" aria-label="Preview of a short travel film made of five drawn scenes"></canvas>
-        <svg class="d-poster" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <path fill="#ff9d6b" d="M0 0h1600v900H0z"/><path fill="#2c3b66" d="M0 0h1600v300H0z"/><path fill="#a9627a" d="M0 300h1600v140H0z"/><circle cx="860" cy="470" r="120" fill="#ffe3a1"/><path fill="#7a4668" d="M0 560 300 430l320 150 330-170 300 160 350-130v460H0z"/><path fill="#33284f" d="m0 700 420-150 360 180 380-170 440 160v180H0z"/>
-        </svg>
+        <canvas class="d-canvas" id="screen" role="img" aria-label="Preview of a short film about a surf trip: sunrise over the coast, the coast road, two surfers on the beach, a breaking wave, friends around a fire"></canvas>
+        <img class="d-poster" src="media/poster.94483f34.webp" width="960" height="540" alt="" fetchpriority="high">
       </div>
 
       <div class="d-tools" role="toolbar" aria-label="Demo controls">
@@ -128,7 +126,7 @@
       <div class="d-chat">
         <p class="d-chat-head"><b>Director</b> <span>Scripted demo, not the live AI</span></p>
         <ol class="log" id="log" tabindex="0" aria-label="Conversation with the demo director">
-          <li class="msg-d first"><p>Five clips, a voice-over and a song. What should I do with them?</p></li>
+          <li class="msg-d first"><p>Five clips from a surf trip, a voice-over and a song. What should I do with them?</p></li>
         </ol>
         <div class="asks" id="asks" role="group" aria-label="Example requests">
           <button type="button" data-ask="Cut this to the beat">Cut this to the beat</button>
@@ -156,9 +154,9 @@
     <h2 id="h-talk">Show it what you mean</h2>
     <div class="bubble">
       <div class="atts" aria-hidden="true">
-        <span class="att att-clip"><svg viewBox="0 0 160 100"><path fill="#7fd0e0" d="M0 0h160v100H0z"/><path fill="#1f7f96" d="M0 58h160v42H0z"/><path fill="#165f76" d="M0 78q20-6 40 0t40 0 40 0 40 0v22H0z"/><path fill="#fff" d="M92 22v38h26zM88 28v32H70z"/><path fill="#33284f" d="M66 63h56l-9 11H75z"/></svg><b>beach.mp4</b></span>
-        <span class="att att-link"><svg viewBox="0 0 160 100"><path fill="#23272b" d="M0 0h160v100H0z"/><path fill="#6b727a" d="M12 46h18v8H12zM34 34h10v32H34zM48 42h26v16H48zM78 26h8v48h-8zM90 38h16v24H90zM110 44h9v12h-9zM123 30h12v40h-12zM139 43h9v14h-9z"/></svg><b>A video you like</b></span>
-        <span class="att att-photo"><svg viewBox="0 0 160 100"><path fill="#ffbf6b" d="M0 0h160v100H0z"/><circle cx="112" cy="34" r="15" fill="#fff3d0"/><path fill="#c8643f" d="m0 82 48-40 34 28 26-18 52 34v14H0z"/><path fill="#6d3146" d="m0 92 60-16 50 14 50-10v20H0z"/></svg><b>opening.jpg</b></span>
+        <span class="att att-clip"><img src="media/att-clip.fb1fa5ae.webp" width="288" height="162" alt="" loading="lazy"><b>walkout.mp4</b></span>
+        <span class="att att-link"><img src="media/att-link.74e6f87b.webp" width="288" height="162" alt="" loading="lazy"><b>A video you like</b></span>
+        <span class="att att-photo"><img src="media/att-photo.e067b632.webp" width="288" height="162" alt="" loading="lazy"><b>opening.jpg</b></span>
       </div>
       <p>Cut my clips with the same pace as this video, and open on the photo.</p>
     </div>
@@ -182,11 +180,11 @@
     <h2 id="h-how">What happens after you ask</h2>
     <div class="lane" id="lane">
       <ol>
-        <li class="l1"><h3>It looks</h3><p>Reads your brief, watches the footage, finds the shot changes, the silences and the beat.</p></li>
-        <li class="l2"><h3>It plans</h3><p>Writes the story and a shot list you can read.</p></li>
-        <li class="l3"><h3>It cuts</h3><p>Trims, orders, grades, captions and mixes on the real timeline, one visible move at a time.</p></li>
-        <li class="l4"><h3>It checks</h3><p>Measures the result and fixes what fails.</p></li>
-        <li class="l5"><h3>You decide</h3><p>Keep it, change it or undo it. Then export.</p></li>
+        <li class="l1"><i class="strip st-sunrise" aria-hidden="true"></i><h3>It looks</h3><p>Reads your brief, watches the footage, finds the shot changes, the silences and the beat.</p></li>
+        <li class="l2"><i class="strip st-road" aria-hidden="true"></i><h3>It plans</h3><p>Writes the story and a shot list you can read.</p></li>
+        <li class="l3"><i class="strip st-walk" aria-hidden="true"></i><h3>It cuts</h3><p>Trims, orders, grades, captions and mixes on the real timeline, one visible move at a time.</p></li>
+        <li class="l4"><i class="strip st-wave" aria-hidden="true"></i><h3>It checks</h3><p>Measures the result and fixes what fails.</p></li>
+        <li class="l5"><i class="strip st-fire" aria-hidden="true"></i><h3>You decide</h3><p>Keep it, change it or undo it. Then export.</p></li>
       </ol>
       <i class="lane-ph" aria-hidden="true"></i>
     </div>
@@ -202,18 +200,17 @@
       <button class="btn btn-ink btn-l needs-js" type="button" id="fix"><span class="b-a">Apply the fixes</span><span class="b-b" aria-hidden="true"><svg class="i-c"><use href="#i-check"/></svg><svg class="i-d"><use href="#i-undo"/></svg></span></button>
     </div>
     <div class="exam" id="exam">
-      <svg class="frame916" viewBox="0 0 270 480" role="img" aria-label="A vertical video frame. A caption that ran past the safe area is moved back inside it.">
-        <defs><clipPath id="fc"><rect width="270" height="480" rx="10"/></clipPath></defs>
-        <g clip-path="url(#fc)"><path fill="#1d2b57" d="M0 0h270v480H0z"/><path fill="#33417a" d="M0 190h270v290H0z"/><circle cx="196" cy="82" r="22" fill="#fff3d0"/><path fill="#131a38" d="M0 250h46v-54h40v40h28v-92h44v120h30v-70h48v44h34v242H0z"/><path fill="#ffcf70" d="M56 210h7v9h-7zM70 210h7v9h-7zM56 230h7v9h-7zM126 160h7v9h-7zM140 160h7v9h-7zM126 180h7v9h-7zM140 220h7v9h-7zM198 210h7v9h-7zM212 210h7v9h-7zM212 230h7v9h-7zM14 214h7v9h-7zM28 234h7v9h-7z"/><path fill="#0d1229" d="M0 330h270v150H0z"/></g>
-        <rect class="safe" x="22" y="52" width="196" height="308" rx="4"/>
-        <g class="cap916"><rect x="0" y="0" width="190" height="58" rx="6"/><text x="95" y="25">stayed till the</text><text x="95" y="47">lights came on</text></g>
-      </svg>
+      <div class="frame916" role="img" aria-label="A vertical frame of friends around a beach fire. The caption runs under the app’s buttons; the fix moves it up into the safe area.">
+        <img src="media/critic.a7072192.webp" width="540" height="960" alt="" loading="lazy">
+        <svg viewBox="0 0 270 480" aria-hidden="true"><g class="appui"><circle cx="245" cy="318" r="11"/><circle cx="245" cy="354" r="11"/><circle cx="245" cy="390" r="11"/><path d="M14 440h118M14 456h76"/></g><rect class="safe" x="20" y="48" width="200" height="316" rx="3"/>
+        <g class="cap916"><rect width="196" height="62" rx="4"/><text x="98" y="27">Best day</text><text x="98" y="51">of the year.</text></g></svg>
+      </div>
       <div class="tablewrap">
       <table>
         <caption>Example report for a short vertical video</caption>
         <thead><tr><th scope="col">It measures</th><th scope="col">It found</th><th scope="col">After the fix</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Captions</th><td class="bad">Two lines sit outside the safe area</td><td class="good">Moved inside, away from the app’s buttons</td></tr>
+          <tr><th scope="row">Captions</th><td class="bad">Two lines sit under the app’s buttons</td><td class="good">Moved up into the safe area</td></tr>
           <tr><th scope="row">Pacing</th><td class="bad">Shots average 5.2 s; short vertical video wants 1.2 to 3.0</td><td class="good">Long shots split on the beat</td></tr>
           <tr><th scope="row">Loudness</th><td class="bad">Peaks above −1 dBTP will distort after upload</td><td class="good">Mixed to −14 LUFS with safe peaks</td></tr>
           <tr><th scope="row">Shape</th><td class="bad">16:9 project, 9:16 platform</td><td class="good">Reframed around the subject</td></tr>
@@ -236,7 +233,7 @@
       <ol class="hist-list" id="hist-list">
         <li class="you"><span><b>You</b> added four clips</span></li>
         <li class="ai"><span><b>Director</b> cut them to the beat</span></li>
-        <li class="you"><span><b>You</b> moved the sea to the front</span></li>
+        <li class="you"><span><b>You</b> moved the wave to the front</span></li>
         <li class="ai"><span><b>Director</b> added captions</span></li>
         <li class="you"><span><b>You</b> held the last shot longer</span></li>
         <li class="ai"><span><b>Director</b> lowered the music under the voice</span></li>
@@ -379,7 +376,7 @@
       <details><summary>Is it really free?</summary><p>Yes. There is no account, subscription or watermark. The only thing that can cost money is a cloud AI provider, if you choose to connect one to the Director.</p></details>
       <details><summary>Do I need an AI key?</summary><p>No. Editing, previews, captions, the critic and export work without one. A key from a supported provider, or a local Ollama model, turns on the built-in Director. You can also drive RustCut from Claude Code.</p></details>
       <details><summary>How good is the Director?</summary><p>It depends on the model you connect. Editing takes many careful steps; strong models do well, and small ones may give up or make mistakes. That is why every step is visible and undoable.</p></details>
-      <details><summary>Is the editor on this page the real one?</summary><p>No. It is a scripted miniature with drawn footage and four edits it knows how to do. It shows how the Director works, not how clever it is.</p></details>
+      <details><summary>Is the editor on this page the real one?</summary><p>No. It is a scripted miniature. The footage is real stock video, the timeline works, and it knows four edits. It plays without sound. It shows how the Director works, not how clever it is.</p></details>
       <details><summary>What isn’t there yet?</summary><p>RustCut is young. Playback renders through FFmpeg and can take a few seconds to start, and there is no motion tracking, stabilisation or project exchange with other editors yet. The <a href="https://github.com/Ashelycole1/RUSTCUT/blob/main/docs/capability-map.md">capability map</a> lists what works and what is planned.</p></details>
       <details><summary>Can I use any song?</summary><p>You can import any audio file, but the rights are yours to check. RustCut can search free libraries for you, records the licence of what it brings in, and writes a credits file with your export.</p></details>
     </div>
@@ -402,6 +399,7 @@
       <a href="https://github.com/Ashelycole1/RUSTCUT">Source code</a><a href="https://github.com/Ashelycole1/RUSTCUT/releases">Releases</a><a href="https://github.com/Ashelycole1/RUSTCUT/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/Ashelycole1/RUSTCUT/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/Ashelycole1/RUSTCUT/issues">Report a problem</a>
     </nav>
     <p>Open source under MIT or Apache-2.0. This page uses no cookies, no analytics and no outside requests. RustCut is an original, independent project, not affiliated with any other video editor.</p>
+    <p class="credit">Footage: <a href="https://www.pexels.com/">Pexels</a>, by lux werk, Daniel Narinian, Kindel Media, Daniel Torobekov and ArtHouse Studio, who have no connection to RustCut.</p>
   </div>
 </footer>
 </body>
