@@ -558,7 +558,8 @@ pub fn review_project(p: &Project) -> Vec<Finding> {
 pub fn review_render(p: &Project, file: &Path) -> (Vec<Finding>, serde_json::Value) {
     let mut out = vec![];
     let mut metrics = serde_json::json!({});
-    match cm_analysis::loudness(file) {
+    let (loudness, blacks) = cm_analysis::review(file, 0.25);
+    match loudness {
         Ok(l) => {
             metrics["integrated_lufs"] = l.integrated.into();
             metrics["true_peak_dbtp"] = l.true_peak.into();
@@ -596,33 +597,31 @@ pub fn review_render(p: &Project, file: &Path) -> (Vec<Finding>, serde_json::Val
             "".into(),
         )),
     }
-    if let Ok(blacks) = cm_analysis::black_frames(file, 0.25) {
-        for b in blacks.iter().take(5) {
-            let mut x = f(
-                "black_frames",
-                Severity::Warn,
-                "visual",
-                format!("Black from {:.2}s to {:.2}s.", b.start, b.end),
-                "Close the gap or check clip ranges; fade-to-black at the very end is fine.".into(),
-            );
-            x.time = Some(b.start);
-            if b.start < 0.1 || (p.duration().as_f64() - b.end).abs() < 0.2 {
-                x.severity = Severity::Info;
-            }
-            // Black the editor put there on purpose: a color card (title on black,
-            // a silence beat) covering most of the range.
-            let covered: f64 = p
-                .tracks
-                .iter()
-                .flat_map(|t| &t.clips)
-                .filter(|c| matches!(c.source, ClipSource::Color { .. }))
-                .map(|c| (c.end().as_f64().min(b.end) - c.start.as_f64().max(b.start)).max(0.0))
-                .sum();
-            if covered >= 0.8 * (b.end - b.start) {
-                continue;
-            }
-            out.push(x);
+    for b in blacks.iter().take(5) {
+        let mut x = f(
+            "black_frames",
+            Severity::Warn,
+            "visual",
+            format!("Black from {:.2}s to {:.2}s.", b.start, b.end),
+            "Close the gap or check clip ranges; fade-to-black at the very end is fine.".into(),
+        );
+        x.time = Some(b.start);
+        if b.start < 0.1 || (p.duration().as_f64() - b.end).abs() < 0.2 {
+            x.severity = Severity::Info;
         }
+        // Black the editor put there on purpose: a color card (title on black,
+        // a silence beat) covering most of the range.
+        let covered: f64 = p
+            .tracks
+            .iter()
+            .flat_map(|t| &t.clips)
+            .filter(|c| matches!(c.source, ClipSource::Color { .. }))
+            .map(|c| (c.end().as_f64().min(b.end) - c.start.as_f64().max(b.start)).max(0.0))
+            .sum();
+        if covered >= 0.8 * (b.end - b.start) {
+            continue;
+        }
+        out.push(x);
     }
     (out, metrics)
 }
