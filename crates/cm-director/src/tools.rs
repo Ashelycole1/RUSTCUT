@@ -402,7 +402,7 @@ fn agent_view(p: &Project, look: &Look) -> R<Value> {
     let brief_asset: &[&str] = &["id", "name", "kind", "duration"];
     let tracks = p.tracks.iter().zip(sum["tracks"].as_array_mut().unwrap());
     for (t, out) in tracks {
-        let wanted = look.track.map_or(true, |id| id == t.id);
+        let wanted = look.track.unwrap_or(&t.id) == t.id;
         let clips = std::mem::take(out["clips"].as_array_mut().unwrap());
         let total = clips.len();
         let kept: Vec<Value> = t
@@ -411,8 +411,8 @@ fn agent_view(p: &Project, look: &Look) -> R<Value> {
             .zip(clips)
             .filter(|(c, _)| {
                 wanted
-                    && look.from.map_or(true, |a| c.end() > a)
-                    && look.to.map_or(true, |b| c.start < b)
+                    && c.end() > look.from.unwrap_or(Rational::ZERO)
+                    && c.start < look.to.unwrap_or(c.end())
             })
             .map(|(_, mut v)| {
                 slim(&mut v, look.brief.then_some(brief_clip));

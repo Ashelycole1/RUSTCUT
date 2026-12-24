@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod upload;
 
 use cm_director::agent::{self, Agent};
+use cm_director::chat::{self, Turn};
 use cm_director::Shared;
 use http::{json, respond, Request};
 use serde_json::{json, Value};
@@ -98,7 +99,8 @@ impl Server {
                 // Streamed to disk, not read into the request.
                 ("POST", "/api/upload") => {
                     let name = req.query.get("name").map(String::as_str).unwrap_or("");
-                    match upload::receive(&self.studio, &mut conn, name) {
+                    let purpose = req.query.get("purpose").map(String::as_str);
+                    match upload::receive(&self.studio, &mut conn, name, purpose) {
                         Ok(v) => json(&mut s, 200, &v),
                         Err((c, e)) if conn.body_len() > 0 => return refuse(s, conn, c, e),
                         Err((c, e)) => json(&mut s, c, &json!({"error": e})),
@@ -545,12 +547,7 @@ impl Server {
             }
             ("POST", "/api/agent") => {
                 let v = req.json().map_err(bad)?;
-                let msg = v["message"]
-                    .as_str()
-                    .filter(|m| !m.trim().is_empty())
-                    .ok_or_else(|| bad("message required".into()))?
-                    .to_string();
-                self.start_agent(msg)
+                self.start_agent(Turn::parse(st, &v).map_err(bad)?)
             }
             ("POST", "/api/agent/stop") => {
                 self.agent_cancel.store(true, Ordering::Relaxed);
@@ -563,6 +560,7 @@ impl Server {
                 if let Some(a) = self.agent.lock().unwrap().as_mut() {
                     a.reset();
                 }
+                chat::clear_history(st).map_err(|e| (500, e))?;
                 Ok(json!({"ok": true}))
             }
             ("POST", "/api/demo") => {
@@ -575,6 +573,7 @@ impl Server {
                 });
                 Ok(json!({"ok": true, "started": true}))
             }
+            ("GET", "/api/agent/history") => chat::history(st).map_err(|e| (409, e)),
             ("GET", "/api/agent") => Ok(
                 json!({"busy": self.agent_busy.load(Ordering::Relaxed), "key": agent::key_status(&st.root)}),
             ),
@@ -582,7 +581,7 @@ impl Server {
         }
     }
 
-    fn start_agent(&self, msg: String) -> Result<Value, (u16, String)> {
+    fn start_agent(&self, turn: Turn) -> Result<Value, (u16, String)> {
         if self.agent_busy.swap(true, Ordering::SeqCst) {
             return Err((409, "the agent is already working; stop it or wait".into()));
         }
@@ -608,8 +607,8 @@ impl Server {
             let mut a = agent;
             studio
                 .bus
-                .emit(json!({"type": "agent", "kind": "user", "text": msg}));
-            let _ = a.run(&studio, &msg, &cancel);
+                .emit(json!({"type": "agent", "kind": "user", "text": turn.text, "attachments": turn.attachments}));
+            let _ = a.run_turn(&studio, &turn, &cancel);
             let mut g = slot.lock().unwrap();
             if g.is_none() {
                 *g = Some(a); // unless settings replaced it meanwhile

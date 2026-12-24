@@ -233,7 +233,8 @@ pub fn openai_request(body: &Value, p: &Provider) -> Value {
                             images.extend(imgs);
                         }
                         Some("text") => parts.push(json!({"type": "text", "text": b["text"]})),
-                        Some("image") => images.extend(image_part(b)),
+                        // Kept in order, so a picture stays next to its description.
+                        Some("image") => parts.extend(image_part(b)),
                         _ => {}
                     }
                 }

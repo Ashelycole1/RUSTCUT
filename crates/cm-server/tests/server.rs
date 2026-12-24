@@ -511,3 +511,68 @@ fn an_upload_is_imported_and_never_overwrites_a_file() {
         "{paths:?}"
     );
 }
+
+#[test]
+fn chat_uploads_are_attachments_and_bad_messages_are_refused() {
+    let (port, dir) = start();
+    let (code, v) = call(port, "GET", "/api/agent/history", None);
+    assert_eq!(code, 409);
+    assert!(v["error"].as_str().unwrap().contains("No project is open"));
+    let pdir = dir.path().join("proj");
+    call(
+        port,
+        "POST",
+        "/api/tools/project_create",
+        Some(json!({"name": "C", "dir": pdir})),
+    );
+    let r = upload(port, "..%2f..%2fidea.md&purpose=chat", "", 5, b"hello");
+    assert!(r.starts_with("HTTP/1.1 200"), "{r}");
+    let v: Value = serde_json::from_str(r.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+    let a = &v["attachment"];
+    assert_eq!(
+        (a["name"].as_str(), a["kind"].as_str(), a["size"].as_u64()),
+        (Some("idea.md"), Some("text"), Some(5))
+    );
+    let shown = raw(
+        port,
+        &format!(
+            "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n",
+            a["url"].as_str().unwrap()
+        ),
+    );
+    assert!(shown.ends_with("hello"), "{shown}");
+    assert!(!pdir.join("media").join("idea.md").exists());
+
+    let r = upload(port, "x.html&purpose=chat", "", 1, b"x");
+    assert!(
+        r.starts_with("HTTP/1.1 415") && r.contains("Attach an image"),
+        "{r}"
+    );
+    let r = upload(port, "x.md&purpose=other", "", 1, b"x");
+    assert!(r.starts_with("HTTP/1.1 400"), "{r}");
+    let r = upload(
+        port,
+        "x.md&purpose=chat",
+        "Origin: https://evil.example\r\n",
+        1,
+        b"x",
+    );
+    assert!(r.starts_with("HTTP/1.1 403"), "{r}");
+
+    // Checked before any model is asked, so no key is needed here.
+    for bad in [
+        json!({"message": ""}),
+        json!({"message": "m", "attachments": [{"id": "att_00000000"}]}),
+        json!({"message": "m", "attachments": [{"id": "../../x"}]}),
+    ] {
+        assert_eq!(call(port, "POST", "/api/agent", Some(bad)).0, 400);
+    }
+    assert_eq!(
+        call(port, "GET", "/api/agent/history", None).1,
+        json!({"messages": []})
+    );
+    assert_eq!(
+        call(port, "POST", "/api/agent/reset", Some(json!({}))).0,
+        200
+    );
+}

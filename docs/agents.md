@@ -123,7 +123,9 @@ writes.
 | `GET /files/<path>` | Project files (range requests supported), confined to the project folder |
 | `GET /api/events?client=editor` | Server-sent events (below) |
 | `GET/POST /api/settings` | Key status (never the key) and model. POST `{anthropic_api_key}` or `{model}` |
-| `POST /api/agent {message}` | Start the built-in director. `/api/agent/stop`, `/api/agent/reset` |
+| `POST /api/upload?name=<file>&purpose=chat` | The same, for something to show the director: an image, video, audio, `.txt` or `.md` file. Kept in `<project>/.cinemind/chat/`, not added to the assets. Returns `{attachment: {id, name, kind, size, url, thumbnail?, duration?}}` |
+| `POST /api/agent {message, attachments?, context?}` | Start the built-in director. `attachments` is a list of `{id}` (uploaded for chat), `{asset_id}` or `{url}`, at most 10; `context` is `{playhead?, selection?: [clip ids], range?: [a, b]}`. `/api/agent/stop`, `/api/agent/reset` (also clears the history) |
+| `GET /api/agent/history` | `{messages: [{role, text, attachments, at}]}`: the project's conversation, the last 200 messages |
 | `POST /api/demo` | Build the demo project in the background |
 
 ## Events

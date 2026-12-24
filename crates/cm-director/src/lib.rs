@@ -8,6 +8,7 @@
 pub mod agent;
 pub mod args;
 pub mod batch;
+pub mod chat;
 pub mod providers;
 pub mod reference;
 pub mod reveal;

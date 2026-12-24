@@ -6,6 +6,7 @@
 //! or script placed there could act as the editor.
 
 use crate::http::Conn;
+use cm_director::chat;
 use cm_director::tools::MEDIA_EXT;
 use cm_director::Studio;
 use serde_json::{json, Value};
@@ -87,13 +88,27 @@ impl Drop for Temp {
     }
 }
 
-/// Receive the body, then import it. Answers like the `assets_import` tool.
-pub fn receive(st: &Studio, conn: &mut Conn, name: &str) -> Result<Value, Fail> {
+/// Receive the body and put it where it belongs. For the project (the default)
+/// it is imported and this answers like the `assets_import` tool; with
+/// `purpose=chat` it becomes an attachment for the director, not an asset.
+pub fn receive(
+    st: &Studio,
+    conn: &mut Conn,
+    name: &str,
+    purpose: Option<&str>,
+) -> Result<Value, Fail> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let disk = |e: std::io::Error| (500, format!("cannot store the upload: {e}"));
     let name = safe_name(name);
+    let chat = match purpose {
+        None | Some("" | "media") => false,
+        Some("chat") => true,
+        Some(p) => return Err((400, format!("purpose '{p}': leave it out, or use chat"))),
+    };
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-    if !ext.is_some_and(|e| MEDIA_EXT.contains(&e.as_str())) {
+    if chat {
+        chat::check_name(&name).map_err(|e| (415, e))?;
+    } else if !ext.is_some_and(|e| MEDIA_EXT.contains(&e.as_str())) {
         return Err((
             415,
             format!(
@@ -138,6 +153,10 @@ pub fn receive(st: &Studio, conn: &mut Conn, name: &str) -> Result<Value, Fail> 
             409,
             "another project was opened during the upload; send the file again".into(),
         ));
+    }
+    if chat {
+        let a = chat::store(st, &tmp, &name).map_err(|e| (400, e))?;
+        return Ok(json!({"attachment": a}));
     }
     let media = project.join("media");
     std::fs::create_dir_all(&media).map_err(disk)?;
