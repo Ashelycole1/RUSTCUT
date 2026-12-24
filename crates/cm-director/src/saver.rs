@@ -83,7 +83,10 @@ impl Saver {
 
     /// Save the open project, then put `make`'s in its place. When either step
     /// fails the open project stays.
-    pub fn switch(&self, make: impl FnOnce() -> Result<Workspace, String>) -> Result<(), String> {
+    pub fn switch(
+        &self,
+        make: impl FnOnce(Option<&Workspace>) -> Result<Workspace, String>,
+    ) -> Result<(), String> {
         let _io = lock(&self.inner.io);
         let mut g = lock(&self.inner.ws);
         if let Some(old) = g.as_mut() {
@@ -97,7 +100,7 @@ impl Saver {
                 }
             }
         }
-        *g = Some(make()?);
+        *g = Some(make(g.as_ref())?);
         lock(&self.inner.state).error = None;
         Ok(())
     }

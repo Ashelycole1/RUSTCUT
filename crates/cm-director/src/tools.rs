@@ -2786,7 +2786,7 @@ fn review_compare_reference(st: &Studio, v: &Value) -> R<Out> {
 fn skills_list(st: &Studio, _v: &Value) -> R<Out> {
     out(
         format!("{} skills", st.skills.len()),
-        serde_json::to_value(&st.skills).unwrap(),
+        serde_json::to_value(&*st.skills).unwrap(),
     )
 }
 
@@ -2917,6 +2917,7 @@ fn build_registry() -> Vec<Tool> {
         tool!("project_restore_version", "Restore a saved version (undoable).", obj(vec![("version", st("version id or prefix"), true)]), project_restore_version),
         tool!("project_diff_versions", "What changed between version a and b (or the current project).", obj(vec![("a", st("version id"), true), ("b", st("version id; default current"), false)]), project_diff_versions),
         tool!("project_apply_ops", "Expert escape hatch: apply raw Operations atomically (see the operation JSON schema).", obj(vec![("ops", arr("Operation objects", json!({"type": "object"})), true), ("label", st("history label"), false)]), project_apply_ops),
+        tool!("project_batch", "Run many tool calls in one go: far faster than one call at a time, one undo step, all or nothing by default. Use it whenever you know the next few edits. Later calls can use earlier results, e.g. {\"label\": \"rough cut\", \"calls\": [{\"tool\": \"timeline_add_clip\", \"args\": {\"asset_id\": \"a1\", \"duration\": 2}}, {\"tool\": \"fx_apply\", \"args\": {\"clip_ids\": [\"$0.clip_id\"], \"effect\": {\"type\": \"vignette\", \"strength\": 0.3}}}]}. End with project_inspect or review_contact_sheet to see the result in the same reply. Not for ui_*, export_*, undo or another batch.", crate::batch::schema(), crate::batch::project_batch),
         // assets
         tool!("assets_import", "Import media files or whole folders (video, audio, images). Probes, thumbnails and proxies them.", obj(vec![("paths", arr("Files or folders", json!({"type": "string"})), true)]), assets_import),
         tool!("assets_list", "List imported assets with ids, kinds, durations and analysis available.", obj(vec![]), assets_list),
@@ -3000,7 +3001,7 @@ fn build_registry() -> Vec<Tool> {
     ]
 }
 
-fn unknown_tool(name: &str) -> String {
+pub(crate) fn unknown_tool(name: &str) -> String {
     // Rank by shared words, so `history_undo` finds `project_undo`.
     let want: Vec<&str> = name.split('_').filter(|w| !w.is_empty()).collect();
     let mut close: Vec<(usize, &str)> = tools()

@@ -8,8 +8,9 @@ use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// The open project. Reading it is free; borrowing it mutably counts as a
@@ -69,9 +70,31 @@ pub struct Workspace {
     pub history: History,
     /// The revision that is on disk.
     pub(crate) saved: u64,
+    /// The batch that is editing right now, if any.
+    recorder: Option<Recorder>,
 }
 
+/// The project file's bytes at a revision.
+type Snapshot = (Vec<u8>, u64);
+
+/// Collects a batch's edits, to become one undo step or be taken back.
+struct Recorder {
+    id: u64,
+    atomic: bool,
+    steps: Vec<(Operation, Operation)>, // (forward, inverse)
+    /// Edits from just before an atomic batch that were not on disk yet.
+    before: Option<Snapshot>,
+}
+
+/// How long an edit waits for a batch from someone else to finish.
+pub const BATCH_WAIT: Duration = Duration::from_secs(10);
+const BATCH_BUSY: &str =
+    "An agent is in the middle of a batch of edits, so nothing was changed. Try again in a moment.";
+
 impl Workspace {
+    fn busy_for(&self, batch: Option<u64>) -> bool {
+        self.recorder.as_ref().is_some_and(|r| Some(r.id) != batch)
+    }
     fn new(dir: PathBuf, file: PathBuf, project: Project) -> Self {
         Workspace {
             dir,
@@ -79,10 +102,15 @@ impl Workspace {
             project: Tracked::new(project),
             history: History::default(),
             saved: 0,
+            recorder: None,
         }
     }
-    /// The file's new contents and their revision, when they are not on disk yet.
-    pub(crate) fn unsaved(&self) -> Result<Option<(Vec<u8>, u64)>, String> {
+    /// The file's new contents and their revision, when they are not on disk
+    /// yet. An atomic batch reaches the disk whole or not at all.
+    pub(crate) fn unsaved(&self) -> Result<Option<Snapshot>, String> {
+        if let Some(r) = self.recorder.as_ref().filter(|r| r.atomic) {
+            return Ok(r.before.clone().filter(|(_, rev)| *rev != self.saved));
+        }
         let rev = self.project.revision();
         if rev == self.saved {
             return Ok(None);
@@ -208,17 +236,28 @@ impl UiBridge {
 pub struct Studio {
     pub ws: Arc<Mutex<Option<Workspace>>>,
     pub bus: Arc<Bus>,
-    pub ui: UiBridge,
-    pub skills: Vec<cm_skills::Skill>,
+    pub ui: Arc<UiBridge>,
+    pub skills: Arc<Vec<cm_skills::Skill>>,
     /// Where new projects are created.
     pub root: PathBuf,
     pub fonts_dir: Option<PathBuf>,
     /// Last search hits, so agents can fetch by `provider:id`.
-    pub hits: Mutex<HashMap<String, cm_assets::Hit>>,
+    pub hits: Arc<Mutex<HashMap<String, cm_assets::Hit>>>,
     /// Background media jobs (proxies) by asset id.
-    pub jobs: Mutex<HashMap<String, std::thread::JoinHandle<()>>>,
-    saver: Saver,
+    pub jobs: Arc<Mutex<HashMap<String, std::thread::JoinHandle<()>>>>,
+    saver: Arc<Saver>,
+    /// Signalled, with `ws`, when a batch ends.
+    batch_over: Arc<Condvar>,
+    /// Set on the view of the studio that a batch's calls run on.
+    batch: Option<BatchView>,
     me: std::sync::Weak<Studio>,
+}
+
+struct BatchView {
+    id: u64,
+    atomic: bool,
+    /// The batch opened or created a project.
+    switched: AtomicBool,
 }
 
 pub type Shared = Arc<Studio>;
@@ -236,15 +275,17 @@ impl Studio {
         let bus = Arc::new(Bus::default());
         Arc::new_cyclic(|me| Studio {
             me: me.clone(),
-            saver: Saver::new(ws.clone(), bus.clone()),
-            jobs: Mutex::new(HashMap::new()),
+            saver: Arc::new(Saver::new(ws.clone(), bus.clone())),
+            batch_over: Arc::default(),
+            batch: None,
+            jobs: Arc::default(),
             ws,
             bus,
-            ui: UiBridge::default(),
-            skills: cm_skills::load(Some(&skills_dir)),
+            ui: Arc::default(),
+            skills: Arc::new(cm_skills::load(Some(&skills_dir))),
             root,
             fonts_dir: fonts,
-            hits: Mutex::new(HashMap::new()),
+            hits: Arc::default(),
         })
     }
 
@@ -302,7 +343,7 @@ impl Studio {
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
         // Loaded after the open project is saved: it may be the same file.
-        self.saver.switch(|| {
+        self.switch(|| {
             let project = load(&file)?;
             Ok(Workspace::new(dir, file, project))
         })?;
@@ -346,7 +387,7 @@ impl Studio {
         }
         let project = Project::new(name, settings);
         let file = dir.join(format!("{slug}.cinemind.json"));
-        self.saver.switch(|| {
+        self.switch(|| {
             save(&project, &file)?;
             Ok(Workspace::new(dir.clone(), file, project))
         })?;
@@ -354,12 +395,65 @@ impl Studio {
         Ok(dir)
     }
 
-    /// Run `f` with the open workspace. A change to the project is saved soon after.
+    /// Save the open project and put another in its place.
+    fn switch(&self, make: impl FnOnce() -> Result<Workspace, String>) -> Result<(), String> {
+        drop(self.when_free()?);
+        let mine = self.batch.as_ref().map(|b| b.id);
+        self.saver.switch(|old| {
+            if old.is_some_and(|w| w.busy_for(mine)) {
+                return Err(BATCH_BUSY.into());
+            }
+            let mut ws = make()?;
+            if let Some(b) = &self.batch {
+                b.switched.store(true, Ordering::Relaxed);
+                ws.recorder = Some(Recorder {
+                    id: b.id,
+                    atomic: b.atomic,
+                    steps: vec![],
+                    before: None,
+                });
+            }
+            Ok(ws)
+        })
+    }
+
+    /// The workspace, once no batch from someone else is editing it.
+    fn when_free(&self) -> Result<MutexGuard<'_, Option<Workspace>>, String> {
+        let mine = self.batch.as_ref().map(|b| b.id);
+        let (g, late) = self
+            .batch_over
+            .wait_timeout_while(self.ws.lock().unwrap(), BATCH_WAIT, |w| {
+                w.as_ref().is_some_and(|w| w.busy_for(mine))
+            })
+            .unwrap();
+        if late.timed_out() {
+            return Err(BATCH_BUSY.into());
+        }
+        Ok(g)
+    }
+
+    /// Run `f` with the open workspace. A change to the project is saved soon
+    /// after. Edits go through [`Studio::edit`] or [`Studio::apply`] instead.
     pub fn with<T>(
         &self,
         f: impl FnOnce(&mut Workspace) -> Result<T, String>,
     ) -> Result<T, String> {
-        let mut g = self.ws.lock().unwrap();
+        self.run(self.ws.lock().unwrap(), f)
+    }
+
+    /// [`Studio::with`] for edits: waits for a batch from someone else to end.
+    pub fn edit<T>(
+        &self,
+        f: impl FnOnce(&mut Workspace) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.run(self.when_free()?, f)
+    }
+
+    fn run<T>(
+        &self,
+        mut g: MutexGuard<'_, Option<Workspace>>,
+        f: impl FnOnce(&mut Workspace) -> Result<T, String>,
+    ) -> Result<T, String> {
         let ws = g
             .as_mut()
             .ok_or("No project is open. Call project_create or project_open first.")?;
@@ -371,6 +465,46 @@ impl Studio {
             self.saver.mark();
         }
         r
+    }
+
+    /// Start a batch: edits made through the returned view are gathered into
+    /// one undo step, and edits from anywhere else wait until it ends.
+    pub(crate) fn begin_batch(&self, atomic: bool, label: &str) -> Result<Batch, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        if self.batch.is_some() {
+            return Err("batches do not nest".into());
+        }
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        if let Some(ws) = self.when_free()?.as_mut() {
+            ws.recorder = Some(Recorder {
+                id,
+                atomic,
+                steps: vec![],
+                before: if atomic { ws.unsaved()? } else { None },
+            });
+        }
+        Ok(Batch {
+            label: label.into(),
+            open: true,
+            st: Studio {
+                ws: self.ws.clone(),
+                bus: self.bus.clone(),
+                ui: self.ui.clone(),
+                skills: self.skills.clone(),
+                root: self.root.clone(),
+                fonts_dir: self.fonts_dir.clone(),
+                hits: self.hits.clone(),
+                jobs: self.jobs.clone(),
+                saver: self.saver.clone(),
+                batch_over: self.batch_over.clone(),
+                batch: Some(BatchView {
+                    id,
+                    atomic,
+                    switched: AtomicBool::new(false),
+                }),
+                me: self.me.clone(), // background jobs outlive the batch
+            },
+        })
     }
 
     /// Write any unsaved edits now. Edits are otherwise saved in the background
@@ -387,7 +521,12 @@ impl Studio {
     /// Apply an operation through history, save, and broadcast.
     pub fn apply(&self, op: Operation) -> Result<(), String> {
         let label = op.label();
-        self.with(|ws| {
+        self.edit(|ws| {
+            if let Some(r) = &mut ws.recorder {
+                let inverse = op.apply(&mut ws.project).map_err(|e| e.to_string())?;
+                r.steps.push((op, inverse));
+                return Ok(());
+            }
             ws.history
                 .apply(&mut ws.project, op)
                 .map_err(|e| e.to_string())
@@ -407,8 +546,15 @@ impl Studio {
         })
     }
 
-    /// Broadcast that the project changed.
+    /// Broadcast that the project changed. A batch does it once, when it ends.
     pub fn changed(&self, why: &str) {
+        if self.batch.is_some() {
+            return;
+        }
+        self.announce(why);
+    }
+
+    fn announce(&self, why: &str) {
         if self.bus.subscribers() == 0 {
             return;
         }
@@ -422,5 +568,73 @@ impl Studio {
             return;
         }
         self.bus.emit(json!({"type": "activity", "tool": tool, "args": args, "summary": summary, "ok": ok, "actor": actor, "at": chrono::Utc::now().to_rfc3339()}));
+    }
+}
+
+/// A running batch. Dropped without an answer (a tool panicked), it ends the
+/// way a failed call would, so other editors are never locked out.
+pub(crate) struct Batch {
+    st: Studio,
+    label: String,
+    open: bool,
+}
+
+impl Batch {
+    /// The studio the batch's calls run on.
+    pub fn studio(&self) -> &Studio {
+        &self.st
+    }
+
+    /// Keep the edits as one undo step.
+    pub fn commit(mut self) -> Result<(), String> {
+        self.end(true)
+    }
+
+    /// Take every edit back.
+    pub fn rollback(mut self) -> Result<(), String> {
+        self.end(false)
+    }
+
+    fn end(&mut self, keep: bool) -> Result<(), String> {
+        self.open = false;
+        let view = self.st.batch.as_ref().expect("a batch view");
+        let mut g = self.st.ws.lock().unwrap_or_else(|e| e.into_inner());
+        let mut edits = 0;
+        let mut r = Ok(());
+        if let Some(ws) = g.as_mut().filter(|w| !w.busy_for(Some(view.id))) {
+            let steps = ws.recorder.take().map(|r| r.steps).unwrap_or_default();
+            edits = steps.len();
+            if keep && edits > 0 {
+                let (forward, mut inverse): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
+                inverse.reverse();
+                let named = |ops| Operation::Batch {
+                    label: self.label.clone(),
+                    ops,
+                };
+                ws.history.record(named(forward), named(inverse));
+            } else {
+                for (_, inverse) in steps.iter().rev() {
+                    if let Err(e) = inverse.apply(&mut ws.project) {
+                        r = Err(format!("The batch failed and could not be fully rolled back: {e}. Check project_inspect."));
+                    }
+                }
+            }
+        }
+        drop(g);
+        self.st.batch_over.notify_all();
+        self.st.saver.mark();
+        if edits > 0 || view.switched.load(Ordering::Relaxed) {
+            self.st.announce(&self.label);
+        }
+        r
+    }
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        if self.open {
+            let keep = !self.st.batch.as_ref().is_some_and(|b| b.atomic);
+            let _ = self.end(keep);
+        }
     }
 }
