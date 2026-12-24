@@ -3,6 +3,7 @@
 //! range-aware so preview frames only decode the clips they need.
 
 use crate::ass::AssBuilder;
+use crate::encoder::{self, Encoder};
 use crate::ffmpeg::{self, filter_path, MediaError, MediaResult};
 use crate::fx;
 use cm_core::*;
@@ -82,11 +83,14 @@ pub struct RenderResult {
     pub width: u32,
     pub height: u32,
     pub seconds_taken: f64,
+    /// Integrated loudness of the finished file, when the render measured it
+    /// (exports with loudness normalisation do).
+    pub lufs: Option<f64>,
 }
 
 /// Bump whenever a change to this crate alters the pixels or samples a render
 /// produces: cached renders made by an older renderer are then never served.
-pub const RENDERER_VERSION: u32 = 3;
+pub const RENDERER_VERSION: u32 = 4;
 
 /// A filter graph under construction, with everything it reads from disk.
 #[derive(Default)]
@@ -183,6 +187,11 @@ struct Seg<'a> {
     clip: Option<&'a Clip>,
     trans: Option<(&'static str, Rational)>,
 }
+
+/// A clip that is heard: role, track, clip, file.
+type Sound<'a> = (String, &'a Track, &'a Clip, &'a Asset);
+/// Graph labels to sum, by role.
+type Buses = std::collections::BTreeMap<String, Vec<String>>;
 
 struct Ctx<'a> {
     p: &'a Project,
@@ -407,7 +416,12 @@ impl Ctx<'_> {
                 g.files.push(PathBuf::from(path));
             }
             if let Some(chain) = fx::video_chain(e, clip_dur, fps.as_f64(), w, h) {
-                let chain = chain.replace("in_time", &format!("(in_time+{:.6})", offset.max(0.0)));
+                // Animation runs on the clip's clock, wherever the range starts.
+                let mut chain =
+                    chain.replace("in_time", &format!("(in_time+{:.6})", offset.max(0.0)));
+                if matches!(e, Effect::Shake { .. }) {
+                    chain = chain.replace("(t*", &format!("((t+{offset:.6})*"));
+                }
                 let out = g.lbl("e");
                 if chain.contains("[lka]") {
                     let (a1, b1, c1) = (g.lbl("lk"), g.lbl("lk"), g.lbl("lk"));
@@ -748,10 +762,9 @@ impl Ctx<'_> {
         Ok(format!("[{out}]"))
     }
 
-    /// Mixed stereo audio for `[r0, r1)`.
-    fn audio(&self, g: &mut G, r0: Rational, r1: Rational, loudnorm: bool) -> MediaResult<String> {
-        let d = (r1 - r0).as_f64();
-        let mut buses: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    /// Every clip that is heard during `[r0, r1)`, with the role its track plays.
+    fn sounds(&self, r0: Rational, r1: Rational) -> Vec<Sound<'_>> {
+        let mut v = vec![];
         for track in &self.p.tracks {
             if track.muted || track.kind == TrackKind::Text {
                 continue;
@@ -770,90 +783,106 @@ impl Ctx<'_> {
                 let Some(asset) = self.p.assets.get(asset_id) else {
                     continue;
                 };
-                if !asset.has_audio || asset.kind == AssetKind::Image {
-                    continue;
+                if asset.has_audio && asset.kind != AssetKind::Image {
+                    v.push((role.clone(), track, c, asset));
                 }
-                let a = c.start.max(r0);
-                let b = c.end().min(r1);
-                let len = (b - a).as_f64();
-                let sp = c.speed;
-                let off = (a - c.start).as_f64();
-                let sdur = len * sp;
-                let s0 = if c.reverse {
-                    c.source_out().as_f64() - (b - c.start).as_f64() * sp
-                } else {
-                    c.source_in().as_f64() + off * sp
-                };
-                let path = resolve(self.dir, &asset.path);
-                let i = g.input(vec![
-                    "-vn".into(),
-                    "-ss".into(),
-                    format!("{:.6}", s0.max(0.0)),
-                    "-t".into(),
-                    format!("{:.6}", sdur + 0.1),
-                    "-i".into(),
-                    path.to_string_lossy().into(),
-                ]);
-                let mut f = vec![
-                    format!("[{i}:a]asetpts=PTS-STARTPTS"),
-                    "aresample=48000".into(),
-                    "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
-                ];
-                if c.reverse {
-                    f.push(format!("atrim=0:{sdur:.6},areverse"));
-                }
-                f.extend(atempo_chain(sp));
-                for e in &c.effects {
-                    if let Some(ch) = fx::audio_chain(e) {
-                        f.push(ch);
-                    }
-                }
-                let gain = track.gain_db + c.gain_db;
-                let gk: Vec<&Keyframe> = c
-                    .keyframes
-                    .iter()
-                    .filter(|k| k.property == "gain_db")
-                    .collect();
-                if !gk.is_empty() {
-                    let e = kf_expr(&gk, &format!("(t+{off:.6})"), 0.0);
-                    f.push(format!("volume='pow(10,({gain:.3}+{e})/20)':eval=frame"));
-                } else if gain.abs() > 1e-3 {
-                    f.push(format!("volume={gain:.3}dB"));
-                }
-                // Explicit fades, plus 8 ms anti-click ramps at every edit point.
-                // They run on the clip's own clock, so a range that starts in the
-                // middle of a fade carries on from there.
-                let dur = c.duration.as_f64();
-                let fi = c.fade_in.as_f64().max(0.008);
-                let fo = c.fade_out.as_f64().max(0.008).min(dur);
-                f.push(format!("apad,atrim=0:{len:.6}"));
-                let (fade_in, fade_out) = (off < fi, off + len > dur - fo);
-                if fade_in || fade_out {
-                    f.push(format!("asetpts=PTS+{off:.6}/TB"));
-                    if fade_in {
-                        f.push(format!("afade=t=in:st=0:d={fi:.6}"));
-                    }
-                    if fade_out {
-                        f.push(format!("afade=t=out:st={:.6}:d={fo:.6}", dur - fo));
-                    }
-                    f.push("asetpts=PTS-STARTPTS".into());
-                }
-                let delay = ((a - r0).as_f64() * 1000.0).round() as i64;
-                if delay > 0 {
-                    f.push(format!("adelay={delay}:all=1"));
-                }
-                let l = g.lbl("a");
-                g.chain(format!("{}[{l}]", f.join(",")));
-                buses
-                    .entry(role.clone())
-                    .or_default()
-                    .push(format!("[{l}]"));
             }
         }
+        v
+    }
+
+    /// Mixed stereo audio for `[r0, r1)`.
+    fn audio(&self, g: &mut G, r0: Rational, r1: Rational, loudnorm: bool) -> MediaResult<String> {
+        let mut buses = Buses::new();
+        for s in self.sounds(r0, r1) {
+            let l = self.sound(g, &s, r0, r1);
+            buses.entry(s.0).or_default().push(l);
+        }
+        Ok(self.master(g, buses, (r1 - r0).as_f64(), loudnorm))
+    }
+
+    /// One clip's sound, treated and placed at its time in `[r0, r1)`.
+    fn sound(&self, g: &mut G, (_, track, c, asset): &Sound, r0: Rational, r1: Rational) -> String {
+        let a = c.start.max(r0);
+        let b = c.end().min(r1);
+        let len = (b - a).as_f64();
+        let sp = c.speed;
+        let off = (a - c.start).as_f64();
+        let sdur = len * sp;
+        let s0 = if c.reverse {
+            c.source_out().as_f64() - (b - c.start).as_f64() * sp
+        } else {
+            c.source_in().as_f64() + off * sp
+        };
+        let path = resolve(self.dir, &asset.path);
+        let i = g.input(vec![
+            "-vn".into(),
+            "-ss".into(),
+            format!("{:.6}", s0.max(0.0)),
+            "-t".into(),
+            format!("{:.6}", sdur + 0.1),
+            "-i".into(),
+            path.to_string_lossy().into(),
+        ]);
+        let mut f = vec![
+            format!("[{i}:a]asetpts=PTS-STARTPTS"),
+            "aresample=48000".into(),
+            "aformat=sample_fmts=fltp:channel_layouts=stereo".into(),
+        ];
+        if c.reverse {
+            f.push(format!("atrim=0:{sdur:.6},areverse"));
+        }
+        f.extend(atempo_chain(sp));
+        for e in &c.effects {
+            if let Some(ch) = fx::audio_chain(e) {
+                f.push(ch);
+            }
+        }
+        let gain = track.gain_db + c.gain_db;
+        let gk: Vec<&Keyframe> = c
+            .keyframes
+            .iter()
+            .filter(|k| k.property == "gain_db")
+            .collect();
+        if !gk.is_empty() {
+            let e = kf_expr(&gk, &format!("(t+{off:.6})"), 0.0);
+            f.push(format!("volume='pow(10,({gain:.3}+{e})/20)':eval=frame"));
+        } else if gain.abs() > 1e-3 {
+            f.push(format!("volume={gain:.3}dB"));
+        }
+        // Explicit fades, plus 8 ms anti-click ramps at every edit point.
+        // They run on the clip's own clock, so a range that starts in the
+        // middle of a fade carries on from there.
+        let dur = c.duration.as_f64();
+        let fi = c.fade_in.as_f64().max(0.008);
+        let fo = c.fade_out.as_f64().max(0.008).min(dur);
+        f.push(format!("apad,atrim=0:{len:.6}"));
+        let (fade_in, fade_out) = (off < fi, off + len > dur - fo);
+        if fade_in || fade_out {
+            f.push(format!("asetpts=PTS+{off:.6}/TB"));
+            if fade_in {
+                f.push(format!("afade=t=in:st=0:d={fi:.6}"));
+            }
+            if fade_out {
+                f.push(format!("afade=t=out:st={:.6}:d={fo:.6}", dur - fo));
+            }
+            f.push("asetpts=PTS-STARTPTS".into());
+        }
+        let delay = ((a - r0).as_f64() * 1000.0).round() as i64;
+        if delay > 0 {
+            f.push(format!("adelay={delay}:all=1"));
+        }
+        let l = g.lbl("a");
+        g.chain(format!("{}[{l}]", f.join(",")));
+        format!("[{l}]")
+    }
+
+    /// Mix the buses: sum each role, duck music under dialogue, normalise.
+    fn master(&self, g: &mut G, buses: Buses, d: f64, loudnorm: bool) -> String {
         if buses.is_empty() {
             let l = g.lbl("silence");
             g.chain(format!("anullsrc=r=48000:cl=stereo,atrim=0:{d:.6}[{l}]"));
-            return Ok(format!("[{l}]"));
+            return format!("[{l}]");
         }
         let mut mixed: std::collections::BTreeMap<String, String> = Default::default();
         for (role, ins) in buses {
@@ -900,9 +929,9 @@ impl Ctx<'_> {
                 "[{l}]loudnorm=I={:.1}:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false[{m}]",
                 self.p.settings.loudness_target
             ));
-            return Ok(format!("[{m}]"));
+            return format!("[{m}]");
         }
-        Ok(format!("[{l}]"))
+        format!("[{l}]")
     }
 }
 
@@ -959,14 +988,45 @@ struct Shot {
 
 /// Add the graph for `req` to `g`. Reads no media and writes nothing.
 fn plan(p: &Project, req: &RenderRequest, g: &mut G) -> MediaResult<Shot> {
-    plan_with(p, req, g, true)
+    plan_with(p, req, g, true, true)
 }
 
 /// `fast` allows the shortcuts for opaque pictures; without it every layer is
 /// composited in full. Both give the same picture, which the tests hold to.
-fn plan_with(p: &Project, req: &RenderRequest, g: &mut G, fast: bool) -> MediaResult<Shot> {
-    let total = p.duration();
-    let (r0, r1) = req.range.unwrap_or((Rational::ZERO, total));
+/// `sound` asks for the mix too, if this kind of output has one.
+fn plan_with(
+    p: &Project,
+    req: &RenderRequest,
+    g: &mut G,
+    fast: bool,
+    sound: bool,
+) -> MediaResult<Shot> {
+    let (r0, r1) = span(p, req)?;
+    let ctx = context(p, req);
+    let has_sound = !matches!(
+        req.kind,
+        Output::Frame
+            | Output::Video {
+                codec: Codec::Gif,
+                ..
+            }
+    );
+    Ok(Shot {
+        video: picture(&ctx, req, g, r0, r1, fast)?,
+        audio: if has_sound && sound {
+            Some(ctx.audio(g, r0, r1, req.loudnorm)?)
+        } else {
+            None
+        },
+        d: (r1 - r0).as_f64(),
+        w: ctx.w,
+        h: ctx.h,
+    })
+}
+
+/// The stretch of timeline a request covers.
+fn span(p: &Project, req: &RenderRequest) -> MediaResult<(Rational, Rational)> {
+    let (r0, r1) = req.range.unwrap_or((Rational::ZERO, p.duration()));
     let r1 = if matches!(req.kind, Output::Frame) {
         r0 + Rational::from_frames(1, p.settings.fps)
     } else {
@@ -975,16 +1035,19 @@ fn plan_with(p: &Project, req: &RenderRequest, g: &mut G, fast: bool) -> MediaRe
     if r1 <= r0 {
         return Err(MediaError::Other("nothing to render: the timeline is empty or the range has zero length. Add clips with timeline.add_clip first.".into()));
     }
+    Ok((r0, r1))
+}
+
+fn context<'a>(p: &'a Project, req: &'a RenderRequest) -> Ctx<'a> {
     let scale = req.scale.clamp(0.05, 1.0);
     let w = even(p.settings.width as f64 * scale);
     let h = even(p.settings.height as f64 * scale);
-    let fps = p.settings.fps;
-    let ctx = Ctx {
+    Ctx {
         p,
         dir: &req.project_dir,
         w,
         h,
-        fps,
+        fps: p.settings.fps,
         // Proxies are 540p: good for any output whose short side is 600 px or less,
         // and they seek and decode several times faster than large originals.
         proxies: w.min(h) <= 600
@@ -996,7 +1059,19 @@ fn plan_with(p: &Project, req: &RenderRequest, g: &mut G, fast: bool) -> MediaRe
                 ..
             }
         ),
-    };
+    }
+}
+
+/// The composite picture for `[r0, r1)`, titles and captions included.
+fn picture(
+    ctx: &Ctx,
+    req: &RenderRequest,
+    g: &mut G,
+    r0: Rational,
+    r1: Rational,
+    fast: bool,
+) -> MediaResult<String> {
+    let (p, w, h, fps) = (ctx.p, ctx.w, ctx.h, ctx.fps);
     let d = (r1 - r0).as_f64();
     let mut layers: Vec<_> = p
         .tracks
@@ -1055,26 +1130,7 @@ fn plan_with(p: &Project, req: &RenderRequest, g: &mut G, fast: bool) -> MediaRe
         tail.push_str(",fps=15,split[ga][gb];[ga]palettegen=stats_mode=diff[gp];[gb][gp]paletteuse=dither=bayer:bayer_scale=4");
     }
     g.chain(format!("{tail}[{vout}]"));
-    let video_only = matches!(req.kind, Output::Frame)
-        || matches!(
-            req.kind,
-            Output::Video {
-                codec: Codec::Gif,
-                ..
-            }
-        );
-    let aout = if video_only {
-        None
-    } else {
-        Some(ctx.audio(g, r0, r1, req.loudnorm)?)
-    };
-    Ok(Shot {
-        video: format!("[{vout}]"),
-        audio: aout,
-        d,
-        w,
-        h,
-    })
+    Ok(format!("[{vout}]"))
 }
 
 /// Identity of a file's contents without reading them: size and time of change.
@@ -1198,145 +1254,96 @@ fn still_args(out: &Path) -> Vec<String> {
     a
 }
 
-/// The full FFmpeg argument list for `req`.
+/// Encoder options for the picture. Drafts use `draft`, everything else the
+/// software encoder of its codec.
+fn video_args(codec: Codec, quality: Quality, draft: Encoder) -> Vec<String> {
+    let (preset, crf) = match quality {
+        // x264's medium is its own default and visually transparent at CRF 17;
+        // slower presets cost ~2x for gains no viewer sees.
+        // Draft is for previews: ultrafast encodes ~5x faster than veryfast.
+        Quality::Draft => ("ultrafast", 26),
+        Quality::Standard => ("fast", 19),
+        Quality::High => ("medium", 17),
+    };
+    let text = match codec {
+        Codec::H264 if quality == Quality::Draft => draft.draft_args().join(" "),
+        Codec::H264 => {
+            format!("-c:v libx264 -preset {preset} -crf {crf} -pix_fmt yuv420p -profile:v high")
+        }
+        Codec::H265 => format!(
+            "-c:v libx265 -preset {preset} -crf {} -pix_fmt yuv420p -tag:v hvc1",
+            crf + 3
+        ),
+        Codec::Av1 => format!(
+            "-c:v libsvtav1 -preset 8 -crf {} -pix_fmt yuv420p",
+            crf + 10
+        ),
+        Codec::Vp9 => format!(
+            "-c:v libvpx-vp9 -b:v 0 -crf {} -row-mt 1 -pix_fmt yuv420p",
+            crf + 12
+        ),
+        Codec::Prores => "-c:v prores_ks -profile:v 3 -pix_fmt yuv422p10le".into(),
+        Codec::Gif => return vec![],
+    };
+    text.split(' ')
+        .chain("-colorspace bt709 -color_primaries bt709 -color_trc bt709".split(' '))
+        .map(String::from)
+        .collect()
+}
+
+/// Encoder options for the sound.
+fn audio_args(codec: Codec, quality: Quality) -> Vec<String> {
+    let text = match codec {
+        Codec::Gif => return vec![],
+        Codec::Prores => "-c:a pcm_s16le",
+        Codec::Vp9 => "-c:a libopus -b:a 160k",
+        _ if quality == Quality::High => "-c:a aac -b:a 320k",
+        _ => "-c:a aac -b:a 192k",
+    };
+    text.split(' ')
+        .chain(["-ar", "48000"])
+        .map(String::from)
+        .collect()
+}
+
+/// Options of the finished file: MP4 starts playing before it is all there.
+fn container_args(codec: Codec) -> Vec<String> {
+    match codec {
+        Codec::H264 | Codec::H265 | Codec::Av1 => {
+            ["-movflags", "+faststart"].map(String::from).into()
+        }
+        _ => vec![],
+    }
+}
+
+/// The full FFmpeg argument list for a request made in one process.
 fn build_args(
     p: &Project,
     req: &RenderRequest,
     g: &G,
     shot: &Shot,
+    draft: Encoder,
     tmp: &Path,
     temps: &mut Temps,
 ) -> MediaResult<Vec<String>> {
-    let (fps, d) = (p.settings.fps, shot.d);
     let mut args = graph_args(g, tmp, temps)?;
-    args.extend(["-map".into(), shot.video.clone()]);
-    if let Some(a) = &shot.audio {
-        args.extend(["-map".into(), a.clone()]);
+    for l in std::iter::once(&shot.video).chain(&shot.audio) {
+        args.extend(["-map".into(), l.clone()]);
     }
-    match &req.kind {
-        Output::Frame => {
-            args.extend(still_args(&req.output));
-            return Ok(args);
-        }
-        Output::Video { codec, quality } => {
-            let (preset, crf) = match quality {
-                // x264's medium is its own default and visually transparent at CRF 17;
-                // slower presets cost ~2x for gains no viewer sees.
-                // Draft is for previews: ultrafast encodes ~5x faster than veryfast.
-                Quality::Draft => ("ultrafast", 26),
-                Quality::Standard => ("fast", 19),
-                Quality::High => ("medium", 17),
-            };
-            args.extend(["-r".into(), fps.to_string(), "-t".into(), format!("{d:.6}")]);
-            let vc: Vec<String> = match codec {
-                Codec::H264 => vec![
-                    "-c:v",
-                    "libx264",
-                    "-preset",
-                    preset,
-                    "-crf",
-                    &crf.to_string(),
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-profile:v",
-                    "high",
-                    "-movflags",
-                    "+faststart",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-                Codec::H265 => vec![
-                    "-c:v",
-                    "libx265",
-                    "-preset",
-                    preset,
-                    "-crf",
-                    &(crf + 3).to_string(),
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-tag:v",
-                    "hvc1",
-                    "-movflags",
-                    "+faststart",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-                Codec::Av1 => vec![
-                    "-c:v",
-                    "libsvtav1",
-                    "-preset",
-                    "8",
-                    "-crf",
-                    &(crf + 10).to_string(),
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-movflags",
-                    "+faststart",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-                Codec::Vp9 => vec![
-                    "-c:v",
-                    "libvpx-vp9",
-                    "-b:v",
-                    "0",
-                    "-crf",
-                    &(crf + 12).to_string(),
-                    "-row-mt",
-                    "1",
-                    "-pix_fmt",
-                    "yuv420p",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-                Codec::Prores => vec![
-                    "-c:v",
-                    "prores_ks",
-                    "-profile:v",
-                    "3",
-                    "-pix_fmt",
-                    "yuv422p10le",
-                ]
-                .into_iter()
-                .map(String::from)
-                .collect(),
-                Codec::Gif => vec![],
-            };
-            if *codec != Codec::Gif {
-                args.extend(vc);
-                args.extend(
-                    [
-                        "-colorspace",
-                        "bt709",
-                        "-color_primaries",
-                        "bt709",
-                        "-color_trc",
-                        "bt709",
-                    ]
-                    .map(String::from),
-                );
-                let ac: Vec<&str> = match codec {
-                    Codec::Prores => vec!["-c:a", "pcm_s16le"],
-                    Codec::Vp9 => vec!["-c:a", "libopus", "-b:a", "160k"],
-                    _ => vec![
-                        "-c:a",
-                        "aac",
-                        "-b:a",
-                        if *quality == Quality::High {
-                            "320k"
-                        } else {
-                            "192k"
-                        },
-                    ],
-                };
-                args.extend(ac.into_iter().map(String::from));
-                args.extend(["-ar".into(), "48000".into()]);
-            }
-        }
+    let Output::Video { codec, quality } = req.kind else {
+        args.extend(still_args(&req.output));
+        return Ok(args);
+    };
+    args.extend([
+        "-r".into(),
+        p.settings.fps.to_string(),
+        "-t".into(),
+        format!("{:.6}", shot.d),
+    ]);
+    args.extend(video_args(codec, quality, draft));
+    if shot.audio.is_some() {
+        args.extend(audio_args(codec, quality));
+        args.extend(container_args(codec));
     }
     args.push(req.output.to_string_lossy().into());
     Ok(args)
@@ -1350,16 +1357,282 @@ pub fn render(p: &Project, req: &RenderRequest) -> MediaResult<RenderResult> {
     if let Some(parent) = req.output.parent() {
         std::fs::create_dir_all(parent)?;
     }
+    let lufs = match &req.kind {
+        Output::Video { codec, quality } if *codec != Codec::Gif => {
+            let pieces = pieces(p, req)?;
+            // A normalised export measures its sound before writing the file, so
+            // the level can be corrected on the way instead of in a second pass.
+            let measured = req.loudnorm && *quality != Quality::Draft;
+            let (r0, r1) = span(p, req)?;
+            let crowded = context(p, req).sounds(r0, r1).len() > SOUNDS_PER_PROCESS;
+            let draft = |e| {
+                if pieces.len() > 1 || measured || crowded {
+                    render_apart(p, req, &pieces, e, &tmp)
+                } else {
+                    render_whole(p, req, e, &tmp).map(|()| None)
+                }
+            };
+            if *quality == Quality::Draft && *codec == Codec::H264 {
+                encoder::with_draft_encoder(draft)?
+            } else {
+                draft(Encoder::X264)?
+            }
+        }
+        _ => {
+            render_whole(p, req, Encoder::X264, &tmp)?;
+            None
+        }
+    };
+    let (r0, r1) = span(p, req)?;
+    let ctx = context(p, req);
+    Ok(RenderResult {
+        output: req.output.clone(),
+        duration: (r1 - r0).as_f64(),
+        width: ctx.w,
+        height: ctx.h,
+        seconds_taken: started.elapsed().as_secs_f64(),
+        lufs,
+    })
+}
+
+/// The whole request in one FFmpeg process.
+fn render_whole(p: &Project, req: &RenderRequest, e: Encoder, tmp: &Path) -> MediaResult<()> {
     let mut g = G::default();
     let shot = plan(p, req, &mut g)?;
     let mut temps = Temps::default();
-    ffmpeg::run(&build_args(p, req, &g, &shot, &tmp, &mut temps)?)?;
-    Ok(RenderResult {
-        output: req.output.clone(),
-        duration: shot.d,
-        width: shot.w,
-        height: shot.h,
-        seconds_taken: started.elapsed().as_secs_f64(),
+    ffmpeg::run(&build_args(p, req, &g, &shot, e, tmp, &mut temps)?).map(|_| ())
+}
+
+/// Clips one FFmpeg process may open. Every input costs a decoder and its frame
+/// buffers for the whole run (measured: 1.2 GB for 30 clips of 1080p), and
+/// Windows limits a command line to 32 000 characters.
+const SHOTS_PER_PROCESS: usize = 16;
+const SOUNDS_PER_PROCESS: usize = 80;
+
+/// Where to cut a request into pieces rendered separately, as `[start, end)`
+/// ranges of whole frames. Short ones stay whole: a second process and joining
+/// the pieces cost more than they save.
+fn pieces(p: &Project, req: &RenderRequest) -> MediaResult<Vec<(Rational, Rational)>> {
+    let (r0, r1) = span(p, req)?;
+    let (d, fps) = ((r1 - r0).as_f64(), p.settings.fps);
+    let shown = |t: &&Track| matches!(t.kind, TrackKind::Video | TrackKind::Overlay) && !t.hidden;
+    let shots = p
+        .tracks
+        .iter()
+        .filter(shown)
+        .flat_map(|t| &t.clips)
+        .filter(|c| c.asset_id().is_some() && c.start < r1 && c.end() > r0)
+        .count();
+    let by_shots = if shots > SHOTS_PER_PROCESS * 3 / 2 {
+        shots.div_ceil(SHOTS_PER_PROCESS)
+    } else {
+        1
+    };
+    // Measured on 60 s of cuts: two halves side by side take 0.75x the time of
+    // one process, three pieces 0.97x. Slower encoders already fill the machine.
+    let draft = context(p, req).draft;
+    let by_time = if draft && d >= 20.0 { 2 } else { 1 };
+    let n = by_shots.max(by_time).min((d / 2.0) as usize).max(1);
+    // A hard cut near the ideal place is where a join can show least.
+    let cuts: Vec<Rational> = p
+        .tracks
+        .iter()
+        .find(shown)
+        .map(|t| {
+            t.clips
+                .iter()
+                .filter(|c| c.transition_in.is_none())
+                .map(|c| c.start)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut v = vec![];
+    let mut at = r0;
+    for i in 1..n {
+        let ideal = d * i as f64 / n as f64;
+        let from = |c: &Rational| ((*c - r0).as_f64() - ideal).abs();
+        let place = cuts
+            .iter()
+            .filter(|c| from(c) < d / (4 * n) as f64)
+            .min_by(|a, b| from(a).total_cmp(&from(b)))
+            .map(|c| *c - r0)
+            .unwrap_or(Rational::from_secs_f64(ideal));
+        let next = r0 + place.snap_to_frame(fps);
+        if next > at {
+            v.push((at, next));
+            at = next;
+        }
+    }
+    v.push((at, r1));
+    Ok(v)
+}
+
+/// A folder for the parts of one render, deleted with everything in it.
+struct Workdir(PathBuf);
+
+impl Drop for Workdir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Make the picture in pieces, two at a time, with the sound beside them, then
+/// join them without encoding the picture again. Returns the loudness if
+/// the request asks for normalisation.
+fn render_apart(
+    p: &Project,
+    req: &RenderRequest,
+    pieces: &[(Rational, Rational)],
+    e: Encoder,
+    tmp: &Path,
+) -> MediaResult<Option<f64>> {
+    let Output::Video { codec, quality } = req.kind else {
+        return Err(MediaError::Other("only video is rendered in pieces".into()));
+    };
+    let dir = Workdir(temp_file(tmp, "render", "d"));
+    std::fs::create_dir_all(&dir.0)?;
+    let ext = codec.extension();
+    let sound = dir.0.join("sound.mka");
+    let list: Vec<(usize, (Rational, Rational))> = pieces.iter().copied().enumerate().collect();
+    let (heard, seen) = std::thread::scope(|sc| {
+        let heard = sc.spawn(|| render_sound(p, req, &dir.0, &sound));
+        let seen = crate::in_parallel_at_most(2, &list, |(i, range)| {
+            let req = RenderRequest {
+                range: Some(*range),
+                output: dir.0.join(format!("{i}.{ext}")),
+                ..req.clone()
+            };
+            let mut g = G::default();
+            let shot = plan_with(p, &req, &mut g, true, false)?;
+            let mut temps = Temps::default();
+            ffmpeg::run(&build_args(p, &req, &g, &shot, e, &dir.0, &mut temps)?)
+        });
+        let heard = heard
+            .join()
+            .unwrap_or_else(|e| std::panic::resume_unwind(e));
+        (heard, seen)
+    });
+    for s in seen {
+        s?;
+    }
+    let mut lufs = heard?;
+
+    let mut args: Vec<String> = vec!["-y".into()];
+    if pieces.len() > 1 {
+        let text: String = pieces
+            .iter()
+            .enumerate()
+            .map(|(i, (a, b))| format!("file '{i}.{ext}'\nduration {:.6}\n", (*b - *a).as_f64()))
+            .collect();
+        let f = dir.0.join("pieces.txt");
+        std::fs::write(&f, text)?;
+        args.extend(["-f".into(), "concat".into()]);
+        args.extend(["-i".into(), f.to_string_lossy().into()]);
+    } else {
+        let f = dir.0.join(format!("0.{ext}"));
+        args.extend(["-i".into(), f.to_string_lossy().into()]);
+    }
+    args.extend(["-i".into(), sound.to_string_lossy().into()]);
+    args.extend(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"].map(String::from));
+    // One loudnorm pass undershoots on short, dynamic edits. The mix has been
+    // measured, so land it on the target now, and measure what is written.
+    let off = lufs
+        .filter(|l| *l > -60.0)
+        .map(|l| p.settings.loudness_target - l)
+        .filter(|off| off.abs() > 0.1);
+    if let Some(off) = off {
+        args.extend([
+            "-af".into(),
+            format!(
+                "volume={off:.2}dB,alimiter=limit=0.84:level=false,{}",
+                crate::METER
+            ),
+        ]);
+    }
+    if codec == Codec::H265 {
+        args.extend(["-tag:v".into(), "hvc1".into()]);
+    }
+    args.extend(audio_args(codec, quality));
+    args.extend(container_args(codec));
+    args.push(req.output.to_string_lossy().into());
+    let log = ffmpeg::run(&args)?;
+    if off.is_some() {
+        lufs = crate::integrated_loudness(&log).or(lufs);
+    }
+    Ok(lufs)
+}
+
+/// The mix for a request as uncompressed audio, and its loudness if the request
+/// asks for normalisation. Crowded timelines are mixed in groups first: buses
+/// are plain sums, so summing the sums gives the same samples.
+fn render_sound(
+    p: &Project,
+    req: &RenderRequest,
+    dir: &Path,
+    out: &Path,
+) -> MediaResult<Option<f64>> {
+    const PCM: [&str; 4] = ["-c:a", "pcm_f32le", "-ar", "48000"];
+    let (r0, r1) = span(p, req)?;
+    let ctx = context(p, req);
+    let d = (r1 - r0).as_f64();
+    let sounds = ctx.sounds(r0, r1);
+    let mut g = G::default();
+    let mut temps = Temps::default();
+    let mix = if sounds.len() <= SOUNDS_PER_PROCESS {
+        ctx.audio(&mut g, r0, r1, req.loudnorm)?
+    } else {
+        let mut buses = Buses::new();
+        for (n, group) in sounds.chunks(SOUNDS_PER_PROCESS).enumerate() {
+            let first = group.iter().map(|s| s.2.start).min().unwrap_or(r0).max(r0);
+            let b = group.iter().map(|s| s.2.end()).max().unwrap_or(r1).min(r1);
+            // Whole milliseconds, which is what the delay filter counts in.
+            let ms = ((first - r0) * Rational::from_secs(1000)).floor_i64();
+            let a = r0 + Rational::new(ms, 1000);
+            let mut part = G::default();
+            let mut sums = Buses::new();
+            for s in group {
+                let l = ctx.sound(&mut part, s, a, b);
+                sums.entry(s.0.clone()).or_default().push(l);
+            }
+            let mut outs = vec![];
+            for (i, (role, ins)) in sums.into_iter().enumerate() {
+                let l = part.lbl("sum");
+                part.chain(format!(
+                    "{}amix=inputs={}:normalize=0:duration=longest[{l}]",
+                    ins.join(""),
+                    ins.len()
+                ));
+                let f = dir.join(format!("bus-{n}-{i}.mka"));
+                outs.extend(["-map".into(), format!("[{l}]")]);
+                outs.extend(PCM.map(String::from));
+                outs.push(f.to_string_lossy().into_owned());
+                let input = g.input(vec!["-i".into(), f.to_string_lossy().into()]);
+                let l = g.lbl("bus");
+                g.chain(format!("[{input}:a]adelay={ms}:all=1[{l}]"));
+                buses.entry(role).or_default().push(format!("[{l}]"));
+            }
+            let mut args = graph_args(&part, dir, &mut temps)?;
+            args.extend(outs);
+            ffmpeg::run(&args)?;
+        }
+        ctx.master(&mut g, buses, d, req.loudnorm)
+    };
+    let mix = if req.loudnorm {
+        let l = g.lbl("metered");
+        g.chain(format!("{mix}{}[{l}]", crate::METER));
+        format!("[{l}]")
+    } else {
+        mix
+    };
+    let mut args = graph_args(&g, dir, &mut temps)?;
+    args.extend(["-map".into(), mix, "-t".into(), format!("{d:.6}")]);
+    args.extend(PCM.map(String::from));
+    args.push(out.to_string_lossy().into());
+    let log = ffmpeg::run(&args)?;
+    Ok(if req.loudnorm {
+        crate::integrated_loudness(&log)
+    } else {
+        None
     })
 }
 
@@ -1438,7 +1711,7 @@ mod fast_path_tests {
             ..req
         };
         let mut g = G::default();
-        let shot = plan_with(p, &req, &mut g, fast).unwrap();
+        let shot = plan_with(p, &req, &mut g, fast, false).unwrap();
         // Compare what comes before the palette, not the dithered GIF.
         for c in &mut g.chains {
             if let Some(i) = c.find(",fps=15,split") {
@@ -1788,6 +2061,250 @@ mod fast_path_tests {
                 (whole - part).abs() < 0.15 * whole + 60.0,
                 "sound at {t} s: {part:.0} instead of {whole:.0}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod piece_tests {
+    use super::*;
+
+    fn r(s: f64) -> Rational {
+        Rational::from_secs_f64(s)
+    }
+
+    fn raw(f: &Path, args: &str) -> Vec<u8> {
+        let mut a = vec!["-i".to_string(), f.to_string_lossy().into()];
+        a.extend(args.split(' ').map(String::from));
+        a.push("-".into());
+        ffmpeg::run_stdout(&a).unwrap()
+    }
+
+    /// `n` shots of `len` seconds from two files, with a title over all of them.
+    fn cuts(dir: &Path, n: usize, len: f64) -> Project {
+        let mut p = Project::new("pieces", Settings::preset(Aspect::Landscape));
+        p.settings.width = 320;
+        p.settings.height = 180;
+        for (id, pat, hz) in [("a", "testsrc", 440), ("b", "gradient", 700)] {
+            let f = dir.join(format!("{id}.mp4"));
+            crate::generate_test_clip(&f, 6.0, 320, 180, pat, hz).unwrap();
+            let mut a = crate::probe(&f).unwrap();
+            a.id = id.into();
+            p.assets.insert(id.into(), a);
+        }
+        p.tracks[0].clips = (0..n)
+            .map(|i| {
+                let from = r((i % 4) as f64);
+                Clip::media(["a", "b"][i % 2], from, r(i as f64 * len), r(len))
+            })
+            .collect();
+        let title = TextSpec {
+            text: "Title".into(),
+            style: TextStyle::default(),
+        };
+        p.tracks[1].clips = vec![Clip::with_source(
+            ClipSource::Text(title),
+            r(0.0),
+            r(n as f64 * len),
+        )];
+        p
+    }
+
+    fn request(dir: &Path, quality: Quality, loudnorm: bool) -> RenderRequest {
+        RenderRequest {
+            range: None,
+            output: dir.join("out.mp4"),
+            kind: Output::Video {
+                codec: Codec::H264,
+                quality,
+            },
+            scale: 1.0,
+            loudnorm,
+            project_dir: dir.into(),
+            fonts_dir: None,
+        }
+    }
+
+    /// Rendered in pieces and joined, a video has the same frames at the same
+    /// times as one made in a single process, encoded with B-frames or without.
+    #[test]
+    fn pieces_join_into_the_same_video() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut p = cuts(dir, 25, 0.9);
+        // Things that run across the joins on their own clock.
+        p.tracks[0].clips[12].transition_in = Some(Transition {
+            kind: "dissolve".into(),
+            duration: r(0.6),
+        });
+        let mut long = Clip::with_source(
+            ClipSource::Color {
+                color: "#FF8000".into(),
+            },
+            r(2.0),
+            r(18.0),
+        );
+        long.transform.scale = 0.2;
+        long.transform.x = 0.3;
+        long.effects.push(Effect::Shake { intensity: 1.0 });
+        long.fade_out = r(16.0);
+        let mut over = Track::new(TrackKind::Overlay, "over");
+        over.clips.push(long);
+        p.tracks.push(over);
+
+        for quality in [Quality::Draft, Quality::Standard] {
+            let mut req = request(dir, quality, false);
+            let v = pieces(&p, &req).unwrap();
+            assert_eq!(v.len(), 2, "{v:?}");
+            assert_eq!((v[0].0, v[1].1), (Rational::ZERO, p.duration()));
+            assert_eq!(v[0].1, v[1].0);
+            assert_ne!(v[0].1, p.tracks[0].clips[12].start, "not in a transition");
+            let made = render(&p, &req).unwrap();
+            req.output = dir.join("whole.mp4");
+            render_whole(&p, &req, Encoder::X264, dir).unwrap();
+
+            let frames = "-map 0:v -vf scale=80:46 -pix_fmt gray -fps_mode passthrough -f rawvideo";
+            let (x, y) = (raw(&made.output, frames), raw(&req.output, frames));
+            let one = 80 * 46;
+            assert_eq!(
+                x.len() / one,
+                (p.duration().as_f64() * 30.0).round() as usize
+            );
+            assert_eq!(x.len(), y.len(), "{quality:?}");
+            for (i, (a, b)) in x.chunks(one).zip(y.chunks(one)).enumerate() {
+                let d: u64 = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+                let d = d as f64 / one as f64;
+                assert!(d < 4.0, "{quality:?} frame {i} differs by {d:.1}");
+            }
+            // Evenly spaced time stamps, joins included.
+            let log = ffmpeg::run(
+                &[
+                    "-i",
+                    made.output.to_str().unwrap(),
+                    "-map",
+                    "0:v",
+                    "-vf",
+                    "showinfo",
+                    "-f",
+                    "null",
+                    "-",
+                ]
+                .map(String::from),
+            )
+            .unwrap();
+            let times: Vec<f64> = log
+                .lines()
+                .filter_map(|l| l.split("pts_time:").nth(1))
+                .filter_map(|l| l.split_whitespace().next()?.parse().ok())
+                .collect();
+            assert!(times.len() > 600);
+            for w in times.windows(2) {
+                assert!((w[1] - w[0] - 1.0 / 30.0).abs() < 0.002, "{w:?}");
+            }
+            let sound = "-map 0:a -ac 1 -ar 8000 -f s16le";
+            let (x, y) = (raw(&made.output, sound), raw(&req.output, sound));
+            assert!(x.len().abs_diff(y.len()) < 2 * 800, "sound length");
+        }
+        let left: Vec<_> = std::fs::read_dir(dir.join(".cinemind/tmp"))
+            .unwrap()
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// More sounds than one process takes are mixed in groups, to the same mix.
+    #[test]
+    fn a_crowded_mix_in_groups_equals_the_mix_in_one_go() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut p = cuts(dir, 60, 0.1);
+        for i in 0..45 {
+            let mut c = Clip::media("b", r(0.2), r(i as f64 * 0.13), r(0.4));
+            c.gain_db = -12.0;
+            p.tracks[2].clips.push(c);
+        }
+        let req = request(dir, Quality::Draft, false);
+        let grouped = dir.join("grouped.mka");
+        render_sound(&p, &req, dir, &grouped).unwrap();
+        let ctx = context(&p, &req);
+        let mut g = G::default();
+        let l = ctx.audio(&mut g, r(0.0), p.duration(), false).unwrap();
+        assert!(g.inputs.len() > SOUNDS_PER_PROCESS);
+        let mut temps = Temps::default();
+        let mut args = graph_args(&g, dir, &mut temps).unwrap();
+        let single = dir.join("single.mka");
+        args.extend(["-map".into(), l, "-c:a".into(), "pcm_f32le".into()]);
+        args.push(single.to_string_lossy().into());
+        ffmpeg::run(&args).unwrap();
+        let read = |f: &Path| -> Vec<f64> {
+            raw(f, "-ac 1 -f s16le")
+                .chunks_exact(2)
+                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f64)
+                .collect()
+        };
+        let (x, y) = (read(&grouped), read(&single));
+        assert!(x.len().abs_diff(y.len()) < 200, "{} {}", x.len(), y.len());
+        let rms = |v: &mut dyn Iterator<Item = f64>| {
+            let (n, s) = v.fold((0.0, 0.0), |(n, s), x| (n + 1.0, s + x * x));
+            (s / n).sqrt()
+        };
+        let level = rms(&mut x.iter().copied());
+        let error = rms(&mut x.iter().zip(&y).map(|(a, b)| a - b));
+        assert!(level > 500.0, "{level}");
+        assert!(error < level * 0.05, "error {error:.1} at level {level:.1}");
+    }
+
+    /// Every codec survives the sound being made apart, and lands on target.
+    #[test]
+    fn exports_land_on_the_loudness_target_in_one_go() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let p = cuts(dir, 6, 1.0);
+        for codec in [Codec::H264, Codec::H265, Codec::Vp9, Codec::Prores] {
+            let mut req = request(dir, Quality::Standard, true);
+            req.output = dir.join(format!("out.{}", codec.extension()));
+            req.kind = Output::Video {
+                codec,
+                quality: Quality::Standard,
+            };
+            let made = render(&p, &req).unwrap();
+            let lufs = made.lufs.expect("measured");
+            let target = p.settings.loudness_target;
+            assert!((lufs - target).abs() < 0.5, "{codec:?}: {lufs}");
+            // What was reported is what the file holds.
+            let log = ffmpeg::run(
+                &[
+                    "-i",
+                    req.output.to_str().unwrap(),
+                    "-vn",
+                    "-af",
+                    "ebur128",
+                    "-f",
+                    "null",
+                    "-",
+                ]
+                .map(String::from),
+            )
+            .unwrap();
+            let file = crate::integrated_loudness(&log).unwrap();
+            assert!((file - lufs).abs() < 0.3, "{codec:?}: {file} not {lufs}");
+            let a = crate::probe(&req.output).unwrap();
+            assert!(
+                (a.duration.unwrap().as_f64() - 6.0).abs() < 0.1,
+                "{codec:?}"
+            );
+            assert!(a.has_audio && a.has_video);
         }
     }
 }

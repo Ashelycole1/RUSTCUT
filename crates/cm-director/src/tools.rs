@@ -2464,10 +2464,10 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
             },
         )
         .map_err(media_err)?;
-        // One loudnorm pass inside the render graph undershoots on short, dynamic
-        // edits; measure the file and correct the gain so it lands on target.
-        let mut lufs = None;
-        if b(v, "loudnorm").unwrap_or(true) {
+        // The render lands on the target by itself except for drafts, which skip
+        // the measurement: measure and correct those afterwards.
+        let mut lufs = r.lufs;
+        if lufs.is_none() && codec != cm_media::Codec::Gif && b(v, "loudnorm").unwrap_or(true) {
             let target = pp.settings.loudness_target;
             if let Ok(l) = cm_analysis::loudness(&file) {
                 lufs = Some(l.integrated);

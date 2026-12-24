@@ -256,7 +256,9 @@ impl AssBuilder {
                 }
                 "phrase" | "bold_box" => {
                     let text = lines.iter().map(|l| esc(l)).collect::<Vec<_>>().join("\\N");
-                    let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0})\\fad(80,80)}}");
+                    // Already on screen when the range starts: do not fade in again.
+                    let fade = (80.0 + p0.min(0.0) * 1000.0).max(0.0) as i64;
+                    let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0})\\fad({fade},80)}}");
                     self.events.push(format!(
                         "Dialogue: 2,{},{},{style},,0,0,0,,{tags}{text}",
                         ts(p0),

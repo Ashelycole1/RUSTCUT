@@ -8,6 +8,7 @@
 
 pub mod ass;
 pub mod cache;
+pub mod encoder;
 pub mod ffmpeg;
 pub mod fx;
 pub mod probe;
@@ -29,8 +30,16 @@ fn st(s: &str) -> String {
 /// the order of the items. Meant for work that is mostly FFmpeg processes: one
 /// fewer at once than the machine has threads, and never more than three.
 pub fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    in_parallel_at_most(3, items, f)
+}
+
+fn in_parallel_at_most<T: Sync, R: Send>(
+    most: usize,
+    items: &[T],
+    f: impl Fn(&T) -> R + Sync,
+) -> Vec<R> {
     use std::sync::atomic::{AtomicUsize, Ordering};
-    let n = workers().min(items.len());
+    let n = workers().min(most).min(items.len());
     if n <= 1 {
         return items.iter().map(f).collect();
     }
@@ -78,10 +87,17 @@ pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
     static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let info = probe(src)?;
     let _turn = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    atomically(out, |part| encode_proxy(src, &info, part))
+    atomically(out, |part| {
+        encoder::with_draft_encoder(|e| encode_proxy(src, &info, e, part))
+    })
 }
 
-fn encode_proxy(src: &Path, info: &cm_core::Asset, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
+fn encode_proxy(
+    src: &Path,
+    info: &cm_core::Asset,
+    encoder: encoder::Encoder,
+    out: &Path,
+) -> MediaResult<Vec<(f64, f64)>> {
     let src_fps = info.fps.map(|f| f.as_f64()).unwrap_or(30.0);
     let cap = if src_fps > 30.5 { "fps=30," } else { "" };
     // Every frame reaches the null output and only the log is filtered: an output
@@ -114,13 +130,8 @@ fn encode_proxy(src: &Path, info: &cm_core::Asset, out: &Path) -> MediaResult<Ve
             st("128k"),
         ]);
     }
+    args.extend(encoder.draft_args());
     args.extend([
-        st("-c:v"),
-        st("libx264"),
-        st("-preset"),
-        st("veryfast"),
-        st("-crf"),
-        st("26"),
         st("-g"),
         st("15"),
         st("-movflags"),
@@ -675,6 +686,22 @@ pub fn generate_test_clip(
         out.to_string_lossy().into(),
     ];
     ffmpeg::run(&args).map(|_| ())
+}
+
+/// Meters integrated loudness as audio passes through, without true peak (which
+/// costs an oversampled second look) and without a log line every 100 ms.
+pub(crate) const METER: &str = "ebur128=framelog=verbose";
+
+/// The integrated loudness (LUFS) a [`METER`] reported at the end of a run.
+pub(crate) fn integrated_loudness(log: &str) -> Option<f64> {
+    let (_, summary) = log.rsplit_once("Summary:")?;
+    summary
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("I:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
 }
 
 /// Change a finished file's audio level by `gain_db`, with a -1.5 dBTP limiter,
