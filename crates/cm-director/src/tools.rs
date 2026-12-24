@@ -753,6 +753,14 @@ fn project_diff_versions(st: &Studio, v: &Value) -> R<Out> {
 // ---------- assets ----------
 
 fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
+    let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
+    let asset = read_asset(path, license, &cm, &dir)?;
+    add_asset(st, path, asset, &cm)
+}
+
+/// Look at a file on its way in: what it is, and a thumbnail. Touches no shared
+/// state, so many files can be read at once.
+fn read_asset(path: &Path, license: Option<License>, cm: &Path, dir: &Path) -> R<Asset> {
     let mut a = cm_media::probe(path).map_err(media_err)?;
     a.license = license.or(Some(License {
         id: "Own".into(),
@@ -764,11 +772,9 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
         commercial_ok: true,
         requires_attribution: false,
     }));
-    let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
-    if let Ok(rel) = path.strip_prefix(&dir) {
+    if let Ok(rel) = path.strip_prefix(dir) {
         a.path = rel.to_string_lossy().replace('\\', "/");
     }
-    // Thumbnail now (fast); proxy for large video in the background.
     if a.kind != AssetKind::Audio {
         let th = cm.join("thumbs").join(format!("{}.jpg", a.id));
         let at = a
@@ -782,6 +788,12 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
             );
         }
     }
+    Ok(a)
+}
+
+/// Put a file that was read into the project, and start its proxy in the
+/// background if it is a large video.
+fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
     let info = json!({"id": a.id, "name": a.name, "kind": a.kind, "duration": a.duration.map(ms), "size": a.width.zip(a.height).map(|(w,h)| format!("{w}x{h}")), "has_audio": a.has_audio});
     let id = a.id.clone();
     let needs_proxy =
@@ -851,10 +863,14 @@ fn assets_import(st: &Studio, v: &Value) -> R<Out> {
     if files.is_empty() {
         return Err("give 'paths' (files or folders) to import".into());
     }
+    let (cm, dir) = st.with(|ws| Ok((ws.cm_dir(), ws.dir.clone())))?;
+    // Read them all before adding any: proxies start as assets are added, and
+    // would take the processor from the files still waiting to be read.
+    let read = cm_media::in_parallel(&files, |f| read_asset(f, None, &cm, &dir));
     let mut ok = vec![];
     let mut errs = vec![];
-    for f in files {
-        match import_one(st, &f, None) {
+    for (f, asset) in files.iter().zip(read) {
+        match asset.and_then(|a| add_asset(st, f, a, &cm)) {
             Ok(i) => ok.push(i),
             Err(e) => errs.push(format!("{}: {e}", f.display())),
         }
@@ -2288,19 +2304,13 @@ fn audio_normalize(st: &Studio, v: &Value) -> R<Out> {
 
 // ---------- review ----------
 
-fn frame_path(ws: &Workspace, tag: &str) -> PathBuf {
-    ws.cm_dir().join("frames").join(format!(
-        "{tag}-{}.jpg",
-        chrono::Utc::now().timestamp_millis()
-    ))
-}
-
 fn review_render_frame(st: &Studio, v: &Value) -> R<Out> {
     let tt = req_t(v, "time")?;
     let scale = f(v, "scale").unwrap_or(0.5);
-    let (p, dir, file) =
-        st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "frame"))))?;
-    cm_media::render_frame(&p, &dir, tt, &file, scale, st.fonts_dir.clone()).map_err(media_err)?;
+    let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
+    let file = cm_media::cached_frame(&p, &dir, tt, scale, st.fonts_dir.clone())
+        .map_err(media_err)?
+        .path;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
     Ok(Out {
         summary: format!("Frame at {:.2}s", tt.as_f64()),
@@ -2310,8 +2320,7 @@ fn review_render_frame(st: &Studio, v: &Value) -> R<Out> {
 }
 
 fn review_contact_sheet(st: &Studio, v: &Value) -> R<Out> {
-    let (p, dir, file) =
-        st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "sheet"))))?;
+    let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let times: Vec<Rational> = match v.get("times").and_then(|t| t.as_array()) {
         Some(a) => a
             .iter()
@@ -2333,7 +2342,9 @@ fn review_contact_sheet(st: &Studio, v: &Value) -> R<Out> {
                 .unwrap_or_default()
         }
     };
-    cm_media::contact_sheet(&p, &dir, &times, &file, st.fonts_dir.clone()).map_err(media_err)?;
+    let file = cm_media::cached_sheet(&p, &dir, &times, st.fonts_dir.clone())
+        .map_err(media_err)?
+        .path;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
     Ok(Out {
         summary: format!("Contact sheet of {} frames", times.len().min(36)),
@@ -2346,15 +2357,12 @@ fn review_render_preview(st: &Studio, v: &Value) -> R<Out> {
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let a = t(v, "start")?.unwrap_or(Rational::ZERO);
     let b2 = t(v, "end")?.unwrap_or(p.duration());
-    let file = dir.join("renders").join(format!(
-        "preview-{}.mp4",
-        chrono::Utc::now().timestamp_millis()
-    ));
-    let r = cm_media::render(
+    let started = std::time::Instant::now();
+    let r = cm_media::cached_render(
         &p,
         &cm_media::RenderRequest {
             range: Some((a, b2)),
-            output: file.clone(),
+            output: PathBuf::new(),
             kind: cm_media::Output::Video {
                 codec: cm_media::Codec::H264,
                 quality: cm_media::Quality::Draft,
@@ -2366,25 +2374,27 @@ fn review_render_preview(st: &Studio, v: &Value) -> R<Out> {
         },
     )
     .map_err(media_err)?;
+    let file = r.path;
+    let took = started.elapsed().as_secs_f64();
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
     out(
-        format!(
-            "Preview {:.1}s rendered in {:.1}s",
-            r.duration, r.seconds_taken
-        ),
-        json!({"path": file, "url": format!("/files/{rel}"), "seconds_taken": r.seconds_taken}),
+        if r.hit {
+            format!("Preview {:.1}s, unchanged since last time", ms(b2 - a))
+        } else {
+            format!("Preview {:.1}s rendered in {took:.1}s", ms(b2 - a))
+        },
+        json!({"path": file, "url": format!("/files/{rel}"), "seconds_taken": took, "cached": r.hit}),
     )
 }
 
 fn review_run_critic(st: &Studio, v: &Value) -> R<Out> {
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let render = if b(v, "render").unwrap_or(false) && p.duration().is_positive() {
-        let file = dir.join(".cinemind").join("tmp").join("critic.mp4");
-        cm_media::render(
+        let r = cm_media::cached_render(
             &p,
             &cm_media::RenderRequest {
                 range: None,
-                output: file.clone(),
+                output: PathBuf::new(),
                 kind: cm_media::Output::Video {
                     codec: cm_media::Codec::H264,
                     quality: cm_media::Quality::Draft,
@@ -2396,7 +2406,7 @@ fn review_run_critic(st: &Studio, v: &Value) -> R<Out> {
             },
         )
         .map_err(media_err)?;
-        Some(file)
+        Some(r.path)
     } else {
         None
     };
@@ -2522,10 +2532,10 @@ fn export_render(st: &Studio, v: &Value) -> R<Out> {
             },
         )
         .map_err(media_err)?;
-        // One loudnorm pass inside the render graph undershoots on short, dynamic
-        // edits; measure the file and correct the gain so it lands on target.
-        let mut lufs = None;
-        if b(v, "loudnorm").unwrap_or(true) {
+        // The render lands on the target by itself except for drafts, which skip
+        // the measurement: measure and correct those afterwards.
+        let mut lufs = r.lufs;
+        if lufs.is_none() && codec != cm_media::Codec::Gif && b(v, "loudnorm").unwrap_or(true) {
             let target = pp.settings.loudness_target;
             if let Ok(l) = cm_analysis::loudness(&file) {
                 lufs = Some(l.integrated);

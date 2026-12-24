@@ -16,6 +16,7 @@
 pub mod discovery;
 pub mod http;
 pub mod mcp;
+mod media_api;
 pub mod upload;
 
 use cm_director::agent::{self, Agent};
@@ -125,6 +126,8 @@ impl Server {
             ("GET", "/api/frame") => self.frame(s, req),
             ("GET", "/api/thumb") => self.thumb(s, req),
             ("GET", "/api/chunk") => self.chunk(s, req),
+            ("GET", "/api/waveform") => self.waveform(s, req),
+            ("GET", "/api/strip") => self.strip(s, req),
             ("GET" | "HEAD", f) if f.starts_with("/files/") => {
                 self.file(s, req, &f["/files/".len()..])
             }
@@ -199,191 +202,6 @@ impl Server {
             Some(p) => http::send_file(s, req, &p),
             None => json(s, 403, &json!({"error": "outside the project folder"})),
         }
-    }
-
-    /// Composite frame at `t` seconds, cached by project content hash, for
-    /// the monitor and storyboard (no activity noise, no file pile-up).
-    fn frame(&self, s: &mut TcpStream, req: &Request) {
-        let t: f64 = req
-            .query
-            .get("t")
-            .and_then(|v| v.parse::<f64>().ok())
-            .unwrap_or(0.0)
-            .max(0.0);
-        let scale: f64 = req
-            .query
-            .get("scale")
-            .and_then(|v| v.parse::<f64>().ok())
-            .unwrap_or(0.5)
-            .clamp(0.1, 1.0);
-        let snap = self
-            .studio
-            .ws
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|w| (w.project.clone(), w.dir.clone()));
-        let Some((p, dir)) = snap else {
-            return json(s, 404, &json!({"error": "no project open"}));
-        };
-        if !p.duration().is_positive() {
-            return json(s, 404, &json!({"error": "the timeline is empty"}));
-        }
-        let ms = (t * 1000.0).round() as i64;
-        let cache = dir.join(".cinemind").join("cache").join("frames");
-        let file = cache.join(format!(
-            "{}-{ms}-{}.jpg",
-            &p.content_hash()[..12],
-            (scale * 100.0) as u32
-        ));
-        if !file.is_file() {
-            let _ = std::fs::create_dir_all(&cache);
-            if let Err(e) = cm_media::render_frame(
-                &p,
-                &dir,
-                cm_core::Rational::from_secs_f64(t),
-                &file,
-                scale,
-                self.studio.fonts_dir.clone(),
-            ) {
-                return json(s, 500, &json!({"error": e.to_string()}));
-            }
-        }
-        http::send_file(s, req, &file)
-    }
-
-    /// One playable piece of the edit, `len` seconds starting at `i * len`, at
-    /// preview quality. The editor plays pieces back to back while the next
-    /// ones render, so playback starts in seconds. Cached by what the piece
-    /// contains: an edit elsewhere on the timeline keeps it.
-    fn chunk(&self, s: &mut TcpStream, req: &Request) {
-        let q = |k: &str| req.query.get(k).and_then(|v| v.parse::<f64>().ok());
-        let i = q("i").unwrap_or(0.0).max(0.0).floor();
-        let len = q("len").unwrap_or(3.0).clamp(1.0, 10.0);
-        let scale = q("scale").unwrap_or(0.5).clamp(0.1, 1.0);
-        let snap = self
-            .studio
-            .ws
-            .lock()
-            .unwrap()
-            .as_ref()
-            .map(|w| (w.project.clone(), w.dir.clone()));
-        let Some((p, dir)) = snap else {
-            return json(s, 404, &json!({"error": "no project open"}));
-        };
-        let total = p.duration().as_f64();
-        let a = i * len;
-        if a >= total - 1e-3 {
-            return json(s, 404, &json!({"error": "past the end of the timeline"}));
-        }
-        let b = (a + len).min(total);
-        let key = cm_media::range_key(&p, a, b);
-        let cache = dir.join(".cinemind").join("cache").join("chunks");
-        let file = cache.join(format!(
-            "{key}-{}-{}-{}.mp4",
-            (a * 1000.0) as u64,
-            (b * 1000.0) as u64,
-            (scale * 100.0) as u32
-        ));
-        // One render per piece: concurrent requests for it wait.
-        static BUSY: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
-        loop {
-            if file.is_file() {
-                return http::send_file(s, req, &file);
-            }
-            let mine = {
-                let mut busy = BUSY.lock().unwrap();
-                if busy.contains(&file) {
-                    false
-                } else {
-                    busy.push(file.clone());
-                    true
-                }
-            };
-            if !mine {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                continue;
-            }
-            let _ = std::fs::create_dir_all(&cache);
-            let part = file.with_extension("part.mp4");
-            let r = cm_media::render(
-                &p,
-                &cm_media::RenderRequest {
-                    range: Some((
-                        cm_core::Rational::from_secs_f64(a),
-                        cm_core::Rational::from_secs_f64(b),
-                    )),
-                    output: part.clone(),
-                    kind: cm_media::Output::Video {
-                        codec: cm_media::Codec::H264,
-                        quality: cm_media::Quality::Draft,
-                    },
-                    scale,
-                    loudnorm: false,
-                    project_dir: dir.clone(),
-                    fonts_dir: self.studio.fonts_dir.clone(),
-                },
-            )
-            .and_then(|_| std::fs::rename(&part, &file).map_err(Into::into));
-            BUSY.lock().unwrap().retain(|f| f != &file);
-            if let Err(e) = r {
-                return json(s, 500, &json!({"error": e.to_string()}));
-            }
-        }
-    }
-
-    /// A small still of one asset at a source time, for timeline thumbnails.
-    /// Read from the proxy when there is one; cached per asset and time, so
-    /// edits never re-render it.
-    fn thumb(&self, s: &mut TcpStream, req: &Request) {
-        let id = req.query.get("asset").cloned().unwrap_or_default();
-        let t = req
-            .query
-            .get("t")
-            .and_then(|v| v.parse::<f64>().ok())
-            .unwrap_or(0.0)
-            .max(0.0);
-        let found = self.studio.ws.lock().unwrap().as_ref().and_then(|w| {
-            let a = w.project.assets.get(&id)?;
-            let src = a.proxy.clone().unwrap_or_else(|| a.path.clone());
-            let src = std::path::PathBuf::from(&src);
-            let src = if src.is_absolute() {
-                src
-            } else {
-                w.dir.join(src)
-            };
-            Some((src, w.dir.clone()))
-        });
-        let Some((src, dir)) = found else {
-            return json(s, 404, &json!({"error": "no such asset"}));
-        };
-        let safe: String = id
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-            .collect();
-        let cache = dir.join(".cinemind").join("cache").join("thumbs");
-        let file = cache.join(format!("{safe}-{}.jpg", (t * 10.0).round() as i64));
-        if !file.is_file() {
-            let _ = std::fs::create_dir_all(&cache);
-            let r = cm_media::ffmpeg::run(&[
-                "-y".into(),
-                "-ss".into(),
-                format!("{t:.2}"),
-                "-i".into(),
-                src.display().to_string(),
-                "-frames:v".into(),
-                "1".into(),
-                "-vf".into(),
-                "scale=-2:96".into(),
-                "-q:v".into(),
-                "5".into(),
-                file.display().to_string(),
-            ]);
-            if let Err(e) = r {
-                return json(s, 500, &json!({"error": e.to_string()}));
-            }
-        }
-        http::send_file(s, req, &file)
     }
 
     fn events(&self, mut s: TcpStream, req: &Request) {

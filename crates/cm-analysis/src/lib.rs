@@ -148,6 +148,35 @@ pub fn black_frames(path: &Path, min_dur: f64) -> MediaResult<Vec<Range>> {
         .collect())
 }
 
+/// Loudness and black stretches of a finished render, both at once. The answer
+/// is remembered for as long as the file does not change, so reviewing the same
+/// render again is immediate.
+pub fn review(path: &Path, min_black: f64) -> (Result<Loudness, String>, Vec<Range>) {
+    use std::sync::Mutex;
+    type Seen = (String, (Result<Loudness, String>, Vec<Range>));
+    static SEEN: Mutex<Vec<Seen>> = Mutex::new(Vec::new());
+    let key = cm_media::cache::source_key(&format!("review {min_black}"), path);
+    let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, r)) = seen().iter().find(|(k, _)| *k == key) {
+        return r.clone();
+    }
+    let r = std::thread::scope(|sc| {
+        let black = sc.spawn(|| black_frames(path, min_black).unwrap_or_default());
+        (
+            loudness(path).map_err(|e| e.to_string()),
+            black.join().unwrap_or_default(),
+        )
+    });
+    if r.0.is_ok() {
+        let mut s = seen();
+        if s.len() >= 16 {
+            drop(s.remove(0));
+        }
+        s.push((key, r.clone()));
+    }
+    r
+}
+
 /// Average luma (0..1) and saturation per sampled frame, for continuity checks.
 pub fn color_stats(path: &Path, at: &[f64]) -> MediaResult<Vec<(f64, f64)>> {
     let mut out = vec![];
