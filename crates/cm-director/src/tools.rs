@@ -1756,7 +1756,21 @@ fn timeline_cut_to_beats(st: &Studio, v: &Value) -> R<Out> {
         cuts.push(t);
         i += if near_drop { (every / 2).max(1) } else { every };
     }
-    let end = max_dur.unwrap_or(cuts[cuts.len() - 1] + (grid[1] - grid[0]) * every as f64);
+    let beat = grid[1] - grid[0];
+    let mut end = max_dur.unwrap_or(cuts[cuts.len() - 1] + beat * every as f64);
+    // The last shot ends with the song, a frame early so rounding cannot pass it.
+    let song = st.with(|ws| {
+        let frame = 1.0 / ws.project.settings.fps.as_f64();
+        let a = ws.project.assets.get(music);
+        Ok(a.and_then(|a| a.duration)
+            .map(|d| d.as_f64() - first - frame))
+    })?;
+    if let Some(song) = song {
+        end = end.min(song);
+    }
+    while cuts.len() > 1 && end - cuts[cuts.len() - 1] < beat / 2.0 {
+        cuts.pop();
+    }
     cuts.push(end);
     let (main, fps, infos) = st.with(|ws| {
         let main = track_for(ws, TrackKind::Video, None)?;
@@ -1817,7 +1831,6 @@ fn timeline_cut_to_beats(st: &Studio, v: &Value) -> R<Out> {
             start,
             stop - start,
         );
-        c.label = Some(format!("beat cut {}", k + 1));
         if *kind == AssetKind::Image {
             c.effects.push(Effect::Zoom {
                 from: 1.0,

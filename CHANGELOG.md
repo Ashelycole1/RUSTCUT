@@ -2,12 +2,21 @@
 
 ## Unreleased
 
+- **Cinemind is now RustCut.** The command is `rustcut`. Old projects, settings, keys and `CINEMIND_*` variables keep working.
+- **A new editor:** media, player, inspector and Director chat around a full-width timeline, with a command palette, trim-to-playhead, a blade, ripple and in/out marks. It works on phones and tablets.
+- **Undo a whole Director turn** with one click. It stops exactly where the turn began, and never touches your earlier edits.
+- **"Not saved" shows in the top bar** while saving fails, and clears once it works again.
+- **Faster pictures:** previews, contact sheets and exports reuse what has already been rendered, and long exports render in pieces side by side.
+- Timeline clips show filmstrips and waveforms.
+- A new website, in `site/`.
 - **Agent edits no longer wait:** adding, changing or undoing a clip over MCP takes under 1 ms. It took about 420 ms with no editor open, and 6 to 9 ms with one.
 - `project_batch` runs many tool calls in one go, as one undo step, all or nothing. Later calls can use the results of earlier ones.
 - **Attach things to a message to the director:** images, videos, audio, text files and links, plus what you have selected. The conversation is kept with the project.
 - `POST /api/upload` takes a media file straight into the project.
 - `project_inspect` can show just part of an edit, and leaves out fields at their default.
-- `cinemind bench` times the calls an agent makes.
+- `rustcut bench` times the calls an agent makes.
+- Proxies are made for footage without a single cut. Before, that failed and editing used the full-size file.
+- Photos get thumbnails again.
 - Edits are saved in the background. If saving fails, every tool answer says so, and it keeps trying.
 
 ## 1.0.0 (2026-12-16)

@@ -1817,7 +1817,8 @@ mod fast_path_tests {
         rig.same("last frame", &p, 2.9667, 2.9667);
 
         // Anything that lets the background through keeps the composite.
-        let see_through: &[(&str, fn(&mut Clip))] = &[
+        type Change = fn(&mut Clip);
+        let see_through: &[(&str, Change)] = &[
             ("opacity", |c| c.opacity = 0.5),
             ("moved", |c| c.transform.x = 0.3),
             ("smaller", |c| c.transform.scale = 0.6),

@@ -293,6 +293,37 @@ pub fn filmstrip(src: &Path, l: StripLayout, out: &Path) -> MediaResult<()> {
 fn strip_tiles(src: &Path, l: StripLayout, dir: &Path) -> MediaResult<Vec<PathBuf>> {
     let cell = |i: u32| dir.join(format!("{i}.jpg"));
     let all: Vec<u32> = (0..l.count).collect();
+    // Up to a minute, reading straight through beats seeking to every tile:
+    // phone and web footage has a key frame only every few seconds.
+    let length = l.count as f64 * l.every;
+    let one_pass = l.count > 4 && length <= 60.0;
+    if one_pass {
+        let r = ffmpeg::run_in_background(&[
+            st("-y"),
+            st("-threads"),
+            st("2"),
+            st("-an"),
+            st("-i"),
+            src.to_string_lossy().into(),
+            st("-map"),
+            st("0:v:0"),
+            st("-vf"),
+            format!(
+                "fps=1/{}:start_time=0:round=up,scale={}:{}:flags=bilinear,setsar=1",
+                l.every, l.tile_w, l.tile_h
+            ),
+            st("-pix_fmt"),
+            st("yuvj420p"),
+            st("-frames:v"),
+            l.count.to_string(),
+            st("-start_number"),
+            st("0"),
+            st("-q:v"),
+            st("5"),
+            dir.join("%d.jpg").to_string_lossy().into(),
+        ]);
+        return kept_tiles(&all, dir, r.err());
+    }
     // Many seeks per process, a few processes: see `render_stills`.
     let size = all.len().div_ceil(workers()).clamp(4, 34);
     let parts: Vec<&[u32]> = all.chunks(size).collect();
@@ -324,21 +355,23 @@ fn strip_tiles(src: &Path, l: StripLayout, dir: &Path) -> MediaResult<Vec<PathBu
                 cell(*i).to_string_lossy().into(),
             ]);
         }
-        ffmpeg::run(&args).err()
+        ffmpeg::run_in_background(&args).err()
     });
-    let errors = ran.into_iter().flatten();
-    // Sound can outlast the picture: a tile past the last frame repeats it.
+    kept_tiles(&all, dir, ran.into_iter().flatten().next())
+}
+
+/// The tile files in order. Sound can outlast the picture: a tile past the last
+/// frame repeats it.
+fn kept_tiles(all: &[u32], dir: &Path, error: Option<MediaError>) -> MediaResult<Vec<PathBuf>> {
+    let cell = |i: u32| dir.join(format!("{i}.jpg"));
     let good = |i: u32| std::fs::metadata(cell(i)).is_ok_and(|m| m.len() > 0);
     if !good(0) {
-        return Err(errors
-            .into_iter()
-            .next()
-            .unwrap_or_else(|| MediaError::Other("no picture to show".into())));
+        return Err(error.unwrap_or_else(|| MediaError::Other("no picture to show".into())));
     }
     let mut last = 0;
     Ok(all
-        .into_iter()
-        .map(|i| {
+        .iter()
+        .map(|&i| {
             if good(i) {
                 last = i;
             }

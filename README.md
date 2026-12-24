@@ -10,15 +10,17 @@ then reviews its own edit and fixes what fails, while you watch its marker move 
 [![CI](https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml)
 ![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3b3a38)
 ![rust](https://img.shields.io/badge/rust-stable-3b3a38)
-![MCP](https://img.shields.io/badge/MCP-82%20tools-f2552c)
+![MCP](https://img.shields.io/badge/MCP-87%20tools-f2552c)
 
 <img src="docs/media/agent-drives-editor.gif" width="860" alt="The AI agent driving the RustCut editor: it opens the storyboard, circles shot 3 with a note, drags the zoom slider, moves the playhead, types into the director box and opens the critic.">
 
-<sub>Recorded in Chrome: an agent calling <code>ui_navigate</code>, <code>ui_point</code>, <code>ui_drag</code>, <code>ui_seek</code>, <code>ui_type</code> and <code>ui_click</code>. Red marks are always the AI; blue-grey is you.</sub>
+<sub>Recorded in Chrome: an agent calling <code>ui_navigate</code>, <code>ui_point</code>, <code>ui_drag</code>, <code>ui_seek</code>, <code>ui_type</code> and <code>ui_click</code>. Red marks are always the AI; teal is you.</sub>
 
 </div>
 
 ---
+
+**Website:** [rustcut-cm-cli.vercel.app](https://rustcut-cm-cli.vercel.app)
 
 ## Try it in 60 seconds
 
@@ -78,7 +80,7 @@ The key is optional. Everything except the in-app director works without it.
 
 | | |
 | --- | --- |
-| **The agent is the primary user** | 86 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **The agent is the primary user** | 87 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
 | **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
 | **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
 | **It knows the craft** | 15 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
@@ -92,12 +94,14 @@ The key is optional. Everything except the in-app director works without it.
 
 ## The editor
 
-Eleven frames, each with its own URL hash (`#storyboard`, `#timeline`, ...), laid out for phone (390 px),
-tablet and desktop:
+Media on the left, the player in the middle, the inspector and the Director chat on the right, the timeline
+along the bottom: the arrangement most editors already know. It adapts to tablets and phones.
 
-**Brief** → **Storyboard** → **Preview** → **Timeline** → **Motion** → **Captions** → **Audio** → **Assets** → **Critic** → **Export**, plus the **Director** console.
+Attach clips, photos, notes or links to a message, along with the playhead, selection or range you mean.
+Everything the Director does in one turn can be undone with one click.
 
 Drag clips to move them across lanes, drag edges to trim, `S` to split, `Space` to play, `Ctrl+Z` to undo.
+`Q` and `W` trim to the playhead, `Ctrl+K` finds any action, `?` lists every shortcut.
 Clips the director touched get red circled numbers until you look at them.
 
 ## What's in the box
@@ -118,11 +122,11 @@ skills/        the craft playbooks (Markdown)
 ```
 
 <details>
-<summary>All 86 tools</summary>
+<summary>All 87 tools</summary>
 
 Run `rustcut tools` for descriptions. Groups:
 
-- **project**: create, open, inspect, set_settings, set_brief, write_plan, undo, redo, history, save/list/restore/diff versions, apply_ops
+- **project**: create, open, inspect, set_settings, set_brief, write_plan, undo, redo, history, save/list/restore/diff versions, apply_ops, batch
 - **assets**: import, list, providers, search, fetch, set_license
 - **analyze**: transcribe, silence, scenes, beats, loudness, reframe
 - **timeline**: add_clip, add_text, add_color, add_track, set_track, split, trim, move, delete, roll, slip, slide, set_speed, update_clip, close_gaps, remove_ranges, remove_silence, remove_fillers, cut_to_beats, add_marker
@@ -164,6 +168,12 @@ OpenTimelineIO and FCPXML interchange, tracking and stabilization, and prebuilt 
 See [`docs/capability-map.md`](docs/capability-map.md) for the full list.
 
 <br clear="right">
+
+## Coming from Cinemind?
+
+RustCut is the same program under a new name. Projects saved as `*.cinemind.json`, settings and keys in
+`~/.cinemind`, and `CINEMIND_*` variables all keep working. The command is now `rustcut`, so reconnect
+Claude Code with `claude mcp add rustcut -- rustcut mcp`.
 
 ## Contributing
 

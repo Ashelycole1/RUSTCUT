@@ -2649,7 +2649,7 @@ async function execUi(ev) {
 // ================================================================= boot
 const start = location.hash.slice(1);
 applySplits(); app.classList.toggle("chat-wide", !!saved.chatWide); $("#chatWide").setAttribute("aria-pressed", String(!!saved.chatWide));
-if (start === "agent" || (saved.dockIs === "director" && start !== "motion")) S.dock = "director";
+if (start === "agent" || (saved.dockIs !== "inspector" && start !== "motion")) S.dock = "director";
 app.dataset.side = "lib"; setTool("select"); syncToggles(); placeNib(nibPos.x, nibPos.y); Chat.busy(false);
 setFrame(FRAMES.includes(start) ? start : "preview");
 for (const mq of [phone, narrow]) mq.addEventListener("change", () => setFrame(S.frame));
