@@ -3,16 +3,24 @@ name: Release
 # Push a tag like v1.0.0 to build the Windows app and publish a GitHub release.
 # The website links to releases/latest/download/rustcut-windows-x64.zip, so the
 # asset name must stay the same from release to release.
+# Run it by hand to build and check the same zip without publishing anything.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version to build, such as v1.0.0
+        required: true
 
 permissions:
   contents: write
 
 env:
   CARGO_TERM_COLOR: always
-  TAG: ${{ github.ref_name }}
+  TAG: ${{ inputs.tag || github.ref_name }}
+  # Build the C runtime in, so the program opens on a PC without the Visual C++ files.
+  RUSTFLAGS: -C target-feature=+crt-static
 
 jobs:
   windows:
@@ -23,6 +31,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p cm-cli
+
+      - name: Check the program stands on its own
+        shell: pwsh
+        run: |
+          $exe = "target/release/rustcut.exe"
+          $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+          if ($text -match "(?i)vcruntime\d+\.dll") { throw "rustcut.exe needs the Visual C++ runtime" }
+          & $exe help | Out-Null
+          if ($LASTEXITCODE) { throw "rustcut.exe does not start" }
+          if ("v" + (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value -ne $env:TAG) { throw "Cargo.toml and $env:TAG disagree" }
 
       - name: Package
         shell: pwsh
@@ -64,9 +82,20 @@ jobs:
           $rest = $lines[$start..($lines.Count - 1)]
           $end = ($rest | Select-String -Pattern "^## ").LineNumber | Select-Object -First 1
           $body = if ($end) { $rest[0..($end - 2)] } else { $rest }
-          @("**Download:** rustcut-windows-x64.zip below. Mac and Linux builds are coming next; until then, build from source with ``cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli``.", "") + $body | Set-Content -Encoding utf8 notes.md
+          @("**Download:** rustcut-windows-x64.zip below. On Mac and Linux, build from source with ``cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli``.", "") + $body | Set-Content -Encoding utf8 notes.md
+
+      - name: Keep the trial build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial
+          path: |
+            dist/rustcut-windows-x64.zip
+            dist/rustcut-windows-x64.zip.sha256
+            notes.md
 
       - name: Publish
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

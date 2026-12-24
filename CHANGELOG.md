@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-24)
+
+The first release. RustCut is young, and it runs on your computer only: there is no phone app or online version yet.
+
+### The big things
 
 - **Cinemind is now RustCut.** The command is `rustcut`. Old projects, settings, keys and `CINEMIND_*` variables keep working.
-- **A new editor:** media, player, inspector and Director chat around a full-width timeline, with a command palette, trim-to-playhead, a blade, ripple and in/out marks. It works on phones and tablets.
+- **A new editor:** media, player, inspector and Director chat around a full-width timeline, with a command palette, trim-to-playhead, a blade, ripple and in/out marks. The layout adapts to small windows.
 - **Undo a whole Director turn** with one click. It stops exactly where the turn began, and never touches your earlier edits.
 - **"Not saved" shows in the top bar** while saving fails, and clears once it works again.
 - **Faster pictures:** previews, contact sheets and exports reuse what has already been rendered, and long exports render in pieces side by side. On a 2016 laptop a new frame takes 131 ms (was 905), a 36-shot contact sheet 1.5 s (was 8.1), and anything already rendered about 1 ms.
@@ -20,19 +24,11 @@
 - Cutting to the beat no longer fails when the last beat runs past the end of the song.
 - Building filmstrips no longer holds up the preview.
 - Edits are saved in the background. If saving fails, every tool answer says so, and it keeps trying.
+- **A Windows download** that needs nothing but FFmpeg and a Chromium browser (Edge is already there). Opening `rustcut.exe` starts the editor and adds RustCut to the Desktop and Start menu.
+- **Show in folder** on the Export page opens File Explorer (Finder on Mac) with the finished video selected. Agents get it as `export_reveal`.
+- **Accent words in titles:** wrap a word in `*stars*` and it takes the highlight color.
 
-## 1.0.0 (2026-12-16)
-
-The first release: a Windows download and a website.
-
-### New in 1.0
-
-- **Download for Windows** from the new website. Double-clicking `cinemind.exe` opens the editor, and the first launch adds Cinemind to the Desktop and Start menu.
-- **Show in folder** on the Export page opens File Explorer (Finder on Mac) with the finished video selected, and every export shows where it was saved. Agents get the same action as the `export_reveal` tool.
-- **Accent words in titles:** wrap a word in `*stars*` and it takes the highlight color, the bold creator-caption look (`the life of *nairobi*`).
-- A release workflow builds and publishes the Windows app from a version tag, and the website publishes itself from `site/`.
-
-### Fixed in 1.0
+### Fixed
 
 - Exports no longer fail on phone footage with effects: one clip could end with non-square pixels and FFmpeg refused to join it to the others.
 
