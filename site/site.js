@@ -1,6 +1,6 @@
 /* RustCut landing page. No dependencies, no network requests.
    The hero demo is a scripted miniature: it matches a request to one of a few
-   known edits and plays them on a small but real timeline model. It is not an AI. */
+   known edits and plays them on a small but real timeline model, with real footage. It is not an AI. */
 (() => {
 'use strict';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -58,20 +58,21 @@ $('#fix').addEventListener('click', e => {
   const s4 = s2.map(([l, w], i) => i === 7 ? [l, w + 20] : [l, w]);
   const steps = [s0, s1, s2, s2, s4, s4];
   const bar = $('#hist-bar'), range = $('#hist-range'), items = $$('#hist-list > li');
-  const segs = s0.map((_, i) => { const d = el('i', 'seg-c c' + (i >> 1)); bar.append(d); return d; });
-  const caps = [0, 1, 2].map(i => { const d = el('i', 'hcap h' + i); bar.append(d); return d; });
-  const music = el('i', 'hmusic'); bar.append(music);
+  const segs = s0.map((_, i) => { const d = el('i', 'seg-c c' + (i >> 1) + (i % 2 ? ' late' : '')); bar.append(d); return d; });
+  const caps = [0, 1, 2].map(i => { const d = el('i', 'hcap h' + i, ['And then this one came in.', 'Cold water. Nobody cared.', 'Best day of the year.'][i]); bar.append(d); return d; });
+  const music = el('canvas', 'hmusic'); bar.append(music);
+  const hum = () => { const w = music.width = bar.clientWidth, h = music.height = Math.max(20, music.clientHeight), x = music.getContext('2d'); x.fillStyle = '#5f86d6'; for (let X = 0; X < w; X += 3) { const v = 0.2 + 0.7 * Math.exp(-((X / w * 24) % 1) * 4); x.fillRect(X, h - v * h, 2, v * h); } };
   const btns = items.map((li, i) => { const b = el('button'); b.type = 'button'; b.append(...li.childNodes); li.append(b); b.addEventListener('click', () => { held = true; range.value = i; show(); }); return b; });
   let held = false;
   function show() {
     const n = +range.value, W = bar.clientWidth / 100;
-    segs.forEach((d, i) => { const [l, w] = steps[n][i]; d.style.transform = `translateX(${l * W}px) scaleX(${(w * W - (n === 0 && i % 2 === 0 ? 0 : 4)) / 100})`; });
+    segs.forEach((d, i) => { const [l, w] = steps[n][i]; d.style.transform = `translateX(${l * W}px)`; d.style.clipPath = `inset(0 ${100 - (w - (n === 0 && i % 2 === 0 ? 0 : 0.35)) / 0.33}% 0 0)`; });
     caps.forEach(c => c.classList.toggle('on', n >= 3)); music.classList.toggle('low', n >= 5);
     items.forEach((li, i) => { li.classList.toggle('off', i > n); li.classList.toggle('now', i === n); btns[i].setAttribute('aria-pressed', i === n); });
     range.setAttribute('aria-valuetext', `Step ${n + 1} of 6: ${items[n].textContent}`);
   }
   range.addEventListener('input', () => { held = true; show(); });
-  new ResizeObserver(show).observe(bar); show();
+  new ResizeObserver(() => { hum(); show(); }).observe(bar); show();
   let near = false;
   const follow = () => {
     if (!near || held || calm.matches) return;
@@ -85,79 +86,102 @@ $('#fix').addEventListener('click', e => {
 /* ================= the demo editor ================= */
 const D = 15, BEAT = 0.625, SHAPES = { '16:9': 16 / 9, '1:1': 1, '9:16': 9 / 16 }, FULL = 16 / 9, TALL = 9 / 16;
 
-/* ---------- drawn footage: five scenes on a 1600x900 sheet ---------- */
+/* ---------- footage: five real clips, 5 s each. A strip holds six stills of the same clip ---------- */
+const LONG = 5, SW = 480, SH = 270, STILLS = 6;
 const R = (c, f, x, y, w, h) => { c.fillStyle = f; c.fillRect(x, y, w, h); };
-const P = (c, f, pts) => { c.fillStyle = f; c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.fill(); };
-const O = (c, f, x, y, r) => { c.fillStyle = f; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
-const box = (c, f, x, y, w, h, r) => { c.fillStyle = f; c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); c.fill(); };
-const hill = (c, f, base, amp, k, off) => {
-  c.fillStyle = f; c.beginPath(); c.moveTo(0, 900);
-  for (let x = 0; x <= 1600; x += 40) c.lineTo(x, base - amp * (Math.sin((x + off) * k) + 0.5 * Math.sin((x + off) * k * 2.3 + 1)));
-  c.lineTo(1600, 900); c.fill();
-};
 const seeded = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };
 const SCENES = [
-  { name: 'Sunrise', focus: 860, draw(c, t) {
-    R(c, '#2c3b66', 0, 0, 1600, 900); R(c, '#6b4c78', 0, 150, 1600, 750); R(c, '#b9607a', 0, 290, 1600, 610); R(c, '#ff9d6b', 0, 410, 1600, 490);
-    O(c, '#ffb877', 860, 560 - t * 34, 178); O(c, '#ffe3a1', 860, 560 - t * 34, 122);
-    hill(c, '#8b4d6e', 590, 46, 0.006, 60 + t * 6); hill(c, '#5d3a63', 680, 52, 0.005, 700 + t * 14); hill(c, '#2f2549', 790, 40, 0.004, 200 + t * 30);
-    c.strokeStyle = '#2f2549'; c.lineWidth = 7; c.lineCap = 'round';
-    for (let i = 0; i < 4; i++) { const x = 560 + i * 62 + t * 46, y = 300 + (i % 2) * 34 - t * 7, f = 13 + 9 * Math.sin(t * 7 + i); c.beginPath(); c.moveTo(x - 22, y - f); c.lineTo(x, y); c.lineTo(x + 22, y - f); c.stroke(); }
-  } },
-  { name: 'Road', focus: 800, draw(c, t) {
-    R(c, '#59c3d6', 0, 0, 1600, 900); O(c, '#fff3d0', 1180, 170, 62);
-    P(c, '#c97a4a', [[0, 430], [0, 330], [250, 330], [310, 400], [560, 400], [600, 430]]); P(c, '#a85d3f', [[980, 430], [1040, 290], [1330, 290], [1400, 380], [1600, 380], [1600, 430]]);
-    R(c, '#e8b05c', 0, 430, 1600, 470); P(c, '#d99a45', [[0, 560], [1600, 500], [1600, 900], [0, 900]]);
-    P(c, '#3c4250', [[770, 430], [830, 430], [1330, 900], [270, 900]]);
-    for (let i = 0; i < 7; i++) { const z = ((i + t * 2.2) % 7) / 7, a = z * z, b = Math.min(1, (z + 0.07) ** 2), ya = 430 + 470 * a, yb = 430 + 470 * b; P(c, '#fff3d0', [[798 - 12 * a, ya], [802 + 12 * a, ya], [802 + 12 * b, yb], [798 - 12 * b, yb]]); }
-    for (let i = 0; i < 5; i++) { const z = ((i + t * 1.5) % 5) / 5, a = z * z, s = 0.15 + 2.6 * a, y = 430 + 470 * a; for (const d of [-1, 1]) { const x = 800 + d * (60 + 900 * a); R(c, '#2f7a5e', x - 9 * s, y - 92 * s, 18 * s, 92 * s); R(c, '#2f7a5e', x + (d > 0 ? 9 : -35) * s, y - 62 * s, 26 * s, 12 * s); R(c, '#2f7a5e', x + (d > 0 ? 23 : -35) * s, y - 82 * s, 12 * s, 26 * s); } }
-    const by = Math.sin(t * 9) * 3; R(c, '#262b36', 712, 800, 34, 34); R(c, '#262b36', 854, 800, 34, 34);
-    box(c, '#fff3d0', 700, 636 + by, 200, 176, 26); R(c, '#e08a2c', 700, 736 + by, 200, 58); box(c, '#2b4a5c', 722, 656 + by, 156, 60, 12); R(c, '#ffd27a', 710, 750 + by, 26, 20); R(c, '#ffd27a', 864, 750 + by, 26, 20);
-  } },
-  { name: 'Sea', focus: 1040, draw(c, t) {
-    R(c, '#bfe9ea', 0, 0, 1600, 900); O(c, '#ffffff', 420, 190, 74);
-    R(c, '#eafaf7', 160 + t * 9, 230, 260, 34); R(c, '#eafaf7', 1120 - t * 7, 140, 340, 30); R(c, '#eafaf7', 1200 - t * 7, 112, 160, 30);
-    P(c, '#f4f0df', [[0, 470], [0, 300], [150, 292], [210, 350], [330, 372], [380, 470]]); P(c, '#6aa86c', [[0, 300], [0, 280], [150, 270], [210, 340], [150, 296]]);
-    R(c, '#2ba3bb', 0, 470, 1600, 430);
-    c.save(); c.translate(1010 + t * 16, 560 + Math.sin(t * 2.2) * 7); c.rotate(Math.sin(t * 1.6) * 0.035);
-    P(c, '#fffdf4', [[8, -330], [8, -40], [160, -40]]); P(c, '#f2b441', [[-8, -290], [-8, -40], [-110, -40]]); R(c, '#4b3450', -4, -345, 8, 330); P(c, '#4b3450', [[-140, -26], [170, -26], [120, 34], [-100, 34]]); c.restore();
-    [['#2491aa', 580, 9, 70], ['#1c7d96', 670, 13, -110], ['#156780', 780, 18, 160]].forEach(([f, y, a, v]) => { c.fillStyle = f; c.beginPath(); c.moveTo(0, 900); for (let x = 0; x <= 1600; x += 40) c.lineTo(x, y + a * Math.sin((x + t * v) * 0.02)); c.lineTo(1600, 900); c.fill(); });
-  } },
-  { name: 'Train', focus: 760, draw(c, t) {
-    R(c, '#f5dfb0', 0, 0, 1600, 900); hill(c, '#c9d3a0', 420, 50, 0.004, 300); hill(c, '#93bd8a', 530, 55, 0.005, 900);
-    const x0 = 100 + t * 150; for (let i = 0; i < 4; i++) { const x = x0 + i * 236; box(c, i === 3 ? '#1f5f66' : '#2b8086', x, 372, 226, 98, i === 3 ? [14, 60, 10, 10] : 12); R(c, '#fff3d0', x, 436, 226, 9); for (let w = 0; w < 4; w++) R(c, '#fbe9b8', x + 20 + w * 48, 392, 32, 30); }
-    R(c, '#8c5b45', 0, 470, 1600, 44); for (let i = 0; i < 8; i++) { const x = i * 210 - 20; R(c, '#a56d51', x, 514, 60, 386); c.strokeStyle = '#a56d51'; c.lineWidth = 34; c.beginPath(); c.arc(x + 135, 606, 92, Math.PI, 0); c.stroke(); }
-    hill(c, '#4f9270', 790, 34, 0.006, 100); hill(c, '#2f6d58', 860, 24, 0.008, 500);
-    for (let i = 0; i < 6; i++) O(c, `rgba(255,253,244,${0.8 - i * 0.12})`, x0 + 880 - i * 74, 330 - i * 15, 20 + i * 9);
-  } },
-  { name: 'City', focus: 700, draw(c, t) {
-    R(c, '#1d2b57', 0, 0, 1600, 900); R(c, '#33417a', 0, 330, 1600, 570); R(c, '#54599c', 0, 480, 1600, 420); O(c, '#fff3d0', 1010, 190, 58);
-    for (let i = 0; i < 26; i++) R(c, '#b9c2ea', seeded(i) * 1600, seeded(i + 50) * 320, 4, 4);
-    for (let i = 0; i < 12; i++) R(c, '#283465', i * 140 - 20, 430 - seeded(i + 9) * 150, 118, 500);
-    for (let i = 0; i < 9; i++) { const x = i * 186 - 30, top = 520 - seeded(i + 3) * 270; R(c, '#131a38', x, top, 156, 760 - top); for (let r = 0; r < 9; r++) for (let k = 0; k < 4; k++) { const y = top + 26 + r * 44, s = seeded(i * 40 + r * 5 + k); if (y < 700 && s < 0.2 + t * 0.26) R(c, s < 0.12 ? '#ffe9b0' : '#ffb84d', x + 18 + k * 33, y, 20, 24); } }
-    R(c, '#0d1229', 0, 740, 1600, 160);
-    for (let i = 0; i < 16; i++) R(c, 'rgba(255,190,90,.34)', 40 + i * 98 + Math.sin(t * 3 + i) * 6, 768 + (i % 4) * 30, 54, 6);
-  } },
+  { name: 'Sunrise', file: 'media/clip-sunrise.73fbeb63.mp4', strip: 'media/strip-sunrise.0b7b90e8.webp', focus: [0.33, 0.33] },
+  { name: 'Coast road', file: 'media/clip-road.b1ffd6fb.mp4', strip: 'media/strip-road.6312ce68.webp', focus: [0.76, 0.76] },
+  { name: 'Walk out', file: 'media/clip-walk.704e9d77.mp4', strip: 'media/strip-walk.d180746d.webp', focus: [0.4, 0.52] },
+  { name: 'The wave', file: 'media/clip-wave.ab9cca78.mp4', strip: 'media/strip-wave.13ae3b13.webp', focus: [0.34, 0.55] },
+  { name: 'Fire', file: 'media/clip-fire.feb2defa.mp4', strip: 'media/strip-fire.c1d3f30c.webp', focus: [0.58, 0.58] },
 ];
-/* one frame: scene i at source time t, filled into w x h around its focus point */
-function paint(c, i, t, w, h, focus, zoom, warm) {
-  const s = Math.max(w / 1600, h / 900) * zoom, x = Math.min(0, Math.max(w - 1600 * s, w / 2 - focus * s)), y = (h - 900 * s) * 0.58;
-  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip();
-  c.save(); c.translate(x, y); c.scale(s, s); SCENES[i].draw(c, t); c.restore();
-  if (warm > 0.01) { c.globalAlpha = warm; c.globalCompositeOperation = 'soft-light'; R(c, '#ff8a1f', 0, 0, w, h); c.globalCompositeOperation = 'multiply'; c.globalAlpha = warm * 0.35; R(c, '#ffd9a0', 0, 0, w, h); }
+SCENES.forEach(s => { s.img = new Image(); s.img.decoding = 'async'; s.img.onload = () => { s.ready = true; if (hold.src === s.i || hold.src < 0) hold.src = -1; for (const n of nodes.values()) n.w = 0; if (sized) layout(); }; });
+SCENES.forEach((s, i) => { s.i = i; });
+const stillAt = time => Math.max(0, Math.min(STILLS - 1, Math.round(time * STILLS / LONG)));
+/* A warm grade made the way a colourist would: white balance, a little lift, then contrast and
+   exposure from the picture itself. Skies stay blue and skin stays skin. */
+function grade(c, x, y, w, h, k, again) {
+  if (k < 0.01) return; c.save();
+  c.globalCompositeOperation = 'multiply'; c.globalAlpha = k; R(c, '#fff0d2', x, y, w, h);
+  c.globalCompositeOperation = 'soft-light'; c.globalAlpha = 0.42 * k; again();
+  c.globalCompositeOperation = 'screen'; c.globalAlpha = k; R(c, '#1c0d02', x, y, w, h);
+  c.globalCompositeOperation = 'color-dodge'; c.globalAlpha = k; R(c, '#1d1712', x, y, w, h);
   c.restore();
+}
+/* The frame on show. It keeps the last good picture while a clip seeks, so the player is never black. */
+const hold = document.createElement('canvas'); hold.width = 960; hold.height = 540; hold.src = -1;
+const hg = hold.getContext('2d', { alpha: false });
+function paint(c, i, time, w, h, k, zoom, warm) {
+  const s = Math.max(w / 960, h / 540) * zoom, f = SCENES[i].focus, p = (f[0] + (f[1] - f[0]) * time / LONG), fx = 960 * (0.5 + (p - 0.5) * Math.max(k, zoom > 1 ? 0.8 : 0));
+  const x = Math.min(0, Math.max(w - 960 * s, w / 2 - fx * s)), y = (h - 540 * s) * 0.45, put = () => c.drawImage(hold, x, y, 960 * s, 540 * s);
+  c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); put(); grade(c, 0, 0, w, h, warm, put); c.restore();
+}
+
+/* ---------- decks: real video behind the stills ----------
+   One element per clip, and a second only if two pieces of the same clip meet out of order.
+   The next piece is parked on its first frame before the cut, so the cut itself is one frame. */
+const saver = navigator.connection && navigator.connection.saveData;
+let live = false;                         // true once video may load
+const decks = [], den = el('div', 'decks'); den.setAttribute('aria-hidden', 'true');
+function deckFor(src, not) {
+  let d = decks.find(x => x.src === src && x !== not); if (d) return d;
+  const v = document.createElement('video'); d = { src, v, want: -1, bad: false };
+  v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.disablePictureInPicture = true; v.tabIndex = -1;
+  v.addEventListener('error', () => { d.bad = true; redraw(); });
+  v.addEventListener('loadedmetadata', () => { if (d.want >= 0) { const w = d.want; d.want = -1; cue(d, w); } });
+  v.addEventListener('loadeddata', () => fresh(d));
+  v.addEventListener('seeked', () => { if (d.want >= 0) { const w = d.want; d.want = -1; cue(d, w); } fresh(d); });
+  if (v.requestVideoFrameCallback) { const on = () => { fresh(d); v.requestVideoFrameCallback(on); }; v.requestVideoFrameCallback(on); }
+  v.src = SCENES[src].file; den.append(v); decks.push(d); return d;
+}
+const HALF = 0.018;                       // aim inside a frame, not at its edge
+function cue(d, time) {
+  if (d.bad) return; time = Math.min(LONG - 0.06, time + HALF);
+  if (d.v.readyState < 1 || d.v.seeking) { d.want = time - HALF; return; }
+  if (Math.abs(d.v.currentTime - time) > 0.02) d.v.currentTime = time;
+}
+const usable = d => d && !d.bad && d.v.readyState >= 2 && !d.v.seeking;
+let cur = null, curId = 0, stall = 0;
+function fresh(d) { if (d === cur) { newFrame = true; dirty = true; kick(); } }
+let newFrame = false;
+const joined = (a, b) => a && b && a.src === b.src && Math.abs(a.from + a.dur - b.from) < 0.05;
+/* point the decks at time t */
+function sync(hard) {
+  const [c, local, i] = at(t); if (!c) return; const want = c.from + local;
+  if (!live) { cur = null; return; }
+  if (curId !== c.id || !cur || cur.src !== c.src) {
+    const old = cur, flow = !hard && playing && cur && cur.src === c.src && Math.abs(cur.v.currentTime - want) < 0.12;
+    if (!flow) { cur = playing && next && next.src === c.src ? next : deckFor(c.src, null); cue(cur, want); if (old && old !== cur) old.v.pause(); newFrame = true; }
+    curId = c.id; stall = 0; dirty = true; if (playing) park(i);   // repaint on the cut itself, from the video or its still
+  } else if (hard) cue(cur, want);
+  if (playing) { if (cur.v.paused && !cur.v.ended && !cur.bad) { const p = cur.v.play(); if (p) p.catch(() => {}); } } else if (!cur.v.paused) cur.v.pause();
+}
+let next = null;
+function park(i) {
+  const c = S.clips[i], n = S.clips[i + 1] || S.clips[0]; next = null; if (joined(c, n)) return;
+  next = deckFor(n.src, n.src === c.src ? cur : null); if (next !== cur) { next.v.pause(); cue(next, n.from); }
+}
+/* bring the frame on show up to date: video if it is ready, else the nearest still */
+function refresh() {
+  const [c, local] = at(Math.min(t, total() - 0.001)), time = c.from + local;
+  if (live && usable(cur) && cur.src === c.src) { hg.drawImage(cur.v, 0, 0, 960, 540); hold.src = c.src; hold.still = -1; newFrame = false; return; }
+  const k = stillAt(time), s = SCENES[c.src], moving = live && cur && !cur.bad && hold.src === c.src;
+  if (moving || !s.ready || (hold.src === c.src && hold.still === k)) return;
+  hg.drawImage(s.img, k * SW, 0, SW, SH, 0, 0, 960, 540); hold.src = c.src; hold.still = k;
 }
 
 const LINES = [
-  [0.5, 2.5, 'We left before sunrise.'], [3.2, 5.1, 'No plan, just a map.'],
-  [6.2, 8.7, 'By noon we found the sea.'], [11.0, 13.9, 'We stayed till the lights came on.'],
+  [0.4, 2.2, 'Up before the sun.'], [2.6, 4.5, 'An hour down the coast.'], [5.1, 7.4, 'Cold water. Nobody cared.'],
+  [8.5, 11.0, 'And then this one came in.'], [12.6, 14.6, 'Best day of the year.'],
 ].map(([a, b, s]) => ({ a, b, words: s.split(' ') }));
 const WORDS = LINES.reduce((n, l) => n + l.words.length, 0);
 
 /* ---------- state: an edit never changes a state, it makes a new one ---------- */
 let uid = 1;
 const clip = (src, dur) => ({ id: uid++, src, dur, from: 0, punch: 1, ai: false });
-let S = { clips: [clip(0, 3.1), clip(1, 2.7), clip(2, 4.0), clip(3, 2.4), clip(4, 2.8)], caps: 0, shape: '16:9', warm: false, beats: false };
+let S = { clips: [clip(0, 2.4), clip(1, 2.2), clip(2, 3.4), clip(3, 4.2), clip(4, 2.8)], caps: 0, shape: '16:9', warm: false, beats: false };
 const past = [], future = [];           // { label, state, trail }: trail is every step in between, for playing an undo backwards
 let sel = 0, t = 0, playing = false, visible = false, touched = false, run = 0, busy = false, trail = null, rewind = null;
 const total = () => S.clips.reduce((n, c) => n + c.dur, 0);
@@ -171,14 +195,16 @@ function settle() { if (!rewind) return; clearTimeout(rewind.timer); S = rewind.
 
 /* ---------- player ---------- */
 const demo = $('#demo'), screen = $('#screen'), g = screen.getContext('2d', { alpha: false });
-let vw = 0, vh = 0, dpr = 1, ratio = FULL, warm = 0, dirty = true;
+let vw = 0, vh = 0, dpr = 1, ratio = FULL, warm = 0, dirty = true, drawn = false;
 function draw() {
-  const pad = vw < 420 ? 0 : 14, k = Math.log(ratio / FULL) / Math.log(TALL / FULL);
+  const pad = vw < 420 ? 0 : 10, k = Math.log(ratio / FULL) / Math.log(TALL / FULL);
   let h = vh - pad * 2, w = h * ratio; if (w > vw - pad * 2) { w = vw - pad * 2; h = w / ratio; }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); R(g, '#0a0b0c', 0, 0, vw, vh);
-  const [c, local] = at(Math.min(t, total() - 0.001));
+  const [c, local] = at(Math.min(t, total() - 0.001)); refresh();
+  if (hold.src < 0) return;
+  if (!drawn) { drawn = true; demo.classList.add('drawn'); }
   g.save(); g.translate((vw - w) / 2, (vh - h) / 2);
-  paint(g, c.src, c.from + local, w, h, 800 + (SCENES[c.src].focus - 800) * Math.min(1, k * 1.4), c.punch, warm);
+  paint(g, hold.src, c.from + local, w, h, Math.min(1, k * 1.5), c.punch, warm);
   LINES.slice(0, S.caps).forEach(L => { if (t >= L.a && t < L.b) caption(L, w, h, k); });
   g.restore();
 }
@@ -195,15 +221,23 @@ function caption(L, w, h, k) {
 let raf = 0, last = 0, painted = 0;
 function tick(n) {
   raf = 0; const dt = Math.min(0.1, Math.max(0, n - last) / 1000); last = n;
-  if (playing) { t += dt; if (t >= total()) t = 0; heads(); }
+  if (playing) {
+    if (!live || !cur || cur.bad) t += dt;
+    else if (usable(cur) || cur.v.ended) {
+      stall = 0; t += dt; const [c, , i] = at(t);
+      // the picture leads: ease the playhead onto the video's own clock
+      if (c.id === curId && !cur.v.paused) { const e = startOf(i) + cur.v.currentTime - HALF - c.from - t; if (Math.abs(e) > 0.3) t += e; else t += e * 0.12; }
+    } else if ((stall += dt) > 1.5) t += dt;      // a stuck video never stops the show
+    if (t >= total()) t = 0; if (t < 0) t = 0; sync(); heads();
+  }
   const goal = SHAPES[S.shape], gw = S.warm ? 0.75 : 0, ease = calm.matches ? 1 : 1 - Math.exp(-dt * 8);
   const morph = ratio !== goal || warm !== gw;
   if (morph) {
     ratio = Math.exp(Math.log(ratio) + (Math.log(goal) - Math.log(ratio)) * ease); if (Math.abs(ratio - goal) < 0.002) ratio = goal;
     warm += (gw - warm) * ease; if (Math.abs(warm - gw) < 0.004) warm = gw;
   }
-  // footage plays at 30 frames a second; the playhead and any morph run at the screen's rate
-  if (dirty || morph || (playing && n - painted > 30)) { dirty = false; painted = n; draw(); }
+  // the picture is redrawn only when the video has a new frame; the playhead and any morph run at the screen's rate
+  if (dirty || morph || (playing && (!live || !cur || !cur.v.requestVideoFrameCallback) && n - painted > 30)) { dirty = false; painted = n; draw(); }
   if (visible && (playing || morph)) kick();
 }
 function kick() { if (!raf) raf = requestAnimationFrame(tick); }
@@ -213,16 +247,16 @@ let shown = '';
 function heads() {
   $ph.style.transform = `translateX(${t * px}px)`; const s = stamp(t); if (s !== shown) { shown = s; $tc.textContent = s; scrub.value = t; scrub.setAttribute('aria-valuetext', s); }
 }
-function seek(v) { t = Math.max(0, Math.min(total(), v)); heads(); redraw(); }
-function play(on) { playing = on; $('#b-play').classList.toggle('on', on); $('#b-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); last = performance.now(); redraw(); }
+function seek(v) { t = Math.max(0, Math.min(total(), v)); sync(true); heads(); redraw(); }
+function play(on) { playing = on; if (on && !live) wake(); if (on && total() - t < 0.05) t = 0; curId = 0; sync(); $('#b-play').classList.toggle('on', on); $('#b-play').setAttribute('aria-label', on ? 'Pause' : 'Play'); last = performance.now(); redraw(); }
 
 /* ---------- timeline ---------- */
 const main = $('#r-main'), textRow = $('#r-text'), scrub = $('#scrub'), blade = $('#blade'), $ph = $('#ph'), $tc = $('#tc');
 const nodes = new Map(); let px = 10, drag = null;
-const strips = SCENES.map((_, i) => { const c = document.createElement('canvas'); c.width = 4 * 178; c.height = 100; const x = c.getContext('2d'); for (let k = 0; k < 4; k++) { x.save(); x.translate(k * 178, 0); paint(x, i, 0.4 + k * 0.9, 178, 100, 800, 1, 0); x.restore(); } return c; });
 function film(cv, c, w) {
-  const h = 40, tile = h * 1.78; cv.width = Math.round(w * dpr); cv.height = h * dpr; const x = cv.getContext('2d'); x.scale(dpr, dpr);
-  for (let X = -((c.from * px) % tile), k = Math.floor(c.from * px / tile); X < w; X += tile, k++) x.drawImage(strips[c.src], (k % 4) * 178, 0, 178, 100, X, 0, tile, h);
+  const h = 40, tile = h * 16 / 9, s = SCENES[c.src], k = S.warm ? 0.9 : 0; cv.width = Math.round(w * dpr); cv.height = h * dpr; if (!s.ready) return; const x = cv.getContext('2d'); x.scale(dpr, dpr); x.imageSmoothingQuality = 'high';
+  const put = () => { for (let X = -((c.from * px) % tile); X < w; X += tile) x.drawImage(s.img, stillAt(c.from + (X + tile / 2) / px) * SW, 0, SW, SH, X, 0, tile, h); };
+  put(); grade(x, 0, 0, w, h, k, put);
 }
 function make(c) {
   const li = el('li', 'clip'), b = el('button'); b.type = 'button'; b.append(el('span', '', SCENES[c.src].name), document.createElement('canvas')); li.append(b);
@@ -241,10 +275,10 @@ function layout(how = {}) {
   for (const [id, n] of nodes) if (!live.has(id)) { n.li.remove(); nodes.delete(id); }
   let a = 0;
   S.clips.forEach((c, i) => {
-    let n = nodes.get(c.id); if (!n) nodes.set(c.id, n = { li: make(c), w: 0, from: -1 });
+    let n = nodes.get(c.id); if (!n) nodes.set(c.id, n = { li: make(c), w: 0, from: -1, warm: S.warm });
     if (main.children[i] !== n.li) main.insertBefore(n.li, main.children[i] || null);
     const w = Math.max(4, c.dur * px - 2), x = a * px;
-    if (Math.abs(n.w - w) > 0.3 || n.from !== c.from) { n.li.style.width = w + 'px'; n.w = w; n.from = c.from; film($('canvas', n.li), c, w); }
+    if (Math.abs(n.w - w) > 0.3 || n.from !== c.from || n.warm !== S.warm) { n.li.style.width = w + 'px'; n.w = w; n.from = c.from; n.warm = S.warm; film($('canvas', n.li), c, w); }
     n.li.style.transform = `translateX(${x}px)`;
     n.li.classList.toggle('sel', c.id === sel); n.li.classList.toggle('ai', c.ai);
     n.li.firstChild.setAttribute('aria-label', `${SCENES[c.src].name}, clip ${i + 1} of ${S.clips.length}, ${c.dur.toFixed(1)} seconds`);
@@ -267,10 +301,10 @@ function layout(how = {}) {
   });
   for (const r of $$('#seg input')) r.checked = r.value === S.shape;
   $('#tc-d').textContent = ' / ' + stamp(total()); scrub.max = total().toFixed(2);
-  screen.setAttribute('aria-label', `Preview of a short travel film: ${S.clips.length} shots, ${S.shape}${S.caps ? ', with captions' : ''}${S.warm ? ', warm look' : ''}`);
+  screen.setAttribute('aria-label', `Preview of a short film about a surf trip: ${S.clips.length} shots, ${S.shape}${S.caps ? ', with captions' : ''}${S.warm ? ', warm look' : ''}`);
   $$('#asks button').forEach(b => { const on = EDITS[b.dataset.k].on(); b.classList.toggle('used', on); });
   if (t > total()) t = 0;
-  heads(); redraw();
+  curId = 0; sync(!playing); heads(); redraw();
 }
 /* the cut: a blade comes down on the slant, the two halves part and close again */
 function chop(left, right, time) {
@@ -341,6 +375,14 @@ function point(target, fx = 0.5, fy = 0.5) {
 const spot = s => { const r = main.getBoundingClientRect(); return { left: r.left + s * px, top: r.top, width: 0, height: r.height }; };
 function tap() { nib.classList.remove('tap'); void nib.offsetWidth; nib.classList.add('tap'); }
 
+/* whole beats for every piece; pieces of one take stay continuous, and none runs past its footage */
+function onBeats(clips) {
+  let prev = null, was = null;
+  return clips.map(c => {
+    const dur = Math.min(LONG, (c.n || Math.max(1, Math.round(c.dur / BEAT))) * BEAT), from = Math.max(0, Math.min(joined(was, c) ? prev.from + prev.dur : c.from, LONG - dur));
+    was = c; return prev = { ...c, dur, from, ai: true };
+  });
+}
 const EDITS = {
   beat: {
     match: /\b(beats?|music|rhythm|tempo|faster|pace|punchy|tighten|snappy|cuts?)\b/i, label: 'cut to the beat', on: () => S.beats,
@@ -349,19 +391,19 @@ const EDITS = {
       const m = $('#music'); point(m, 0.02); let done = step('Listening for the beat'); await wait(260, my);
       nib.classList.add('steady'); for (let b = 1; b <= 24; b += 1) { beatMarks(b); if (b % 4 === 1) point(m, Math.min(0.98, (b * BEAT + 1.4) / D)); await wait(calm.matches ? 0 : 26, my); }
       put({ ...S, beats: true }); done('Found the beat: 96 a minute'); await wait(180, my);
-      const plan = S.clips.map(c => ({ id: c.id, dur: c.dur, n: Math.max(1, Math.round(c.dur / BEAT)) }));
+      const plan = S.clips.map(c => ({ id: c.id, dur: c.dur, n: Math.max(1, Math.round(c.dur / BEAT)), max: Math.floor(LONG / BEAT) }));
       const want = Math.min(24, Math.round(total() / BEAT)), sum = () => plan.reduce((n, p) => n + p.n, 0), off = p => p.dur / BEAT - p.n;
       while (sum() > want) plan.reduce((a, b) => b.n > a.n ? b : a).n--;
-      while (sum() < want) plan.reduce((a, b) => off(b) > off(a) ? b : a).n++;
+      for (let p; sum() < want && (p = plan.filter(p => p.n < p.max).sort((a, b) => off(b) - off(a))[0]);) p.n++;
       done = step('Cutting the long shots'); let cuts = 0;
       for (const p of plan) if (p.n > 3) {
         const i = S.clips.findIndex(c => c.id === p.id), first = Math.ceil(p.n / 2), d = p.dur * first / p.n, time = startOf(i) + d;
         point(spot(time)); await wait(230, my); tap();
-        const [next, id] = cutAt(i, d, { n: first, ai: true }, { n: p.n - first, ai: true, punch: S.clips[i].punch > 1 ? 1 : 1.5 }); put(next); chop(p.id, id, time); cuts++; await wait(110, my);
+        const [next, id] = cutAt(i, d, { n: first, ai: true }, { n: p.n - first, ai: true, punch: S.clips[i].punch > 1 ? 1 : 1.32 }); put(next); chop(p.id, id, time); cuts++; await wait(110, my);
       } else S = { ...S, clips: S.clips.map(c => c.id === p.id ? { ...c, n: p.n } : c) };
       done(cuts ? `Made ${cuts} cuts` : 'No shot was long enough to cut');
       done = step('Moving every cut onto a beat'); point(spot(0.4)); await wait(240, my); tap(); point(spot(D - 1.6));
-      put({ ...S, clips: S.clips.map(c => ({ ...c, dur: (c.n || Math.max(1, Math.round(c.dur / BEAT))) * BEAT, ai: true })) }, { ripple: 34, ms: 520 }); await wait(820, my); done('Every cut lands on a beat');
+      put({ ...S, clips: onBeats(S.clips) }, { ripple: 34, ms: 520 }); await wait(820, my); done('Every cut lands on a beat');
       return `${S.clips.length} shots, all on the beat.`;
     },
   },
@@ -369,10 +411,10 @@ const EDITS = {
     match: /\b(caption\w*|subtitle\w*|text|words?|transcri\w*)\b/i, label: 'add captions', on: () => S.caps > 0,
     done: 'Captions are already on. Undo takes them off.',
     async go(step, my) {
-      point($('#voice'), 0.05); let done = step('Listening to the voice-over'); await wait(260, my); point($('#voice'), 0.8); await wait(560, my); done(`Heard ${WORDS} words in ${LINES.length} sentences`);
+      point($('#voice'), 0.05); let done = step('Listening to the voice-over'); await wait(260, my); point($('#voice'), 0.8); await wait(560, my); done(`Heard ${WORDS} words`);
       done = step('Timing them word by word');
       for (let i = 1; i <= LINES.length; i++) { const r = textRow.getBoundingClientRect(); point({ left: r.left + LINES[i - 1].a * px, top: r.top, width: 30, height: r.height }); await wait(190, my); tap(); put({ ...S, caps: i }); point({ left: r.left + LINES[i - 1].b * px, top: r.top, width: 0, height: r.height }); await wait(170, my); }
-      done('Timed to each word'); seek(LINES[0].a + 0.3); if (!calm.matches) play(true);
+      done('Timed to each word'); seek(LINES[0].a + 0.3); roll();
       done = step('Checking the edges'); point(screen, 0.6, 0.78); await wait(520, my); done('Inside the safe area');
       return 'Captions are on. The word being spoken lights up.';
     },
@@ -393,7 +435,7 @@ const EDITS = {
     done: 'The warm look is already on.',
     async go(step, my) {
       let done = step('Looking at every shot'); point(screen, 0.4, 0.4); await wait(560, my); done(`Looked at ${S.clips.length} shots`);
-      done = step('Warming the colour'); point(screen, 0.55, 0.5); await wait(200, my); tap(); fade(); put({ ...S, warm: true }); await wait(700, my); done('Same warmth from shot to shot');
+      done = step('Warming the colour'); point(screen, 0.55, 0.5); await wait(200, my); tap(); fade(); put({ ...S, warm: true }); await wait(700, my); done('Same warmth from sunrise to fire');
       return 'Warmer. Undo if you liked it cooler.';
     },
   },
@@ -468,8 +510,15 @@ demo.addEventListener('keydown', e => {
   else if (!mod && !e.altKey && k === 's') { e.preventDefault(); split(); }
   else if (k === ' ' && e.target.closest('.clip')) { e.preventDefault(); touched = true; play(!playing); }
 });
-main.replaceChildren();
-new ResizeObserver(() => size()).observe($('#tl')); new ResizeObserver(() => size()).observe(screen.parentElement); size(); buttons(); demo.classList.add('ready');
+main.replaceChildren(); screen.after(den);
+/* video starts loading after the page has painted and the demo is close; Save-Data and
+   reduced motion stay on stills until someone presses play */
+function wake() { if (live) return; live = true; curId = 0; sync(true); let i = 0; const more = () => { while (i < SCENES.length && decks.some(d => d.src === i)) i++; if (i < SCENES.length) { const d = deckFor(i, null); let go = () => { go = () => {}; more(); }; d.v.addEventListener('canplaythrough', () => go(), { once: true }); d.v.addEventListener('error', () => go(), { once: true }); setTimeout(() => go(), 2500); } }; more(); }
+// the page may start playback itself only where motion and data allow it; a person can always press play
+function roll() { if (!calm.matches && (!saver || live)) play(true); }
+function whenNear() { new IntersectionObserver((es, o) => { if (es[es.length - 1].isIntersecting) { o.disconnect(); if (!saver && !calm.matches) (window.requestIdleCallback || setTimeout)(wake); } }, { rootMargin: '300px' }).observe(demo); }
+if (document.readyState === 'complete') whenNear(); else addEventListener('load', whenNear, { once: true });
+new ResizeObserver(() => size()).observe($('#tl')); new ResizeObserver(() => size()).observe(screen.parentElement); size(); buttons(); demo.classList.add('ready'); SCENES.forEach(s => { s.img.src = s.strip; });
 
 /* ---------- the opening: the page itself gets cut and snapped back (about 2 s) ---------- */
 if (!calm.matches && scrollY < 200 && document.body.animate) {
@@ -487,7 +536,7 @@ if (!calm.matches && scrollY < 200 && document.body.animate) {
 let opened = false;
 async function open() {
   if (opened || touched || calm.matches) return; opened = true; await sleep(1500); if (touched || !visible) return void (opened = touched);
-  play(true); await sleep(900);
+  roll(); await sleep(900);
   const line = 'Cut this to the beat';
   for (let i = 1; i <= line.length && !touched; i++) { input.value = line.slice(0, i); await sleep(32); }
   await sleep(touched ? 0 : 320); if (input.value === '' || line.startsWith(input.value)) input.value = ''; if (!touched) ask(line);
