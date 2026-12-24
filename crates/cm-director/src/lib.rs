@@ -10,6 +10,7 @@ pub mod args;
 pub mod providers;
 pub mod reference;
 pub mod reveal;
+pub mod saver;
 pub mod studio;
 pub mod tools;
 

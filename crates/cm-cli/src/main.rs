@@ -143,6 +143,12 @@ fn studio_with(project: Option<&str>) -> Result<cm_director::Shared, String> {
     Ok(st)
 }
 
+/// Let background jobs finish and put every edit on disk before the process ends.
+fn finish(st: &cm_director::Shared) -> Result<(), String> {
+    st.wait_jobs(); // e.g. an import's proxy, so it lands in the project file
+    st.flush()
+}
+
 fn print_out(o: &cm_director::Out) {
     println!("{}", o.summary);
     if !o.data.is_null() && o.data != json!({}) {
@@ -223,8 +229,9 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                     }
                 }
             });
-            let r = ag.run(&st, &msg, &AtomicBool::new(false))?;
-            st.wait_jobs();
+            let r = ag.run(&st, &msg, &AtomicBool::new(false));
+            finish(&st)?;
+            let r = r?;
             std::thread::sleep(std::time::Duration::from_millis(100));
             eprintln!("\n({} steps, {})", r.steps, r.stop_reason);
             Ok(())
@@ -237,8 +244,9 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 if a.has("no-export") { "" } else { ", exports" }
             );
             let st = Studio::new(root());
-            let v = cm_director::run_demo(&st, &dir, !a.has("no-export"))?;
-            st.wait_jobs();
+            let v = cm_director::run_demo(&st, &dir, !a.has("no-export"));
+            finish(&st)?;
+            let v = v?;
             println!("{}", serde_json::to_string_pretty(&v).unwrap());
             Ok(())
         }
@@ -250,6 +258,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 args["dir"] = json!(d);
             }
             print_out(&cm_director::call(&st, "project_create", &args, "user")?);
+            finish(&st)?;
             Ok(())
         }
         "inspect" => {
@@ -295,6 +304,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 }
             }
             print_out(&cm_director::call(&st, "export_render", &args, "user")?);
+            finish(&st)?;
             Ok(())
         }
         "tools" => {
@@ -313,7 +323,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             };
             let st = studio_with(a.flag("project"))?;
             let r = cm_director::call(&st, name, &args, "user");
-            st.wait_jobs(); // e.g. an import's proxy, so it lands in the project file
+            finish(&st)?;
             print_out(&r?);
             Ok(())
         }

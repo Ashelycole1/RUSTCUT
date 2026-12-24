@@ -73,6 +73,9 @@ impl Server {
             let me = self.clone();
             std::thread::spawn(move || me.handle(s));
         }
+        if let Err(e) = self.studio.flush() {
+            eprintln!("the last edits were not saved: {e}");
+        }
     }
 
     /// Serve one connection until the client is done with it.

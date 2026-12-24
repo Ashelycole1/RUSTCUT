@@ -797,12 +797,14 @@ impl Project {
         self.tracks.iter().find(|t| t.kind == kind)
     }
 
-    /// Stable content hash (sha256 of canonical JSON). Same project, same hash.
+    /// Stable content hash (sha256 of the JSON). Same project, same hash: every
+    /// map in the model is a `BTreeMap` and struct fields keep their order.
     pub fn content_hash(&self) -> String {
         use sha2::{Digest, Sha256};
-        let v = serde_json::to_value(self).expect("project serializes");
-        let bytes = serde_json::to_vec(&v).expect("value serializes");
-        hex::encode(Sha256::digest(bytes))
+        let mut h = std::io::BufWriter::with_capacity(16 * 1024, Sha256::new());
+        serde_json::to_writer(&mut h, self).expect("project serializes");
+        let h = h.into_inner().expect("hashing cannot fail");
+        hex::encode(h.finalize())
     }
 
     /// Cut points on the main track (clip boundaries), sorted.

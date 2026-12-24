@@ -484,14 +484,7 @@ fn project_set_metadata(st: &Studio, v: &Value) -> R<Out> {
 }
 
 fn project_undo(st: &Studio, _v: &Value) -> R<Out> {
-    let l = st.with(|ws| {
-        let r = ws
-            .history
-            .undo(&mut ws.project)
-            .map_err(|e| e.to_string())?;
-        ws.save()?;
-        Ok(r)
-    })?;
+    let l = st.with(|ws| ws.history.undo(&mut ws.project).map_err(|e| e.to_string()))?;
     st.changed("undo");
     out(
         l.map(|l| format!("Undid: {l}"))
@@ -501,14 +494,7 @@ fn project_undo(st: &Studio, _v: &Value) -> R<Out> {
 }
 
 fn project_redo(st: &Studio, _v: &Value) -> R<Out> {
-    let l = st.with(|ws| {
-        let r = ws
-            .history
-            .redo(&mut ws.project)
-            .map_err(|e| e.to_string())?;
-        ws.save()?;
-        Ok(r)
-    })?;
+    let l = st.with(|ws| ws.history.redo(&mut ws.project).map_err(|e| e.to_string()))?;
     st.changed("redo");
     out(
         l.map(|l| format!("Redid: {l}"))
@@ -535,6 +521,7 @@ fn project_apply_ops(st: &Studio, v: &Value) -> R<Out> {
 
 fn project_save_version(st: &Studio, v: &Value) -> R<Out> {
     let label = s(v, "label").unwrap_or("version").to_string();
+    st.flush()?;
     let (id, path) = st.with(|ws| {
         let d = ws.versions_dir();
         std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
@@ -627,6 +614,7 @@ fn project_restore_version(st: &Studio, v: &Value) -> R<Out> {
         label: format!("restore {id}"),
         ops,
     })?;
+    st.flush()?;
     out(format!("Restored {id} (undo to go back)"), json!({}))
 }
 
@@ -3012,7 +3000,15 @@ pub fn call(st: &Studio, name: &str, args: &Value, actor: &str) -> R<Out> {
         st.bus
             .emit(json!({"type": "tool_started", "tool": name, "actor": actor}));
     }
-    let r = (tool.run)(st, args);
+    let mut r = (tool.run)(st, args);
+    // Edits are saved in the background; a failure there must reach the caller.
+    if let Some(e) = st.save_error() {
+        let warn = format!("WARNING: edits are only in memory, saving fails: {e}");
+        match &mut r {
+            Ok(o) => o.summary = format!("{} {warn}", o.summary),
+            Err(m) => *m = format!("{m} {warn}"),
+        }
+    }
     match &r {
         Ok(o) => st.emit_activity(name, args, &o.summary, true, actor),
         Err(e) => st.emit_activity(name, args, e, false, actor),

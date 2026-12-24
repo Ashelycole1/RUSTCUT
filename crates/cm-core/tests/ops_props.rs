@@ -190,6 +190,42 @@ fn save_load_roundtrip_identical_hash() {
 }
 
 #[test]
+fn hash_ignores_map_insertion_order_and_sees_every_change() {
+    let mut a = base_project();
+    let mut b = a.clone();
+    for (k, v) in [("x", "1"), ("y", "2"), ("z", "3")] {
+        a.metadata.insert(k.into(), v.into());
+    }
+    for (k, v) in [("z", "3"), ("x", "1"), ("y", "2")] {
+        b.metadata.insert(k.into(), v.into());
+    }
+    let an = |p: &mut Project, s: &str| {
+        let v = serde_json::from_str(s).unwrap();
+        p.assets
+            .get_mut("a0")
+            .unwrap()
+            .analysis
+            .insert("k".into(), v);
+    };
+    an(&mut a, r#"{"one":1,"two":[2.5]}"#);
+    an(&mut b, r#"{"two":[2.5],"one":1}"#);
+    assert_eq!(a.content_hash(), b.content_hash());
+    b.tracks[0].clips[0].opacity = 0.5;
+    assert_ne!(a.content_hash(), b.content_hash());
+}
+
+#[test]
+fn loads_the_indented_files_older_versions_wrote() {
+    let p = base_project();
+    let dir = std::env::temp_dir().join(format!("cm-test-old-{}", p.id));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("p.cinemind.json");
+    std::fs::write(&f, serde_json::to_string_pretty(&p).unwrap()).unwrap();
+    assert_eq!(load(&f).unwrap(), p);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn schema_generates() {
     let s = project_schema();
     assert!(s.to_string().contains("Clip"));

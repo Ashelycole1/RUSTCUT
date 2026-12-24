@@ -31,12 +31,40 @@ pub fn load(path: &Path) -> Result<Project, String> {
     Ok(p)
 }
 
+/// The project file's bytes: compact JSON.
+pub fn to_bytes(project: &Project) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(project).map_err(|e| e.to_string())
+}
+
 /// Save atomically (write temp file, then rename).
 pub fn save(project: &Project, path: &Path) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(project).map_err(|e| e.to_string())?;
+    write_atomic(path, &to_bytes(project)?)
+}
+
+/// Replace `path` with `bytes` through a temp file next to it, so a reader or
+/// a crash never sees half a file. On Windows a virus scanner or indexer can
+/// hold either file for a moment; that is retried for about half a second.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, json).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
+    retry_busy(|| std::fs::write(&tmp, bytes))
+        .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
+    retry_busy(|| std::fs::rename(&tmp, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot replace {}: {e}", path.display())
+    })
+}
+
+fn retry_busy(mut f: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
+    for wait in [2, 5, 10, 20, 40, 80, 160, 200] {
+        match f() {
+            // Access denied, sharing violation, lock violation.
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait))
+            }
+            r => return r,
+        }
+    }
+    f()
 }
 
 /// JSON Schema for the project file, for agents and editors.

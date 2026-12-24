@@ -18,6 +18,8 @@ pub struct Mcp {
     local: Option<Shared>,
     /// Whether an editor server is running, kept fresh in the background.
     server: Discovery,
+    /// The last call ran in the editor server.
+    proxied: bool,
 }
 
 /// What came of handing a call to the editor server.
@@ -40,6 +42,7 @@ impl Mcp {
             root,
             local: None,
             server: Discovery::start(port),
+            proxied: false,
         }
     }
 
@@ -49,7 +52,30 @@ impl Mcp {
             .clone()
     }
 
-    /// Serve until stdin closes.
+    /// The in-process studio takes over from the editor server: read the file
+    /// again, because the server may have changed it since.
+    fn take_over(&mut self) {
+        if !std::mem::take(&mut self.proxied) {
+            return;
+        }
+        let Some(st) = &self.local else { return };
+        let file = st.with(|ws| Ok(ws.file.clone()));
+        if let Err(e) = file.and_then(|f| st.open(&f)) {
+            eprintln!("cinemind mcp: could not reopen the project: {e}");
+        }
+    }
+
+    /// Hand edits made in process to the editor server through the file.
+    fn hand_over(&mut self) {
+        if std::mem::replace(&mut self.proxied, true) {
+            return;
+        }
+        if let Some(Err(e)) = self.local.as_ref().map(|st| st.flush()) {
+            eprintln!("cinemind mcp: could not save before using the editor: {e}");
+        }
+    }
+
+    /// Serve until stdin closes, then save.
     pub fn run(&mut self) {
         let stdin = std::io::stdin();
         let mut out = std::io::stdout();
@@ -68,6 +94,9 @@ impl Mcp {
                 let _ = writeln!(out, "{r}");
                 let _ = out.flush();
             }
+        }
+        if let Some(Err(e)) = self.local.as_ref().map(|st| st.flush()) {
+            eprintln!("cinemind mcp: the last edits were not saved: {e}");
         }
     }
 
@@ -165,6 +194,7 @@ impl Mcp {
 
     fn call(&mut self, name: &str, args: Value) -> Value {
         let proxied = if self.server.is_up() {
+            self.hand_over();
             self.proxy(name, &args)
         } else {
             Proxied::NoServer
@@ -173,6 +203,7 @@ impl Mcp {
             Proxied::Done(ok, summary, data, image) => (ok, summary, data, image),
             Proxied::NoServer => {
                 self.server.mark_down();
+                self.take_over();
                 let st = self.studio();
                 match cm_director::call(&st, name, &args, "mcp") {
                     Ok(o) => (true, o.summary, o.data, o.image),

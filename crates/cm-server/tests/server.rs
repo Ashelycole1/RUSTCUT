@@ -381,3 +381,39 @@ fn a_connection_the_server_closed_while_idle_is_replaced_without_an_error() {
         std::thread::sleep(Duration::from_millis(50));
     }
 }
+
+#[test]
+fn mcp_edits_made_in_process_reach_an_editor_that_opens_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    drop(l);
+    let pdir = dir.path().join("p");
+    let mut m = Mcp::new(dir.path().to_path_buf(), port);
+    tool(&mut m, "project_create", json!({"name": "S", "dir": pdir}));
+    tool(
+        &mut m,
+        "timeline_add_marker",
+        json!({"time": 1, "label": "in process"}),
+    );
+
+    // The editor opens on the same project: the marker was handed over on disk.
+    let l = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let editor = Studio::new(dir.path().to_path_buf());
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let srv = Server::new(editor.clone(), port);
+    let rx = editor.bus.subscribe();
+    std::thread::spawn(move || srv.serve(l));
+    loop {
+        tool(&mut m, "skills_list", json!({}));
+        if rx.try_iter().any(|e| e.contains("skills_list")) {
+            break;
+        }
+        assert!(std::time::Instant::now() < end, "never reached the server");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let r = tool(&mut m, "project_open", json!({"path": pdir}));
+    assert_eq!(r["isError"], false, "{r}");
+    let n = editor.with(|w| Ok(w.project.markers.len())).unwrap();
+    assert_eq!(n, 1);
+}

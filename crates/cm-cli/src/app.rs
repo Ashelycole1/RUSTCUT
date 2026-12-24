@@ -124,8 +124,9 @@ pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
         if tabs() > 0 {
             closed_at = None;
         } else if closed_at.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(5) {
-            // Five quiet seconds: a reload reconnects well within that.
-            return Ok(());
+            // Five quiet seconds: a reload reconnects well within that. The
+            // server threads still hold the studio, so save here, not on drop.
+            return st.flush();
         }
     }
 }
