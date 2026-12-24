@@ -67,17 +67,41 @@ async function api(path, body, method) {
 // Edits in flight, so an agent's command can answer with the screen's state
 // after the edit it caused instead of making the agent look again.
 const flight = { n: 0, made: 0, events: 0, error: null };
+/* Edits are written to disk in the background. The server says once when that
+   fails, and then warns in every tool's answer until a save works. So while
+   "Not saved" shows, ask again every two seconds and clear it when the warning
+   is gone. */
+const Save = {
+  bad: null, timer: 0,
+  read(text) {
+    const m = String(text ?? "").match(/ ?WARNING: edits are only in memory, saving fails: ([\s\S]*)$/);
+    if (!m) { Save.ok(); return text; }
+    Save.fail(m[1]); return text.slice(0, m.index);
+  },
+  fail(why) {
+    const first = !Save.bad, el = $("#savedNote"); Save.bad = why || "unknown reason";
+    el.className = "saved bad"; el.textContent = "Not saved"; el.title = `Your edits are only in memory. Saving failed and is being tried again. ${Save.bad}`;
+    if (first) toast(`Not saved. Your edits are only in memory while saving is tried again. ${Save.bad.split(": ").pop()}`, true);
+    clearTimeout(Save.timer); Save.timer = setTimeout(Save.check, 2000);
+  },
+  ok() { if (!Save.bad) return; Save.bad = null; clearTimeout(Save.timer); Save.done(); toast("Saved again"); },
+  done() { if (Save.bad) return; const d = new Date(), el = $("#savedNote"); el.className = "saved"; el.title = ""; el.textContent = `Saved ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; },
+  /** Any tool's answer carries the warning; this one only reads. */
+  async check() { try { const r = await api("/api/tools/project_history?actor=user", {}); Save.read(r.summary); } catch (e) { if (/WARNING: edits are only in memory/.test(e.message)) Save.read(e.message); else if (Save.bad) Save.timer = setTimeout(Save.check, 2000); } },
+};
 async function tool(name, args = {}) {
   flight.n++; flight.made++;
-  try { return await api(`/api/tools/${name}?actor=user`, args); }
-  catch (e) { flight.error = e.message; throw e; }
+  try { const r = await api(`/api/tools/${name}?actor=user`, args); r.summary = Save.read(r.summary); return r; }
+  catch (e) { e.message = Save.read(e.message); flight.error = e.message; throw e; }
   finally { flight.n--; }
 }
+/** In a batch "$0.id" means an earlier result. Text the person typed is never that, so its $ is doubled. */
+const literal = (v) => (typeof v === "string" ? (v.startsWith("$") ? "$" + v : v) : Array.isArray(v) ? v.map(literal) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, literal(x)])) : v);
 /** Several tools as one undo step. Older servers lack project_batch: run them in order. */
 async function batch(label, calls) {
   if (calls.length === 1) return tool(calls[0].tool, calls[0].args);
   if (!S.tools) S.tools = new Set((await api("/api/tools")).tools.map((t) => t.name));
-  if (S.tools.has("project_batch")) return tool("project_batch", { label, calls });
+  if (S.tools.has("project_batch")) return tool("project_batch", { label, calls: calls.map((c) => ({ tool: c.tool, args: literal(c.args) })) });
   let r; for (const c of calls) r = await tool(c.tool, c.args);
   return r;
 }
@@ -198,7 +222,7 @@ async function load() {
   try { r = await api("/api/project"); } catch { if (!S.loaded) return; r = { open: false }; }
   S.loaded = true;
   const first = !S.open || S.p?.id !== r.project?.id;
-  S.open = !!r.open;
+  S.open = !!r.open; Chat.depth = Number.isInteger(r.undo_depth) ? r.undo_depth : null;
   if (S.open) {
     S.undo = r.undo_label; S.redo = r.redo_label; S.dir = r.dir;
     digest(r.project);
@@ -1708,7 +1732,8 @@ const usedAssets = () => new Set([...S.clips.values()].map((c) => c.asset?.id).f
 const isRef = (a) => a.license?.id === "Reference";
 function assetArt(a) {
   if (a.kind === "audio" || !a.analysis?.thumbnail) { const cv = h("canvas", { width: 160, height: 90, class: "tile-wave", "aria-hidden": "true" }); const box = h("div", { class: "tile-ph" }, icon(a.kind === "audio" ? "audio" : "film"), cv); if (a.kind === "audio") tileWave(a, cv, box); return box; }
-  return h("img", { src: `/files/${a.analysis.thumbnail}`, alt: "", loading: "lazy", draggable: "false" });
+  const own = a.kind === "image" && a.path && !/^([a-z]:|[\\/])/i.test(a.path) ? `/files/${a.path.split(/[\\/]/).map(encodeURIComponent).join("/")}` : null;
+  return h("img", { src: `/files/${a.analysis.thumbnail}`, alt: "", loading: "lazy", draggable: "false", onerror: (e) => { if (own && !e.target.dataset.own) { e.target.dataset.own = "1"; e.target.src = own; } else e.target.replaceWith(h("div", { class: "tile-ph" }, icon("film"))); } });
 }
 function tileWave(a, cv, box, tries = 0) {
   const w = Media.wave(a); if (!w) { if (tries < 12 && Media.has.waveform !== false) setTimeout(() => cv.isConnected && tileWave(a, cv, box, tries + 1), 300); return; }
@@ -1761,7 +1786,7 @@ function sendFile(file, query, onProgress, signal) {
   return new Promise((ok, bad) => {
     const x = new XMLHttpRequest(); x.open("POST", `/api/upload?name=${encodeURIComponent(file.name)}${query}`); x.setRequestHeader("content-type", "application/octet-stream");
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total); x.onerror = () => bad(new Error("The upload was interrupted.")); x.onabort = () => bad(new Error("Cancelled"));
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch { /* not JSON */ } x.status < 300 ? ok(j) : bad(Object.assign(new Error(j.error || `The server answered ${x.status}.`), { missing: x.status === 404 && /^no route/.test(j.error || "no route") })); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch { /* not JSON */ } x.status < 300 ? ok(j) : bad(Object.assign(new Error(j.error || `The server answered ${x.status}.`), { status: x.status, missing: x.status === 404 && /^no route/.test(j.error || "no route") })); };
     signal?.addEventListener("abort", () => x.abort()); x.send(file);
   });
 }
@@ -1774,15 +1799,18 @@ function importFiles(files, at) {
 async function importOne(u, at) {
   u.state = "sending"; drawUploads();
   try {
-    const r = await sendFile(u.file, "", (p) => { u.p = p; drawUploads(); }); uploads.splice(uploads.indexOf(u), 1); drawUploads(); await refresh();
+    const r = await sendFile(u.file, "", (p) => { u.p = p; drawUploads(); });
+    // A file that arrived but can't be read answers 200 with nothing imported.
+    if (r.data?.errors?.length && !r.data.assets?.length) throw Object.assign(new Error(/cannot read media/.test(r.data.errors[0]) ? "This file can't be read. It may be damaged or cut off." : String(r.data.errors[0])), { status: 415 });
+    uploads.splice(uploads.indexOf(u), 1); drawUploads(); await refresh();
     const ids = (r.data?.assets || r.data?.imported || r.assets || []).map((a) => a.id || a), a = S.assets.get(ids[0]) || [...S.assets.values()].find((x) => x.name === u.file.name || u.file.name.startsWith(x.name)); toast(`Imported ${u.file.name}`);
     if (at && a) { await dropAsset(a, at); at.time += assetLen(a); }
   } catch (e) {
-    if (e.missing) { uploads.length = 0; const n = $("#importNote"); n.hidden = false; n.textContent = "This server can't take dropped files yet. Paste the file or folder path above instead; the file stays where it is."; setFrame("assets"); chosen.assets = "project"; renderAssets(); $("#importForm").path.focus(); } else { u.state = "failed"; u.error = e.message; }
+    if (e.missing) { uploads.length = 0; const n = $("#importNote"); n.hidden = false; n.textContent = "This server can't take dropped files yet. Paste the file or folder path above instead; the file stays where it is."; setFrame("assets"); chosen.assets = "project"; renderAssets(); $("#importForm").path.focus(); } else { u.state = "failed"; u.error = e.message; u.final = e.status === 413 || e.status === 415; }
     drawUploads();
   }
 }
-const drawUploads = perFrame(() => fill($("#uploads"), ...uploads.map((u, i) => h("li", { class: u.state }, h("span", {}, u.file.name), u.state === "failed" ? h("span", { class: "err" }, u.error) : h("progress", { max: 1, value: u.p, "aria-label": `Importing ${u.file.name}` }), u.state === "failed" ? h("button", { class: "btn", type: "button", "data-cm": `assets.upload.${i}.retry`, onclick: () => { u.p = 0; uploadChain = uploadChain.then(() => importOne(u)); } }, "Retry") : null))));
+const drawUploads = perFrame(() => fill($("#uploads"), ...uploads.map((u, i) => h("li", { class: u.state }, h("span", {}, u.file.name), u.state === "failed" ? h("span", { class: "err" }, u.error) : h("progress", { max: 1, value: u.p, "aria-label": `Importing ${u.file.name}` }), u.state === "failed" ? h("button", { class: "icon-btn", type: "button", "aria-label": `Dismiss ${u.file.name}`, title: "Dismiss", "data-cm": `assets.upload.${i}.dismiss`, onclick: () => { uploads.splice(uploads.indexOf(u), 1); drawUploads(); } }, icon("close")) : null, u.state === "failed" && !u.final ? h("button", { class: "btn", type: "button", "data-cm": `assets.upload.${i}.retry`, onclick: () => { u.p = 0; uploadChain = uploadChain.then(() => importOne(u)); } }, "Retry") : null))));
 $("#uploadBtn").onclick = () => $("#fileInput").click(); $("#fileInput").onchange = (e) => { importFiles(e.target.files); e.target.value = ""; };
 // Dropping: the chat attaches, everywhere else imports, the timeline also places.
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
@@ -1986,7 +2014,7 @@ $("#openForm").addEventListener("submit", (e) => { e.preventDefault(); const p =
    files say why they can't be sent. */
 const log = $("#log"), URLISH = /^https?:\/\/\S+$/i;
 const Chat = {
-  att: [], ctx: { playhead: true, selection: true, range: true }, rich: null, steps: null, acts: new Map(), last: null, wait: null, turn: null, depth: 0, foreign: false,
+  att: [], ctx: { playhead: true, selection: true, range: true }, rich: null, steps: null, acts: new Map(), last: null, wait: null, turn: null, depth: null,
   append(el) { const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 90; Chat.wait && el !== Chat.wait ? log.insertBefore(el, Chat.wait) : log.append(el); while (log.children.length > 300) log.firstChild.remove(); if (stick) log.scrollTop = log.scrollHeight; Chat.empty(); return el; },
 
   // ------------------------------------------------ messages
@@ -1994,8 +2022,8 @@ const Chat = {
     Chat.close(); const el = h("li", { class: "msg user" + (state ? " " + state : "") }, atts?.length ? h("div", { class: "msg-att" }, ...atts.map(Chat.attView)) : null, text ? h("p", {}, text) : null); return Chat.append(el);
   },
   attView(a) {
-    const pic = safeImg(a.thumbnail) || (a.kind === "image" && safeImg(a.url)), link = !a.kind || a.kind === "link", name = a.name || a.url || "Attachment";
-    const kids = [pic ? h("img", { src: pic, alt: "", onerror: (e) => e.target.remove() }) : icon(link ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", {}, name)];
+    const pic = safeImg(a.thumbnail) || (a.kind === "image" && safeImg(a.url)), link = !a.kind || a.kind === "link", name = (link && hostOf(a.url)) || a.name || a.url || "Attachment";
+    const kids = [pic ? picture(pic, a.kind === "image" && safeImg(a.url)) : icon(link ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", {}, name)];
     return link && URLISH.test(a.url || "") ? h("a", { class: "att", "data-cm": "agent.message.link", href: a.url, target: "_blank", rel: "noopener noreferrer", title: a.url }, ...kids) : h("span", { class: "att", title: name }, ...kids);
   },
   agent(text) { Chat.close(); return Chat.append(h("li", { class: "msg agent" }, ...prose(text))); },
@@ -2010,9 +2038,9 @@ const Chat = {
   },
   close() { const g = Chat.steps; Chat.steps = null; if (g) { g.sum.textContent = g.count ? `${g.actor === "mcp" ? "Connected agent: " : ""}${plural(g.count, "step")}${g.bad ? `, ${g.bad} failed` : ""}` : "Thought about it"; g.n.textContent = ""; } },
   step(name, input, actor) {
-    const g = Chat.group(actor), brief = input && typeof input === "object" ? Object.entries(input).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => `${words(k)} ${String(v).slice(0, 40)}`).slice(0, 3).join(", ") : "";
-    const el = h("li", { class: `act ${actor}` }, h("i", { class: "dot" }), h("div", {}, h("b", {}, stepName(name)), brief ? h("span", {}, " " + brief) : null, h("p", {}, "Working…")));
-    g.count++; g.sum.textContent = `${actor === "mcp" ? "Connected agent: " : ""}${stepName(name)}`; g.n.textContent = plural(g.count, "step"); g.list.append(el); Chat.pill(stepName(name)); return el;
+    const g = Chat.group(actor), brief = name === "project_batch" ? plural((input?.calls || []).length, "change") : input && typeof input === "object" ? Object.entries(input).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => `${words(k)} ${String(v).slice(0, 40)}`).slice(0, 3).join(", ") : "";
+    const el = h("li", { class: `act ${actor}` }, h("i", { class: "dot" }), h("div", {}, h("b", {}, stepName(name, input)), brief ? h("span", {}, " " + brief) : null, h("p", {}, "Working…")));
+    g.count++; g.sum.textContent = `${actor === "mcp" ? "Connected agent: " : ""}${stepName(name, input)}`; g.n.textContent = plural(g.count, "step"); g.list.append(el); Chat.pill(stepName(name, input)); return el;
   },
   done(el, ok, summary) { el.classList.add(ok ? "ok" : "fail"); el.querySelector("p").textContent = summary || ""; if (!ok && Chat.steps) Chat.steps.bad++; },
   think(text) { const g = Chat.group("agent"); g.list.append(h("li", { class: "think" }, text.length > 400 ? text.slice(0, 400) + "…" : text)); if (!g.count) g.sum.textContent = "Thinking"; },
@@ -2020,21 +2048,35 @@ const Chat = {
   // ------------------------------------------------ working state
   busy(on) {
     const was = S.agentBusy; S.agentBusy = on; app.classList.toggle("agent-working", on);
-    $("#agentStatus").textContent = on ? "Working" : "Ready"; $("#sendBtn").hidden = on; $("#stopBtn").hidden = !on; Chat.pill(on ? "Working" : null);
-    if (on && !was) { Chat.wait = h("li", { class: "msg wait", "aria-hidden": "true" }, h("i"), h("i"), h("i")); log.append(Chat.wait); log.scrollTop = log.scrollHeight; const f = Frames.shown; Chat.turn = { depth: Chat.depth, foreign: false, t: f?.t, before: f && f.hash === S.hash ? fetch(f.url).then((r) => r.blob()).catch(() => null) : null }; }
+    if (on !== was) $("#agentStatus").textContent = on ? "Working" : "Ready"; $("#sendBtn").hidden = on; $("#stopBtn").hidden = !on; Chat.pill(on ? "Working" : null);
+    if (on && !was) { Chat.wait = h("li", { class: "msg wait", "aria-hidden": "true" }, h("i"), h("i"), h("i")); log.append(Chat.wait); log.scrollTop = log.scrollHeight; const f = Frames.shown; /* A turn started elsewhere has no known beginning, so it gets no undo. */ Chat.turn ||= { start: null, foreign: true }; Object.assign(Chat.turn, { t: f?.t, before: f && f.hash === S.hash ? fetch(f.url).then((r) => r.blob()).catch(() => null) : null }); }
     if (!on) { Chat.wait?.remove(); Chat.wait = null; Chat.close(); if (was) setTimeout(Chat.finish, 60); } Chat.empty();
   },
   pill(text) { $("#pillText").textContent = S.agentBusy ? text || "Working" : "Director"; },
-  /** After a turn that edited: undo all of it at once, or compare with before. */
-  finish() {
-    const t = Chat.turn; Chat.turn = null; if (!t || t.foreign || Chat.depth <= t.depth) return;
-    const n = Chat.depth - t.depth, after = Chat.depth, hash = S.hash;
+  /** The project right now, straight from the server: how many undo steps it
+      has and what it contains. Null when that can't be known (an older server,
+      or a history at its 500-step limit, where old steps fall off the end). */
+  async now() {
+    try { const r = await api("/api/project"), d = r.undo_depth; if (!r.open || !Number.isInteger(d) || d >= 500) return null; return { depth: d, dir: r.dir, print: JSON.stringify([r.project.id, r.project.tracks, r.project.markers, r.project.captions, r.project.brief, Object.keys(r.project.assets || {}).sort(), r.project.name, r.project.fps, r.project.width, r.project.height]) }; } catch { return null; }
+  },
+  /** After a turn that edited: undo all of it at once, or compare with before.
+      Offered only when both ends of the turn are known and nobody else edited. */
+  async finish() {
+    const t = Chat.turn; if (!t) return; const end = t.start && !t.foreign ? await Chat.now() : null; if (Chat.turn === t) Chat.turn = null;
+    if (!end || t.foreign || end.dir !== t.start.dir || end.depth <= t.start.depth) return;
+    const n = end.depth - t.start.depth, note = (text) => row.replaceChildren(h("span", { class: "fine" }, text));
     const undo = h("button", { class: "btn", type: "button", "data-cm": "agent.undo_turn", onclick: (e) => busy(e.currentTarget, async () => {
-      if (Chat.depth !== after || S.hash !== hash) { toast("The project has changed since. Use Undo to step back.", true); row.remove(); return; }
-      for (let i = 0; i < n; i++) await tool("project_undo"); row.replaceChildren(h("span", { class: "fine" }, `Undone, ${plural(n, "edit")}. Redo brings them back.`)); toast("The director's changes are undone");
+      let at = await Chat.now(), done = 0;
+      if (!at || at.print !== end.print || at.depth !== end.depth) { note("The project has changed since. Use Undo to step back."); return; }
+      // One step at a time, looking after each one. Never past where the turn began.
+      while (at.depth > t.start.depth) {
+        const want = at.depth - 1; await tool("project_undo"); done++; at = await Chat.now();
+        if (!at || at.depth !== want || at.dir !== t.start.dir) { note(`Stopped after undoing ${plural(done, "edit")}, because the project changed meanwhile.`); return; }
+      }
+      note(at.print === t.start.print ? `Undone, ${plural(done, "edit")}. Redo brings them back.` : `Undid ${plural(done, "edit")}. Some of it may remain; check the timeline.`); toast("The director's changes are undone");
     }) }, icon("undo"), "Undo these changes");
     const row = h("li", { class: "turn-end" }, h("span", { class: "fine" }, plural(n, "edit")), undo); Chat.append(row);
-    t.before?.then((blob) => { if (!blob || !row.isConnected) return; const b = h("button", { class: "btn btn-quiet", type: "button", "aria-pressed": "false", "data-cm": "agent.compare", title: "Show this frame as it was before", onclick: () => Chat.compare(b, blob, t.t) }, "Show before"); row.append(b); });
+    t.before?.then((blob) => { if (!blob || !undo.isConnected) return; const b = h("button", { class: "btn btn-quiet", type: "button", "aria-pressed": "false", "data-cm": "agent.compare", title: "Show this frame as it was before", onclick: () => Chat.compare(b, blob, t.t) }, "Show before"); row.append(b); });
   },
   async compare(b, blob, t) {
     const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.textContent = on ? "Show after" : "Show before"; if (S.playing) stopPlay(); if (Math.abs(S.t - t) > 1e-3) { seek(t); reveal(t); } if (!on) { near.hidden = true; Frames.comparing = false; $("#frameTip").hidden = true; return Frames.refresh(); }
@@ -2060,46 +2102,51 @@ const Chat = {
     const kids = !S.open ? [] : [Chat.ctx.playhead && chip("playhead", `At ${tc(S.t).slice(3)}`, "timeline"), Chat.ctx.selection && sel.length && chip("selection", sel.length === 1 ? clipName(sel[0]) : plural(sel.length, "clip"), "select"), Chat.ctx.range && (S.in != null || S.out != null) && chip("range", `${clock2(range()[0])} to ${clock2(range()[1])}`, "in")];
     const off = S.open && Object.values(Chat.ctx).some((v) => !v); fill($("#ctxChips"), ...kids, off && h("button", { class: "chip-add", type: "button", "data-cm": "agent.context.restore", onclick: () => { Chat.ctx = { playhead: true, selection: true, range: true }; Chat.drawContext(); } }, "Add context"));
   }),
-  drawAtt: perFrame(() => fill($("#attChips"), ...Chat.att.map((a, i) => h("span", { class: `chip-x att-chip ${a.state}`, title: a.error || a.name }, a.thumb ? h("img", { src: a.thumb, alt: "", onerror: (e) => e.target.remove() }) : icon(a.ref?.url ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", { class: "nm" }, a.name),
+  drawAtt: perFrame(() => fill($("#attChips"), ...Chat.att.map((a, i) => h("span", { class: `chip-x att-chip ${a.state}`, title: a.error || a.name }, a.thumb ? picture(a.thumb) : icon(a.ref?.url ? "link" : a.kind === "audio" ? "audio" : a.kind === "text" ? "text" : "film"), h("span", { class: "nm" }, a.name),
     a.state === "sending" ? h("progress", { max: 1, value: a.p, "aria-label": `Uploading ${a.name}` }) : a.state === "failed" ? h("span", { class: "err" }, a.error) : null, a.state === "failed" && a.file && !a.final ? h("button", { type: "button", "aria-label": `Retry ${a.name}`, title: "Retry", onclick: () => Chat.upload(a) }, icon("reset")) : null, h("button", { type: "button", "aria-label": `Remove ${a.name}`, title: "Remove", "data-cm": `agent.attachment.${i}.remove`, onclick: () => Chat.drop(a) }, icon("close")))))),
   drop(a) { a.stop?.abort(); if (a.local) URL.revokeObjectURL(a.thumb); Chat.att = Chat.att.filter((x) => x !== a); Chat.drawAtt(); },
+  room(n = 1) { const left = MAX_ATT - Chat.att.length; if (left < n) toast(`One message takes up to ${MAX_ATT} attachments.`, true); return Math.max(0, left); },
   attachFiles(files) {
+    files = [...files]; files = files.slice(0, Chat.room(files.length));
     if (S.dock !== "director" || !S.dockOpen) setFrame("agent"); Chat.menu(false);
     for (const file of files) { const kind = file.type.split("/")[0], a = { name: file.name || "Pasted image.png", kind: ["image", "video", "audio"].includes(kind) ? kind : "text", file, state: "sending", p: 0 }; if (kind === "image") { a.thumb = URL.createObjectURL(file); a.local = true; } Chat.att.push(a); Chat.upload(a); } $("#prompt").focus();
   },
   async upload(a) {
     a.state = "sending"; a.p = 0; a.stop = new AbortController(); Chat.drawAtt();
     try { const named = a.file.name ? a.file : new File([a.file], a.name, { type: a.file.type }); const r = (await sendFile(named, "&purpose=chat", (p) => { a.p = p; Chat.drawAtt(); }, a.stop.signal)).attachment; if (!r?.id) throw Object.assign(new Error("This server can't take attachments yet."), { missing: true }); Object.assign(a, { ref: { id: r.id }, kind: r.kind || a.kind, name: r.name || a.name, state: "ready", meta: r }); if (safeImg(r.thumbnail) && !a.local) a.thumb = r.thumbnail; }
-    catch (e) { a.state = "failed"; a.final = !!e.missing; a.error = e.missing ? "This server can't take files yet. Import it in Media, then attach it from there." : e.message; } Chat.drawAtt();
+    catch (e) { a.state = "failed"; a.final = !!e.missing || e.status === 413 || e.status === 415 || /not readable|not UTF-8|not a text/.test(e.message); a.error = e.missing ? "This server can't take files yet. Import it in Media, then attach it from there." : e.message; } Chat.drawAtt();
   },
-  attachAsset(a) { if (Chat.att.some((x) => x.ref?.asset_id === a.id)) return; Chat.att.push({ name: a.name, kind: a.kind, thumb: a.analysis?.thumbnail ? `/files/${a.analysis.thumbnail}` : null, ref: { asset_id: a.id }, state: "ready" }); Chat.drawAtt(); },
-  attachUrl(url) { url = url.trim(); if (!URLISH.test(url)) return toast("That isn't a web link. It should start with https://", true); let host = url; try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep it whole */ } Chat.att.push({ name: host, url, ref: { url }, state: "ready" }); Chat.drawAtt(); return true; },
+  attachAsset(a) { if (Chat.att.some((x) => x.ref?.asset_id === a.id) || !Chat.room()) return; Chat.att.push({ name: a.name, kind: a.kind, thumb: a.analysis?.thumbnail ? `/files/${a.analysis.thumbnail}` : null, ref: { asset_id: a.id }, state: "ready" }); Chat.drawAtt(); },
+  attachUrl(url) { url = url.trim(); if (!URLISH.test(url)) return toast("That isn't a web link. It should start with https://", true); if (!Chat.room()) return; Chat.att.push({ name: hostOf(url) || url, url, ref: { url }, state: "ready" }); Chat.drawAtt(); return true; },
   menu(on) { const p = $("#attachPop"); on ??= p.hidden; p.hidden = !on; $("#attachBtn").setAttribute("aria-expanded", String(on)); if (!on) return; const list = [...S.assets.values()]; fill($("#attachMedia"), ...(list.length ? list.map((a) => h("li", {}, h("button", { type: "button", "data-cm": `agent.attach.${a.id}`, onclick: () => { Chat.attachAsset(a); Chat.menu(false); $("#prompt").focus(); } }, a.analysis?.thumbnail ? h("img", { src: `/files/${a.analysis.thumbnail}`, alt: "", loading: "lazy" }) : icon(a.kind === "audio" ? "audio" : "film"), h("span", {}, a.name)))) : [h("li", { class: "fine" }, "No media in this project yet.")])); $("#attachFiles").focus({ preventScroll: true }); },
   grow() { const t = $("#prompt"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 2, innerHeight * 0.32) + "px"; },
 
   // ------------------------------------------------ sending
   send() {
+    if (Chat.mine && !S.agentBusy) return;
     const text = $("#prompt").value.trim(), ready = Chat.att.filter((a) => a.state === "ready"); if (!text && !ready.length) return;
     if (S.agentBusy) return toast("The director is working. Stop it first, or wait.", true);
     if (Chat.att.some((a) => a.state === "sending")) return toast("An attachment is still uploading.", true);
     if (Chat.att.some((a) => a.state === "failed")) return toast("Remove or retry the attachment that failed first.", true);
-    const out = { message: text || "Have a look at what I attached.", attachments: ready.map((a) => a.ref), context: Chat.context(), show: ready.map((a) => ({ name: a.name, kind: a.ref.url ? "link" : a.kind, url: a.url || a.meta?.url, thumbnail: a.thumb })) };
+    const out = { message: text, attachments: ready.map((a) => a.ref), context: Chat.context(), show: ready.map((a) => ({ name: a.name, kind: a.ref.url ? "link" : a.kind, url: a.url || a.meta?.url, thumbnail: a.thumb })) };
     $("#prompt").value = ""; Chat.att = []; Chat.drawAtt(); Chat.menu(false); Chat.grow(); return Chat.post(out);
   },
   async post(out) {
     if (S.dock !== "director" || !S.dockOpen || phone.matches) setFrame("agent"); Chat.last = out;
     out.el?.remove(); const el = out.el = Chat.user(out.message, out.show, "sending"); Chat.mine = el; log.scrollTop = log.scrollHeight;
-    try { if (Chat.rich === null) await Chat.history(true); await api("/api/agent", Chat.rich ? { message: out.message, attachments: out.attachments, context: out.context } : { message: Chat.plain(out) }); el.classList.remove("sending"); Chat.busy(true); }
-    catch (e) { el.classList.remove("sending"); Chat.mine = null; Chat.error(e.message); }
+    try { if (Chat.rich === null) await Chat.history(true);
+      // Where the turn begins is read before the director is asked to do anything.
+      const turn = Chat.turn = { start: null, foreign: false }; turn.start = await Chat.now(); await api("/api/agent", Chat.rich ? { message: out.message, attachments: out.attachments, context: out.context } : { message: Chat.plain(out) }); el.classList.remove("sending"); /* The turn's own events may have come first, even its end. */ if (Chat.mine === el) Chat.busy(true); }
+    catch (e) { el.classList.remove("sending"); Chat.mine = Chat.turn = null; Chat.error(e.message); }
   },
   /** For a server that takes only text: say the same things in words. */
   plain({ message, attachments, context, show }) {
     const lines = attachments.map((a, i) => (a.url ? `Link: ${a.url}` : a.asset_id ? `Project media: ${show[i].name} (asset ${a.asset_id})` : "")).filter(Boolean);
     if (context.selection?.length) lines.push(`Selected clips: ${context.selection.join(", ")}`); if (context.range) lines.push(`In/out range: ${context.range[0]}s to ${context.range[1]}s`); if (context.playhead != null) lines.push(`Playhead: ${context.playhead}s`);
-    return lines.length ? `${message}\n\n[${lines.join("; ")}]` : message;
+    message ||= "Have a look at what I attached."; return lines.length ? `${message}\n\n[${lines.join("; ")}]` : message;
   },
   async history(quietly) {
-    let r; try { r = await fetch("/api/agent/history"); } catch { return; } Chat.rich = r.ok; if (!r.ok || quietly || S.agentBusy) return;
+    let r; try { r = await fetch("/api/agent/history"); } catch { return; } Chat.rich = r.status !== 404; if (!r.ok || quietly || S.agentBusy) return;
     const list = (await r.json().catch(() => ({}))).messages || []; if (!list.length && log.children.length) return; log.replaceChildren(); Chat.steps = null; for (const m of list) m.role === "user" ? Chat.user(m.text, m.attachments) : m.text && Chat.agent(m.text); log.scrollTop = log.scrollHeight; Chat.empty();
   },
 
@@ -2112,19 +2159,21 @@ const Chat = {
       case "tool": if (!ev.name.startsWith("ui_")) Chat.acts.set(ev.id, Chat.step(ev.name, ev.input, "agent")); break;
       case "tool_result": { const el = Chat.acts.get(ev.id); if (el) { Chat.done(el, ev.ok, ev.summary); Chat.acts.delete(ev.id); } break; }
       case "error": Chat.busy(false); Chat.error(ev.text); break;
-      case "done": Chat.busy(false); hideNib(1800); break;
+      case "done": if (ev.stop_reason && /refusal|max_steps/.test(ev.stop_reason) && ev.text) Chat.agent(ev.text); Chat.busy(false); hideNib(1800); break;
     }
   },
   activity(ev) {
-    if (ev.actor === "user") { if (Chat.turn && !/^(ui_|review_|project_inspect|assets_list|fx_list|reference_list)/.test(ev.tool)) Chat.turn.foreign = true; return; }
+    if (ev.actor === "user") { if (Chat.turn && !/^(ui_|review_|project_inspect|project_history|project_save_version|assets_list|fx_list|reference_list|skills_|export_|stock_search|assets_search)/.test(ev.tool)) Chat.turn.foreign = true; return; }
     markTouched(ev); if (ev.actor === "agent" || ev.tool.startsWith("ui_")) return;
     if (Chat.turn) Chat.turn.foreign = true; Chat.done(Chat.step(ev.tool, ev.args, "mcp"), ev.ok, ev.summary);
   },
 };
+const MAX_ATT = 10, hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+const picture = (src, next) => h("img", { src, alt: "", onerror: (e) => { if (next && next !== src) { e.target.src = next; next = null; } else e.target.replaceWith(icon("film")); } });
 const safeImg = (u) => (typeof u === "string" && /^(\/(?!\/)|blob:)/.test(u) ? u : null);
 const STEP = { timeline: "Timeline", fx: "Effect", text: "Text", audio: "Audio", assets: "Media", review: "Review", project: "Project", export: "Export", transition: "Transition", reference: "Reference", skills: "Craft notes" };
 /** "timeline_add_clip" reads as "Timeline: add clip". */
-function stepName(n) { const [a, ...r] = String(n).split("_"); return STEP[a] && r.length ? `${STEP[a]}: ${r.join(" ")}` : words(n); }
+function stepName(n, input) { if (n === "project_batch") return String(input?.label || "").trim().slice(0, 80) || "Several edits at once"; const [a, ...r] = String(n).split("_"); return STEP[a] && r.length ? `${STEP[a]}: ${r.join(" ")}` : words(n); }
 /** Light formatting for the director's replies: paragraphs, lists, bold, code. */
 function prose(text) {
   const inline = (s) => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).filter(Boolean).map((p) => (/^\*\*.+\*\*$/.test(p) ? h("b", {}, p.slice(2, -2)) : /^`.+`$/.test(p) ? h("code", {}, p.slice(1, -1)) : p));
@@ -2149,8 +2198,8 @@ function suggestions() {
   if (main.length) out.push(["Run the critic and fix it", "Run the critic, fix every finding you can, and tell me what is left."]);
   return out.slice(0, 4);
 }
-const sendToAgent = (msg) => (S.agentBusy ? toast("The director is working. Stop it first, or wait.", true) : Chat.post({ message: msg, attachments: [], context: Chat.context(), show: [] }));
-function markTouched(ev) { if (!ev.ok) return; const a = ev.args || {}, d = ev.data || {}; for (const i of [a.clip_id, d.clip_id, ...(Array.isArray(a.clip_ids) ? a.clip_ids : [])]) if (i && i !== "all") S.touched.add(i); drawTimeline(); }
+const sendToAgent = (msg) => (S.agentBusy || Chat.mine ? toast("The director is working. Stop it first, or wait.", true) : Chat.post({ message: msg, attachments: [], context: Chat.context(), show: [] }));
+function markTouched(ev) { if (!ev.ok) return; const d = ev.data || {}; for (const a of [ev.args || {}, ...(ev.tool === "project_batch" ? (ev.args?.calls || []).map((c) => c.args || {}) : [])]) for (const i of [a.clip_id, d.clip_id, ...(Array.isArray(a.clip_ids) ? a.clip_ids : [])]) if (i && i !== "all") S.touched.add(i); drawTimeline(); }
 $("#composer").addEventListener("submit", (e) => { e.preventDefault(); Chat.send(); });
 $("#prompt").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); Chat.send(); } });
 $("#prompt").addEventListener("input", () => Chat.grow());
@@ -2162,7 +2211,7 @@ $("#attachBtn").onclick = () => Chat.menu(); $("#attachFiles").onclick = () => $
 const linkUp = () => { if (Chat.attachUrl($("#attachUrl").value)) { $("#attachUrl").value = ""; Chat.menu(false); $("#prompt").focus(); } };
 $("#attachUrlBtn").onclick = linkUp; $("#attachUrl").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); linkUp(); } });
 $("#attachPop").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); Chat.menu(false); $("#attachBtn").focus(); } });
-$("#stopBtn").onclick = () => api("/api/agent/stop", {}).catch((e) => toast(e.message, true));
+$("#stopBtn").onclick = () => { $("#agentStatus").textContent = "Stopping after this step"; api("/api/agent/stop", {}).catch((e) => { if (S.agentBusy) $("#agentStatus").textContent = "Working"; toast(e.message, true); }); };
 $("#agentReset").onclick = async () => { try { await api("/api/agent/reset", {}); log.replaceChildren(); Chat.steps = Chat.last = null; Chat.empty(); } catch (e) { toast(e.message, true); } };
 $("#chatWide").onclick = (e) => { const on = app.classList.toggle("chat-wide"); e.currentTarget.setAttribute("aria-pressed", String(on)); remember({ chatWide: on }); layoutChanged(); };
 
@@ -2331,16 +2380,17 @@ function selectionUi() {
 let es, lastHash = "", lostAt = 0;
 function connect() {
   es = new EventSource("/api/events?client=editor");
-  es.onopen = () => { $("#conn").hidden = true; if (lostAt) { lostAt = 0; refresh(); } };
+  es.onopen = () => { $("#conn").hidden = true; if (lostAt) { lostAt = 0; /* Edits and the end of a turn may have been missed. */ if (Chat.turn) Chat.turn.foreign = true; refresh(); api("/api/agent").then((r) => { if (r.busy !== S.agentBusy) Chat.busy(!!r.busy); }).catch(() => {}); } };
   es.onmessage = (m) => {
     let ev; try { ev = JSON.parse(m.data); } catch { return; }
     switch (ev.type) {
-      case "hello": S.key = ev.agent; Chat.keyNote(); refresh(); break;
+      case "save_failed": Save.fail(ev.error); break;
+      case "hello": Save.check(); S.key = ev.agent; Chat.keyNote(); refresh(); break;
       case "project_changed":
-        flight.events++; S.hash = ev.info?.hash || String(Date.now()); Chat.depth = ev.info?.undo ?? Chat.depth; if (Chat.turn && Chat.turn.depth > Chat.depth) Chat.turn.foreign = true;
-        if (S.hash !== lastHash) { if (lastHash) { const d = new Date(); $("#savedNote").textContent = `Saved ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; } lastHash = S.hash; refresh(); }
+        flight.events++; S.hash = ev.info?.hash || String(Date.now()); Chat.depth = ev.info?.undo ?? Chat.depth;
+        if (S.hash !== lastHash) { if (lastHash) Save.done(); lastHash = S.hash; refresh(); }
         break;
-      case "activity": Chat.activity(ev); if (/^project_(create|open)/.test(ev.tool) && ev.ok) { log.replaceChildren(); Chat.steps = null; Chat.empty(); refresh().then(() => Chat.history()); if (S.frame === "settings" || !S.open) setFrame("preview"); } break;
+      case "activity": ev.summary = Save.read(ev.summary); Chat.activity(ev); if (/^project_(create|open)/.test(ev.tool) && ev.ok) { if (Chat.turn) Chat.turn.foreign = true; log.replaceChildren(); Chat.steps = null; Chat.empty(); refresh().then(() => Chat.history()); if (S.frame === "settings" || !S.open) setFrame("preview"); } break;
       case "agent": Chat.event(ev); break;
       case "critic": setCritic(ev.report); break;
       case "export_done": addExports(ev.files); break;
