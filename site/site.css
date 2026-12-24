@@ -248,6 +248,9 @@ section:not(.hero) { padding-block: var(--gap); }
 .shot img, .ph-shot { display: block; width: 100%; height: auto; border-radius: 10px; }
 .ph-shot { background: var(--panel); display: grid; place-items: center; color: #34393e; --mark2: #2a2e32; } .ph-shot svg { width: 64px; height: 64px; }
 .shot-chat .ph-shot { aspect-ratio: 640 / 960; } .shot-editor .ph-shot { aspect-ratio: 1440 / 900; } .shot-inspector .ph-shot { aspect-ratio: 760 / 950; } .shot-phone .ph-shot { aspect-ratio: 390 / 844; }
+/* a slot with no screenshot yet takes no room; it appears as soon as its <img> is in place */
+.shot:has(.ph-shot), .pair:not(:has(img)) { display: none; } .shot:has(.ph-shot) + .pro-body { margin-top: clamp(2.5rem, 5vw, 4rem); }
+.talk-body:has(.ph-shot) { grid-template-columns: 1fr; } .talk-body:has(.ph-shot) .means { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 2rem clamp(2rem, 6vw, 6rem); }
 .shot figcaption { font-size: var(--t-s); color: var(--ink2); margin-top: .75rem; max-width: 34ch; }
 
 /* ---------- how ---------- */
@@ -285,7 +288,7 @@ section:not(.hero) { padding-block: var(--gap); }
 .hist-bar i { position: absolute; left: 0; transform-origin: 0 50%; }
 .seg-c { top: 25%; height: 48%; width: 33%; background-size: auto 100%; transition: transform 380ms var(--land), clip-path 380ms var(--out); } .late { background-position-x: 60%; }
 .c0 { background-image: url(media/strip-walk.d180746d.webp); } .c1 { background-image: url(media/strip-road.6312ce68.webp); } .c2 { background-image: url(media/strip-wave.13ae3b13.webp); } .c3 { background-image: url(media/strip-fire.c1d3f30c.webp); }
-.hcap { top: 0; height: 18%; min-height: 21px; display: flex; align-items: center; padding: 0 .6em; overflow: hidden; white-space: nowrap; font: 600 clamp(10px, 1vw, 14px)/1 var(--text); color: #fff; background: #7a4a22; border-radius: 4px; transform: scaleX(0); transition: transform 300ms var(--out); } .hcap.on { transform: none; }
+.hcap { top: 0; height: 21px; padding: 0 .6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 clamp(10px, 1vw, 13px)/21px var(--text); color: #fff; background: #7a4a22; border-radius: 4px; transform: scaleX(0); transition: transform 300ms var(--out); } .hcap.on { transform: none; }
 .h0 { left: 2% !important; width: 21%; } .h1 { left: 31% !important; width: 26%; } .h2 { left: 66% !important; width: 19%; }
 .hist-bar .hmusic { position: absolute; left: 0; bottom: 0; height: 20%; width: 100%; background: #14234a; border-radius: 4px; transform-origin: 50% 100% !important; transition: transform 320ms var(--out); } .hmusic.low { transform: scaleY(.38); }
 #hist-range { display: block; width: 100%; height: 48px; margin: .5rem 0 1rem; appearance: none; -webkit-appearance: none; background: none; cursor: ew-resize; }
