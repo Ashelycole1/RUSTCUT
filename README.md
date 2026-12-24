@@ -34,8 +34,7 @@ adds titles and captions, grades, mixes, then marks its own work. You watch it h
    ```
 4. **Open `rustcut.exe`** from the unzipped folder. The editor opens and adds itself to your Desktop and Start menu.
 
-> [!NOTE]
-> Windows may say it protected your PC, because the app isn't signed yet. Choose **More info**, then **Run anyway**.
+> ⚠️ Windows may say it protected your PC, because the app isn't signed yet. Choose **More info**, then **Run anyway**.
 
 </details>
 
@@ -146,10 +145,23 @@ RustCut speaks MCP, so Claude Code, Codex and other AI apps can edit video with 
 
 **2. Connect it, once.**
 
-| | Windows download | Built with `cargo` |
-| --- | --- | --- |
-| **Claude Code** | `claude mcp add --scope user rustcut -- "$PWD/rustcut.exe" mcp` | `claude mcp add --scope user rustcut -- rustcut mcp` |
-| **Codex** | `codex mcp add rustcut -- "$PWD/rustcut.exe" mcp` | `codex mcp add rustcut -- rustcut mcp` |
+With the **Windows download**, pick the line for your agent:
+
+```powershell
+claude mcp add --scope user rustcut -- "$PWD/rustcut.exe" mcp
+```
+```powershell
+codex mcp add rustcut -- "$PWD/rustcut.exe" mcp
+```
+
+If you **built it with `cargo`**:
+
+```sh
+claude mcp add --scope user rustcut -- rustcut mcp
+```
+```sh
+codex mcp add rustcut -- rustcut mcp
+```
 
 **3. Start a new chat and ask:**
 
