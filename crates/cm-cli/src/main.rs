@@ -6,6 +6,7 @@ use cm_server::{mcp::Mcp, Server, DEFAULT_PORT};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 mod app;
+mod bench;
 
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
@@ -27,6 +28,7 @@ USAGE
   cinemind key set [provider] | use <provider> [--model m]   API key and provider for the in-app agent
   cinemind key status | clear                                (anthropic, openai, openrouter, gemini, groq,
                                                              deepseek, mistral, xai, ollama, custom)
+  cinemind bench [--server] [--json]                         Time agent calls on made-up media (about a minute)
   cinemind doctor                                            Check ffmpeg, filters, whisper, key
   cinemind setup whisper [tiny|base|small]                   Download a local whisper model
 
@@ -236,6 +238,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             eprintln!("\n({} steps, {})", r.steps, r.stop_reason);
             Ok(())
         }
+        "bench" => bench::run(a),
         "demo" => {
             let dir = PathBuf::from(a.flag("dir").unwrap_or("cinemind-demo"));
             eprintln!(
