@@ -377,6 +377,7 @@
 
     <h3 class="dl-sub" id="mcp">Connect your own AI agent</h3>
     <p class="dl-lede">Optional. Claude Code, Codex and other apps that speak MCP can edit with RustCut, using the AI plan you already have.</p>
+    <p class="dl-next"><b>Coming in the next version:</b> the right connect command for your computer, with a copy button, inside RustCut’s own Settings. Version 1.0.0 shows an older command there that doesn’t work with the Windows download, so use the steps below for now. <a href="https://github.com/Ashelycole1/RUSTCUT/releases">See all versions</a>.</p>
     <ol class="steps steps-more">
       <li><h4>Open a terminal</h4><p class="for-win">Open the folder that has rustcut.exe in it. Right-click an empty space and choose Open in Terminal. On Windows 10, hold Shift while you right-click and choose PowerShell.</p><p class="for-nix">Any folder will do.</p></li>
       <li><h4>Connect it, once</h4><p>For Claude Code:</p>
@@ -387,22 +388,36 @@
     </ol>
     <details class="dl-other"><summary>Claude Desktop, Cursor and other apps</summary>
       <p>Open the app’s MCP settings file and add this. In Claude Desktop, it’s under Settings, Developer, Edit Config. In Cursor, it’s the file <code>.cursor/mcp.json</code> in your home folder. Then restart the app.</p>
-      <div class="for-win"><pre><code>{
+      <div class="for-win"><div class="cmd cmd-pre"><code>{
   "mcpServers": {
     "rustcut": {
       "command": "C:/Users/you/Documents/rustcut/rustcut.exe",
       "args": ["mcp"]
     }
   }
-}</code></pre><p>Change the path to where your rustcut.exe is, and keep the forward slashes.</p></div>
-      <div class="for-nix"><pre><code>{
+}</code><button class="copy" type="button" data-name="settings for the MCP file" data-copy="{
+  &quot;mcpServers&quot;: {
+    &quot;rustcut&quot;: {
+      &quot;command&quot;: &quot;C:/Users/you/Documents/rustcut/rustcut.exe&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;]
+    }
+  }
+}"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div><p>Change the path to where your rustcut.exe is, and keep the forward slashes.</p></div>
+      <div class="for-nix"><div class="cmd cmd-pre"><code>{
   "mcpServers": {
     "rustcut": {
       "command": "rustcut",
       "args": ["mcp"]
     }
   }
-}</code></pre><p>If the app can’t find it, use the full path. On most computers that is <code>.cargo/bin/rustcut</code> in your home folder.</p></div>
+}</code><button class="copy" type="button" data-name="settings for the MCP file" data-copy="{
+  &quot;mcpServers&quot;: {
+    &quot;rustcut&quot;: {
+      &quot;command&quot;: &quot;rustcut&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;]
+    }
+  }
+}"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div><p>If the app can’t find it, use the full path. On most computers that is <code>.cargo/bin/rustcut</code> in your home folder.</p></div>
     </details>
 
     <dl class="needs">

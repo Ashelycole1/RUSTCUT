@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The command in Settings for connecting Claude Code now uses the full path of the program, so it works with the Windows download.
+- **Connect your agent from Settings:** ready-made commands for Claude Code and Codex, and the settings for Claude Desktop, Cursor and others, each with a copy button. They use the full path of the program, so they work with the Windows download. The command shown in 1.0.0 did not.
 
 ## 1.0.0 (2026-12-24)
 

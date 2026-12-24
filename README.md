@@ -88,28 +88,59 @@ You also need Chrome, Edge, Chromium or Brave, which RustCut uses to draw its wi
 2. **Wake up the Director.** Press the gear, pick your AI provider and paste your key. It stays on your computer. No key? Skip this and edit by hand.
 3. **Ask for an edit.** Type something like *"Cut my clips to this song"*. Don't like it? Press **Undo these changes**.
 
-No clips handy? `rustcut demo` makes its own footage and music, edits them and exports a video, with no account and no key.
+No clips handy? This makes its own footage and music, edits them and exports a video, with no account and no key:
+
+```sh
+rustcut demo
+```
 
 > [!TIP]
-> **Something not working?** Close RustCut and open it again after installing FFmpeg, then run `rustcut doctor`. It tells you what's missing. On the Windows download, open the folder that has `rustcut.exe`, right-click an empty space, choose **Open in Terminal**, and type `./rustcut.exe` wherever this page says `rustcut`.
+> **Something not working?** Close RustCut and open it again after installing FFmpeg, then run this. It tells you what's missing.
+>
+> ```sh
+> rustcut doctor
+> ```
+>
+> On the Windows download, open the folder that has `rustcut.exe`, right-click an empty space, choose **Open in Terminal**, and type `./rustcut.exe` wherever this page says `rustcut`:
+>
+> ```powershell
+> ./rustcut.exe doctor
+> ```
 
 ## 🎬 What you can say to it
 
-> *"Cut my clips to this song. Open on the sunrise, end at the fire."*
->
-> *"Take out the silences and the ums, then add captions."*
->
-> *"Make it feel like this video"* (and paste a link)
->
-> *"The hook is slow. Fix it."*
+Copy one, or use your own words:
+
+```text
+Cut my clips to this song. Open on the sunrise, end at the fire.
+```
+```text
+Take out the silences and the ums, then add captions.
+```
+```text
+The hook is slow. Fix it.
+```
+
+Paste a link after this one:
+
+```text
+Make it feel like this video:
+```
 
 Attach clips, photos, notes or links to any message, plus the moment or selection you mean. If you don't like the answer, one click undoes everything the Director did in that turn.
 
 ## 🔑 Wake up the Director
 
+Press the gear in the editor and paste your key there, or set it from a terminal. Swap `anthropic` for `openai`, `openrouter`, `gemini`, `groq`, `deepseek`, `mistral` or `xai`:
+
 ```sh
-rustcut key set anthropic     # or openai, openrouter, gemini, groq, deepseek, mistral, xai
-rustcut app                   # then type in the Director panel
+rustcut key set anthropic
+```
+
+Then open the editor and type in the Director panel:
+
+```sh
+rustcut app
 ```
 
 The key is optional. Everything except the built-in Director works without one.
@@ -141,6 +172,9 @@ rustcut agent "Tighten the hook and add whip transitions on the drops" --project
 
 RustCut speaks MCP, so Claude Code, Codex and other AI apps can edit video with it.
 
+> [!IMPORTANT]
+> **Coming in the next version:** the right connect command for your computer, with a copy button, inside RustCut's own Settings. Version 1.0.0 shows an older command there that doesn't work with the Windows download, so use the steps below for now. To hear when it's out, press **Watch → Custom → Releases** at the top of this page.
+
 **1. Open a terminal.** On the Windows download, open the folder that has `rustcut.exe`, right-click an empty space and choose **Open in Terminal**. Anywhere else, any terminal will do.
 
 **2. Connect it, once.**
@@ -165,7 +199,9 @@ codex mcp add rustcut -- rustcut mcp
 
 **3. Start a new chat and ask:**
 
-> *"Use RustCut to make a 30 second vertical reel from the clips in my Videos folder, with captions."*
+```text
+Use RustCut to make a 30 second vertical reel from the clips in my Videos folder, with captions.
+```
 
 Keep the editor open and the agent's edits appear live, marker and all.
 

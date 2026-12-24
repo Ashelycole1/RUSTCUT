@@ -1981,8 +1981,18 @@ $("#exportForm").addEventListener("submit", (e) => {
 });
 function addExports(files) { const have = new Set(S.exports.map((f) => f.path)); S.exports = [...(files || []).filter((f) => !have.has(f.path)), ...S.exports]; if (S.lib === "export") renderExports(); }
 
+function showConnect(program) {
+  $("#mcpCommand").textContent = `claude mcp add --scope user rustcut -- "${program}" mcp`;
+  $("#mcpCodex").textContent = `codex mcp add rustcut -- "${program}" mcp`;
+  $("#mcpJson").textContent = JSON.stringify({ mcpServers: { rustcut: { command: program, args: ["mcp"] } } }, null, 2);
+}
+document.querySelectorAll("[data-copy-from]").forEach((b) => b.addEventListener("click", async () => {
+  const from = document.getElementById(b.dataset.copyFrom);
+  try { await navigator.clipboard.writeText(from.textContent); toast("Copied"); }
+  catch { getSelection().selectAllChildren(from); toast("Selected. Press Ctrl+C to copy.", true); }
+}));
 async function renderSettings() {
-  try { const r = await api("/api/settings"); S.key = r.agent; if (r.program) $("#mcpCommand").textContent = `claude mcp add --scope user rustcut -- "${r.program}" mcp`; } catch { return; }
+  try { const r = await api("/api/settings"); S.key = r.agent; showConnect(r.program || "rustcut"); } catch { return; }
   const k = S.key, sel = $("#providerSelect"), prov = (k.providers || []).find((p) => p.id === k.provider) || {}, where = k.source === "config" ? "this machine's settings" : k.source;
   if (sel.options.length !== (k.providers || []).length) sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
   if (document.activeElement !== sel) sel.value = k.provider;

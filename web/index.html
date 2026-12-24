@@ -281,8 +281,13 @@
         </section>
         <section class="setting">
           <h3>Connect Claude Code or another agent</h3>
-          <pre class="code" id="mcpCommand" data-cm="settings.mcp">claude mcp add --scope user rustcut -- rustcut mcp</pre>
-          <p class="fine">Its edits appear here live, driven by the same cursor.</p>
+          <p class="fine">Claude Code: paste this into a terminal.</p>
+          <div class="copy-row"><pre class="code" id="mcpCommand" data-cm="settings.mcp">claude mcp add --scope user rustcut -- rustcut mcp</pre><button class="btn" type="button" data-copy-from="mcpCommand" data-cm="settings.mcp_copy">Copy</button></div>
+          <p class="fine">Codex: paste this into a terminal.</p>
+          <div class="copy-row"><pre class="code" id="mcpCodex" data-cm="settings.mcp_codex">codex mcp add rustcut -- rustcut mcp</pre><button class="btn" type="button" data-copy-from="mcpCodex" data-cm="settings.mcp_codex_copy">Copy</button></div>
+          <p class="fine">Claude Desktop, Cursor and others: add this to the app's MCP settings file, then restart the app.</p>
+          <div class="copy-row"><pre class="code" id="mcpJson" data-cm="settings.mcp_json"></pre><button class="btn" type="button" data-copy-from="mcpJson" data-cm="settings.mcp_json_copy">Copy</button></div>
+          <p class="fine">Start a new chat with your agent. Its edits appear here live, driven by the same cursor.</p>
         </section>
       </div>
 

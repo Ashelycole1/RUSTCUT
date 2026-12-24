@@ -340,6 +340,8 @@ kbd { display: inline-grid; place-items: center; min-width: 2.1rem; height: 2.1r
 .steps-more { margin-top: clamp(1.5rem, 3vw, 2.25rem); } .steps h4 { margin: 0; font-size: var(--t-2); font-weight: 650; line-height: 1.25; letter-spacing: -.005em; } .steps-more li::before { font-size: clamp(2.5rem, 4vw, 3.5rem); }
 .dl-other { margin-top: 2rem; } .dl-other summary { font-weight: 700; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: .6rem; width: fit-content; } .dl-other summary::before { content: "+"; font: 700 1.5rem/1 var(--display); } .dl-other[open] summary::before { content: "−"; }
 .dl-other p { max-width: 70ch; font-weight: 500; margin-top: .5rem; } .dl-other pre { background: #071011; color: #e6f3f3; border-radius: 9px; padding: 1rem 1.15rem; margin-top: 1rem; overflow-x: auto; max-width: 46rem; font-size: var(--t-s); line-height: 1.55; } .dl-other p code { background: rgb(3 23 22 / .13); padding: .08em .35em; border-radius: 4px; }
+.cmd-pre { align-items: flex-start; max-width: 46rem; margin-top: 1rem; } .cmd-pre code { white-space: pre-wrap; }
+.dl-next { max-width: 68ch; margin-top: 1.25rem; padding: 1rem 1.25rem; border-radius: 10px; background: rgb(3 23 22 / .13); font-weight: 500; }
 .cmd-note { font-weight: 600; margin: calc(-1 * clamp(.75rem, 1.5vw, 1.5rem)) 0 clamp(1.75rem, 3.5vw, 3rem); }
 .needs { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 1.25rem 2rem; margin-top: clamp(2.5rem, 5vw, 4rem); padding-top: 1.25rem; border-top: 2px solid var(--on-teal); } .needs dt { font-weight: 700; } .needs dd { max-width: 27ch; font-weight: 500; line-height: 1.45; }
 

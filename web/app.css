@@ -131,6 +131,7 @@ progress { appearance: none; height: 3px; border: 0; border-radius: 3px; overflo
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s2); } .form-grid label:not(.toggle) { display: grid; gap: 5px; color: var(--ink2); } .wide { grid-column: 1 / -1; }
 .empty { display: grid; justify-items: center; gap: var(--s3); padding: var(--s5) var(--s3); text-align: center; color: var(--ink2); } .empty p { max-width: 38ch; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px var(--s4); } .facts dt { color: var(--ink3); } .facts dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.copy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2); align-items: start; }
 .code { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r1); background: var(--bg); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 kbd { display: inline-block; min-width: 18px; padding: 1px 5px; border-radius: 3px; background: var(--hover); color: var(--ink2); font: var(--fw-md) var(--fs-xs)/1.4 var(--font); text-align: center; }
 
