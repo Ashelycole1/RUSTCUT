@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://rustcut-cm-cli.vercel.app/sitemap.xml
+Sitemap: https://rustcut-site.vercel.app/sitemap.xml

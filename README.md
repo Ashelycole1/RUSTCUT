@@ -20,7 +20,7 @@ then reviews its own edit and fixes what fails, while you watch its marker move 
 
 ---
 
-**Website:** [rustcut-cm-cli.vercel.app](https://rustcut-cm-cli.vercel.app)
+**Website:** [rustcut-site.vercel.app](https://rustcut-site.vercel.app)
 
 ## Try it in 60 seconds
 

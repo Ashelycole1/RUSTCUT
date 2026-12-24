@@ -47,7 +47,7 @@ jobs:
 
           Commands for the terminal:  rustcut help
           Check your setup:           rustcut doctor
-          Website:                    https://rustcut-cm-cli.vercel.app/
+          Website:                    https://rustcut-site.vercel.app/
           Source and issues:          https://github.com/Ashelycole1/RUSTCUT
           "@ -replace "(?m)^          ", "" | Set-Content -Encoding utf8 $dir/README.txt
           Compress-Archive -Path $dir -DestinationPath dist/rustcut-windows-x64.zip -Force
