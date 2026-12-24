@@ -317,19 +317,6 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
     )))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn spreads_words_proportionally() {
-        let w = spread_words("hi there friend", 1.0, 2.5);
-        assert_eq!(w.len(), 3);
-        assert!((w[0].start - 1.0).abs() < 1e-9);
-        assert!((w[2].end - 2.5).abs() < 1e-9);
-        assert!(w[1].end - w[1].start > w[0].end - w[0].start);
-    }
-}
-
 /// Transcribe only `[start, end)` seconds of a source: long recordings where the
 /// edit uses a few minutes needn't be transcribed whole. Word times are in the
 /// source's timeline.
@@ -425,5 +412,18 @@ mod merge_tests {
                 .len()
                 == 1
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn spreads_words_proportionally() {
+        let w = spread_words("hi there friend", 1.0, 2.5);
+        assert_eq!(w.len(), 3);
+        assert!((w[0].start - 1.0).abs() < 1e-9);
+        assert!((w[2].end - 2.5).abs() < 1e-9);
+        assert!(w[1].end - w[1].start > w[0].end - w[0].start);
     }
 }
