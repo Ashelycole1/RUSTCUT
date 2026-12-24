@@ -84,10 +84,26 @@ pub struct RenderResult {
     pub seconds_taken: f64,
 }
 
+/// Bump whenever a change to this crate alters the pixels or samples a render
+/// produces: cached renders made by an older renderer are then never served.
+pub const RENDERER_VERSION: u32 = 2;
+
+/// A filter graph under construction, with everything it reads from disk.
+#[derive(Default)]
 struct G {
     inputs: Vec<Vec<String>>,
     chains: Vec<String>,
+    /// ASS scripts. Chains name them by [`ass_mark`] until they are written out.
+    ass: Vec<String>,
+    /// Files the chains read besides the inputs (LUTs, fonts).
+    files: Vec<PathBuf>,
     n: usize,
+}
+
+/// Stands for ASS script `i` in a chain, so a graph is the same text wherever
+/// its temporary files end up.
+fn ass_mark(i: usize) -> String {
+    format!("\u{1}ass{i}\u{1}")
 }
 
 impl G {
@@ -324,6 +340,9 @@ impl Ctx<'_> {
         let mut cur = fitted;
         let clip_dur = c.duration.as_f64();
         for e in &c.effects {
+            if let Effect::Lut { path } = e {
+                g.files.push(PathBuf::from(path));
+            }
             if let Some(chain) = fx::video_chain(e, clip_dur, fps.as_f64(), w, h) {
                 let chain = chain.replace("in_time", &format!("(in_time+{:.6})", offset.max(0.0)));
                 let out = g.lbl("e");
@@ -760,15 +779,8 @@ impl Ctx<'_> {
     }
 }
 
-/// Write the ASS script for text clips and captions in `[r0, r1)`; returns its path if any.
-fn write_ass(
-    p: &Project,
-    w: u32,
-    h: u32,
-    r0: Rational,
-    r1: Rational,
-    dir: &Path,
-) -> MediaResult<Option<PathBuf>> {
+/// The ASS script for text clips and captions in `[r0, r1)`, if there are any.
+fn ass_script(p: &Project, w: u32, h: u32, r0: Rational, r1: Rational) -> Option<String> {
     let mut b = AssBuilder::new(w, h);
     let len = (r1 - r0).as_f64();
     for t in p.tracks.iter().filter(|t| !t.hidden) {
@@ -783,29 +795,43 @@ fn write_ass(
     for cap in p.captions.iter().filter(|c| !c.hidden) {
         b.captions(cap, r0.as_f64(), len);
     }
-    if b.is_empty() {
-        return Ok(None);
+    (!b.is_empty()).then(|| b.build())
+}
+
+/// A path for a temporary file no other render uses.
+fn temp_file(dir: &Path, kind: &str, ext: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    dir.join(format!(
+        "{kind}-{}-{}.{ext}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+/// Temporary files of one FFmpeg run, deleted when it is over.
+#[derive(Default)]
+struct Temps(Vec<PathBuf>);
+
+impl Drop for Temps {
+    fn drop(&mut self) {
+        for f in &self.0 {
+            let _ = std::fs::remove_file(f);
+        }
     }
-    let path = dir.join(format!("text-{}.ass", uuid_short()));
-    std::fs::write(&path, b.build())?;
-    Ok(Some(path))
 }
 
-fn uuid_short() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let n = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("{:x}", n)
+/// What one request adds to a graph: its output labels, length and frame size.
+struct Shot {
+    video: String,
+    audio: Option<String>,
+    d: f64,
+    w: u32,
+    h: u32,
 }
 
-/// Build the full ffmpeg argument list (exposed for tests and `--dry-run`).
-pub fn build_args(
-    p: &Project,
-    req: &RenderRequest,
-    tmp: &Path,
-) -> MediaResult<(Vec<String>, f64, u32, u32)> {
+/// Add the graph for `req` to `g`. Reads no media and writes nothing.
+fn plan(p: &Project, req: &RenderRequest, g: &mut G) -> MediaResult<Shot> {
     let total = p.duration();
     let (r0, r1) = req.range.unwrap_or((Rational::ZERO, total));
     let r1 = if matches!(req.kind, Output::Frame) {
@@ -838,11 +864,6 @@ pub fn build_args(
             }
         ),
     };
-    let mut g = G {
-        inputs: vec![],
-        chains: vec![],
-        n: 0,
-    };
     let d = (r1 - r0).as_f64();
     let base = g.lbl("base");
     g.chain(format!(
@@ -855,7 +876,7 @@ pub fn build_args(
         .iter()
         .filter(|t| matches!(t.kind, TrackKind::Video | TrackKind::Overlay) && !t.hidden)
     {
-        if let Some(s) = ctx.track_stream(&mut g, t, r0, r1)? {
+        if let Some(s) = ctx.track_stream(g, t, r0, r1)? {
             let l = g.lbl("comp");
             g.chain(format!(
                 "{cur}{s}overlay=format=auto:eof_action=pass:shortest=0[{l}]"
@@ -865,10 +886,12 @@ pub fn build_args(
     }
     let vout = g.lbl("vout");
     let mut tail = format!("{cur}format=yuv420p");
-    if let Some(ass) = write_ass(p, w, h, r0, r1, tmp)? {
-        tail.push_str(&format!(",subtitles=f='{}'", filter_path(&ass)));
+    if let Some(ass) = ass_script(p, w, h, r0, r1) {
+        tail.push_str(&format!(",subtitles=f='{}'", ass_mark(g.ass.len())));
+        g.ass.push(ass);
         if let Some(fd) = &req.fonts_dir {
             tail.push_str(&format!(":fontsdir='{}'", filter_path(fd)));
+            g.files.push(fd.clone());
         }
     }
     if matches!(
@@ -892,27 +915,154 @@ pub fn build_args(
     let aout = if video_only {
         None
     } else {
-        Some(ctx.audio(&mut g, r0, r1, req.loudnorm)?)
+        Some(ctx.audio(g, r0, r1, req.loudnorm)?)
     };
+    Ok(Shot {
+        video: format!("[{vout}]"),
+        audio: aout,
+        d,
+        w,
+        h,
+    })
+}
 
-    let script = tmp.join(format!("graph-{}.txt", uuid_short()));
-    std::fs::write(&script, g.chains.join(";\n"))?;
+/// Identity of a file's contents without reading them: size and time of change.
+/// A folder (fonts) counts as the files in it.
+pub(crate) fn stamp(f: &Path) -> String {
+    let Ok(m) = std::fs::metadata(f) else {
+        return "missing".into();
+    };
+    let when = |m: &std::fs::Metadata| {
+        m.modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    };
+    if m.is_dir() {
+        let mut v: Vec<String> = std::fs::read_dir(f)
+            .map(|rd| {
+                rd.flatten()
+                    .filter_map(|e| Some((e.file_name(), e.metadata().ok()?)))
+                    .map(|(n, m)| format!("{}:{}:{}", n.to_string_lossy(), m.len(), when(&m)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort();
+        return v.join("|");
+    }
+    format!("{}:{}", m.len(), when(&m))
+}
+
+/// A name for what `req` renders to: equal keys mean equal pictures and sound.
+///
+/// It is made from the finished filter graph rather than from the project, so it
+/// covers exactly what the renderer reads: clips, their neighbours in
+/// transitions, keyframes, captions, ducking, track switches, frame size and
+/// loudness, plus the size and time of change of every file opened (originals or
+/// proxies, whichever is used, LUTs, fonts) and of FFmpeg itself. Anything the
+/// graph does not mention, such as an edit elsewhere, cannot change it. Fonts
+/// installed in the system are the one input not covered.
+pub fn render_key(p: &Project, req: &RenderRequest) -> MediaResult<String> {
+    use sha2::{Digest, Sha256};
+    static FFMPEG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let mut g = G::default();
+    let shot = plan(p, req, &mut g)?;
+    let mut h = Sha256::new();
+    // Length-prefixed, so two different lists never run together.
+    let mut add = |s: &str| {
+        h.update((s.len() as u64).to_le_bytes());
+        h.update(s.as_bytes());
+    };
+    add(&format!("cinemind renderer {RENDERER_VERSION}"));
+    add(FFMPEG.get_or_init(|| {
+        ffmpeg::tools()
+            .map(|t| format!("{} {}", t.ffmpeg.display(), stamp(&t.ffmpeg)))
+            .unwrap_or_default()
+    }));
+    add(&format!(
+        "{:?} {:?} {} {} {} {}",
+        req.kind, shot.audio, p.settings.fps, shot.d, shot.w, shot.h
+    ));
+    // Many clips share a few files: look at each file once.
+    let mut seen: std::collections::HashMap<&str, String> = Default::default();
+    for i in &g.inputs {
+        for a in i {
+            add(a);
+        }
+        if let Some(f) = i.last() {
+            add(seen.entry(f).or_insert_with(|| stamp(Path::new(f))));
+        }
+    }
+    for x in g.chains.iter().chain(&g.ass) {
+        add(x);
+    }
+    for f in &g.files {
+        add(&stamp(f));
+    }
+    Ok(hex::encode(&h.finalize()[..16]))
+}
+
+/// The input and filter-graph part of a command line. Temporary files the graph
+/// needs are written to `tmp` and recorded in `temps`.
+fn graph_args(g: &G, tmp: &Path, temps: &mut Temps) -> MediaResult<Vec<String>> {
+    let mut graph = g.chains.join(";\n");
+    for (i, script) in g.ass.iter().enumerate() {
+        let f = temp_file(tmp, "text", "ass");
+        std::fs::write(&f, script)?;
+        graph = graph.replace(&ass_mark(i), &filter_path(&f));
+        temps.0.push(f);
+    }
     let mut args: Vec<String> = vec!["-y".into()];
     for i in &g.inputs {
         args.extend(i.iter().cloned());
     }
-    args.extend([
-        ffmpeg::graph_file_option().into(),
-        script.to_string_lossy().into(),
-        "-map".into(),
-        format!("[{vout}]"),
-    ]);
-    if let Some(a) = &aout {
+    // Short graphs go on the command line: finding out how this FFmpeg reads one
+    // from a file costs two process starts.
+    if graph.len() < 6000 {
+        args.extend(["-filter_complex".into(), graph]);
+    } else {
+        let f = temp_file(tmp, "graph", "txt");
+        std::fs::write(&f, graph)?;
+        args.extend([
+            ffmpeg::graph_file_option().into(),
+            f.to_string_lossy().into(),
+        ]);
+        temps.0.push(f);
+    }
+    Ok(args)
+}
+
+/// Output options for one rendered picture, by file type.
+fn still_args(out: &Path) -> Vec<String> {
+    let mut a: Vec<String> = ["-frames:v", "1", "-update", "1"].map(String::from).into();
+    let ext = out.extension().unwrap_or_default().to_string_lossy();
+    if matches!(ext.to_ascii_lowercase().as_str(), "jpg" | "jpeg") {
+        a.extend(["-q:v".into(), "3".into()]);
+    }
+    a.push(out.to_string_lossy().into());
+    a
+}
+
+/// The full FFmpeg argument list for `req`.
+fn build_args(
+    p: &Project,
+    req: &RenderRequest,
+    g: &G,
+    shot: &Shot,
+    tmp: &Path,
+    temps: &mut Temps,
+) -> MediaResult<Vec<String>> {
+    let (fps, d) = (p.settings.fps, shot.d);
+    let mut args = graph_args(g, tmp, temps)?;
+    args.extend(["-map".into(), shot.video.clone()]);
+    if let Some(a) = &shot.audio {
         args.extend(["-map".into(), a.clone()]);
     }
     match &req.kind {
         Output::Frame => {
-            args.extend(["-frames:v".into(), "1".into(), "-update".into(), "1".into()])
+            args.extend(still_args(&req.output));
+            return Ok(args);
         }
         Output::Video { codec, quality } => {
             let (preset, crf) = match quality {
@@ -1035,7 +1185,7 @@ pub fn build_args(
         }
     }
     args.push(req.output.to_string_lossy().into());
-    Ok((args, d, w, h))
+    Ok(args)
 }
 
 /// Render to a file. Blocking; run on a worker thread.
@@ -1046,13 +1196,80 @@ pub fn render(p: &Project, req: &RenderRequest) -> MediaResult<RenderResult> {
     if let Some(parent) = req.output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let (args, d, w, h) = build_args(p, req, &tmp)?;
-    ffmpeg::run(&args)?;
+    let mut g = G::default();
+    let shot = plan(p, req, &mut g)?;
+    let mut temps = Temps::default();
+    ffmpeg::run(&build_args(p, req, &g, &shot, &tmp, &mut temps)?)?;
     Ok(RenderResult {
         output: req.output.clone(),
-        duration: d,
-        width: w,
-        height: h,
+        duration: shot.d,
+        width: shot.w,
+        height: shot.h,
         seconds_taken: started.elapsed().as_secs_f64(),
     })
+}
+
+/// How many FFmpeg processes to run at once, and at most how many frames each
+/// takes. Opening 36 seeked inputs in a few processes is much cheaper than 36
+/// process starts; more than a few processes only adds memory.
+pub(crate) fn workers() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get().saturating_sub(1))
+        .unwrap_or(1)
+        .clamp(1, 3)
+}
+const BATCH: usize = 12;
+
+/// Render several single-frame requests of one project to their `output`s, many
+/// per FFmpeg process. Returns one result per request.
+pub(crate) fn render_stills(p: &Project, reqs: &[RenderRequest]) -> Vec<MediaResult<()>> {
+    if reqs.is_empty() {
+        return vec![];
+    }
+    let size = reqs.len().div_ceil(workers()).clamp(4, BATCH);
+    let batches: Vec<&[RenderRequest]> = reqs.chunks(size).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Vec<std::sync::Mutex<Vec<MediaResult<()>>>> =
+        batches.iter().map(|_| Default::default()).collect();
+    std::thread::scope(|sc| {
+        for _ in 0..workers().min(batches.len()) {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(b) = batches.get(i) else { return };
+                let r = match b {
+                    [one] => vec![render(p, one).map(|_| ())],
+                    _ => match stills_batch(p, b) {
+                        Ok(()) => b.iter().map(|_| Ok(())).collect(),
+                        // One bad frame fails the process: find out which.
+                        Err(_) => b.iter().map(|q| render(p, q).map(|_| ())).collect(),
+                    },
+                };
+                *done[i].lock().unwrap() = r;
+            });
+        }
+    });
+    done.into_iter()
+        .flat_map(|m| m.into_inner().unwrap())
+        .collect()
+}
+
+fn stills_batch(p: &Project, reqs: &[RenderRequest]) -> MediaResult<()> {
+    let tmp = reqs[0].project_dir.join(".cinemind").join("tmp");
+    std::fs::create_dir_all(&tmp)?;
+    let mut g = G::default();
+    let mut outs = vec![];
+    for r in reqs {
+        let shot = plan(p, r, &mut g)?;
+        outs.extend(["-map".into(), shot.video]);
+        outs.extend(still_args(&r.output));
+    }
+    let mut temps = Temps::default();
+    // The frames already run side by side; threads per decoder would only add
+    // start-up cost and memory.
+    for i in &mut g.inputs {
+        i.splice(0..0, ["-threads".to_string(), "1".to_string()]);
+    }
+    let mut args = graph_args(&g, &tmp, &mut temps)?;
+    args.extend(outs);
+    ffmpeg::run(&args).map(|_| ())
 }

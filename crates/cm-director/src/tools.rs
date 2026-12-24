@@ -2220,19 +2220,13 @@ fn audio_normalize(st: &Studio, v: &Value) -> R<Out> {
 
 // ---------- review ----------
 
-fn frame_path(ws: &Workspace, tag: &str) -> PathBuf {
-    ws.cm_dir().join("frames").join(format!(
-        "{tag}-{}.jpg",
-        chrono::Utc::now().timestamp_millis()
-    ))
-}
-
 fn review_render_frame(st: &Studio, v: &Value) -> R<Out> {
     let tt = req_t(v, "time")?;
     let scale = f(v, "scale").unwrap_or(0.5);
-    let (p, dir, file) =
-        st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "frame"))))?;
-    cm_media::render_frame(&p, &dir, tt, &file, scale, st.fonts_dir.clone()).map_err(media_err)?;
+    let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
+    let file = cm_media::cached_frame(&p, &dir, tt, scale, st.fonts_dir.clone())
+        .map_err(media_err)?
+        .path;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
     Ok(Out {
         summary: format!("Frame at {:.2}s", tt.as_f64()),
@@ -2242,8 +2236,7 @@ fn review_render_frame(st: &Studio, v: &Value) -> R<Out> {
 }
 
 fn review_contact_sheet(st: &Studio, v: &Value) -> R<Out> {
-    let (p, dir, file) =
-        st.with(|ws| Ok((ws.project.clone(), ws.dir.clone(), frame_path(ws, "sheet"))))?;
+    let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let times: Vec<Rational> = match v.get("times").and_then(|t| t.as_array()) {
         Some(a) => a
             .iter()
@@ -2265,7 +2258,9 @@ fn review_contact_sheet(st: &Studio, v: &Value) -> R<Out> {
                 .unwrap_or_default()
         }
     };
-    cm_media::contact_sheet(&p, &dir, &times, &file, st.fonts_dir.clone()).map_err(media_err)?;
+    let file = cm_media::cached_sheet(&p, &dir, &times, st.fonts_dir.clone())
+        .map_err(media_err)?
+        .path;
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
     Ok(Out {
         summary: format!("Contact sheet of {} frames", times.len().min(36)),
@@ -2278,15 +2273,12 @@ fn review_render_preview(st: &Studio, v: &Value) -> R<Out> {
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let a = t(v, "start")?.unwrap_or(Rational::ZERO);
     let b2 = t(v, "end")?.unwrap_or(p.duration());
-    let file = dir.join("renders").join(format!(
-        "preview-{}.mp4",
-        chrono::Utc::now().timestamp_millis()
-    ));
-    let r = cm_media::render(
+    let started = std::time::Instant::now();
+    let r = cm_media::cached_render(
         &p,
         &cm_media::RenderRequest {
             range: Some((a, b2)),
-            output: file.clone(),
+            output: PathBuf::new(),
             kind: cm_media::Output::Video {
                 codec: cm_media::Codec::H264,
                 quality: cm_media::Quality::Draft,
@@ -2298,25 +2290,27 @@ fn review_render_preview(st: &Studio, v: &Value) -> R<Out> {
         },
     )
     .map_err(media_err)?;
+    let file = r.path;
+    let took = started.elapsed().as_secs_f64();
     let rel = st.with(|ws| Ok(ws.rel(&file)))?;
     out(
-        format!(
-            "Preview {:.1}s rendered in {:.1}s",
-            r.duration, r.seconds_taken
-        ),
-        json!({"path": file, "url": format!("/files/{rel}"), "seconds_taken": r.seconds_taken}),
+        if r.hit {
+            format!("Preview {:.1}s, unchanged since last time", ms(b2 - a))
+        } else {
+            format!("Preview {:.1}s rendered in {took:.1}s", ms(b2 - a))
+        },
+        json!({"path": file, "url": format!("/files/{rel}"), "seconds_taken": took, "cached": r.hit}),
     )
 }
 
 fn review_run_critic(st: &Studio, v: &Value) -> R<Out> {
     let (p, dir) = st.with(|ws| Ok((ws.project.clone(), ws.dir.clone())))?;
     let render = if b(v, "render").unwrap_or(false) && p.duration().is_positive() {
-        let file = dir.join(".cinemind").join("tmp").join("critic.mp4");
-        cm_media::render(
+        let r = cm_media::cached_render(
             &p,
             &cm_media::RenderRequest {
                 range: None,
-                output: file.clone(),
+                output: PathBuf::new(),
                 kind: cm_media::Output::Video {
                     codec: cm_media::Codec::H264,
                     quality: cm_media::Quality::Draft,
@@ -2328,7 +2322,7 @@ fn review_run_critic(st: &Studio, v: &Value) -> R<Out> {
             },
         )
         .map_err(media_err)?;
-        Some(file)
+        Some(r.path)
     } else {
         None
     };
