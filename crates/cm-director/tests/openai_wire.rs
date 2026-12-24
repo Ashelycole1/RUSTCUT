@@ -60,10 +60,10 @@ fn agent_edits_through_an_openai_compatible_server() {
     });
 
     // This test binary runs this one test, so setting the environment is safe.
-    std::env::set_var("CINEMIND_PROVIDER", "custom");
-    std::env::set_var("CINEMIND_BASE_URL", format!("http://127.0.0.1:{port}/v1"));
-    std::env::set_var("CINEMIND_API_KEY", "test-key-not-a-secret");
-    std::env::set_var("CINEMIND_MODEL", "local-test");
+    std::env::set_var("RUSTCUT_PROVIDER", "custom");
+    std::env::set_var("RUSTCUT_BASE_URL", format!("http://127.0.0.1:{port}/v1"));
+    std::env::set_var("RUSTCUT_API_KEY", "test-key-not-a-secret");
+    std::env::set_var("RUSTCUT_MODEL", "local-test");
     let st = Studio::new(dir.path().to_path_buf());
     let mut agent = Agent::from_env(dir.path()).unwrap();
     let r = agent

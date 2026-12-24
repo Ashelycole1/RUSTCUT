@@ -164,6 +164,12 @@ fn waveform_and_filmstrip_follow_the_source() {
     assert_eq!(r.get(&format!("/api/waveform?asset={id}")).0, 200);
     assert_eq!(files(), before);
 
+    // A photo has a thumbnail as well.
+    let photo = r.dir.path().join("photo.jpg");
+    cm_media::thumbnail(&f, 0.0, &photo, 640).unwrap();
+    let (c, b) = r.get(&format!("/api/thumb?asset={}", r.import(&photo)));
+    assert_eq!((c, r.size(&b).1), (200, 96));
+
     for bad in ["strip", "waveform", "thumb"] {
         assert_eq!(r.get(&format!("/api/{bad}?asset=nope")).0, 404);
         assert_eq!(r.get(&format!("/api/{bad}")).0, 404);

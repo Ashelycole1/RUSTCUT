@@ -1,4 +1,4 @@
-//! Maps Cinemind effects to FFmpeg filter chains. Looks are our own original
+//! Maps RustCut effects to FFmpeg filter chains. Looks are our own original
 //! recipes, not copies of any product's presets.
 
 use crate::ffmpeg::filter_path;
@@ -187,7 +187,7 @@ pub fn audio_chain(e: &Effect) -> Option<String> {
     })
 }
 
-/// FFmpeg xfade transition name for a Cinemind transition kind.
+/// FFmpeg xfade transition name for a RustCut transition kind.
 pub fn xfade_name(kind: &str) -> &'static str {
     match kind {
         "dissolve" | "cross_dissolve" | "fade" => "fade",

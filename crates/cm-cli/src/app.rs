@@ -1,4 +1,4 @@
-//! `cinemind app`: the editor as a desktop app.
+//! `rustcut app`: the editor as a desktop app.
 //!
 //! The editor is served locally and shown in a chromeless window from an
 //! installed Chromium browser (Edge, Chrome, Chromium, Brave) with its own
@@ -21,7 +21,7 @@ pub(crate) fn home() -> PathBuf {
 
 /// A Chromium-family browser that supports `--app`.
 pub fn find_browser() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("CINEMIND_BROWSER") {
+    if let Some(p) = cm_core::home::var("BROWSER") {
         return Some(PathBuf::from(p));
     }
     let mut c: Vec<PathBuf> = vec![];
@@ -87,7 +87,7 @@ pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
 
     match find_browser() {
         Some(b) => {
-            let profile = home().join(".cinemind").join("app-profile");
+            let profile = home().join(".rustcut").join("app-profile");
             Command::new(&b)
                 .arg(format!("--app={url}"))
                 .arg(format!("--user-data-dir={}", profile.display()))
@@ -99,7 +99,7 @@ pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
                 ])
                 .spawn()
                 .map_err(|e| format!("could not start {}: {e}", b.display()))?;
-            eprintln!("Cinemind is open ({url}). Close its window to quit.");
+            eprintln!("RustCut is open ({url}). Close its window to quit.");
         }
         None => {
             eprintln!("No Chrome, Edge or Chromium found; opening your browser instead.");
@@ -132,20 +132,20 @@ pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
 }
 
 /// Create Desktop and Start-menu shortcuts (Windows) or a launcher entry (Linux)
-/// that start `cinemind app`.
+/// that start `rustcut app`.
 pub fn install() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = home().join(".cinemind");
+    let dir = home().join(".rustcut");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let icon = dir.join("cinemind.ico");
+    let icon = dir.join("rustcut.ico");
     make_icon(&icon);
     if cfg!(windows) {
         let ps = format!(
             "$s = New-Object -ComObject WScript.Shell; \
              foreach ($d in @([Environment]::GetFolderPath('Desktop'), (Join-Path ([Environment]::GetFolderPath('Programs')) '.'))) {{ \
-               $l = $s.CreateShortcut((Join-Path $d 'Cinemind.lnk')); \
+               $l = $s.CreateShortcut((Join-Path $d 'RustCut.lnk')); \
                $l.TargetPath = '{exe}'; $l.Arguments = 'app'; $l.WindowStyle = 7; \
-               $l.WorkingDirectory = '{home}'; $l.Description = 'Cinemind, the AI-native video editor'; \
+               $l.WorkingDirectory = '{home}'; $l.Description = 'RustCut, the AI-native video editor'; \
                if (Test-Path '{icon}') {{ $l.IconLocation = '{icon}' }}; $l.Save() }}",
             exe = exe.display().to_string().replace('\'', "''"),
             home = home().display().to_string().replace('\'', "''"),
@@ -158,7 +158,7 @@ pub fn install() -> Result<String, String> {
         if !o.status.success() {
             return Err(String::from_utf8_lossy(&o.stderr).trim().to_string());
         }
-        Ok("Added Cinemind to the Desktop and the Start menu.".into())
+        Ok("Added RustCut to the Desktop and the Start menu.".into())
     } else if cfg!(target_os = "macos") {
         Ok(format!(
             "On macOS, run `{} app` (or add it to Login Items / an Automator app).",
@@ -167,11 +167,11 @@ pub fn install() -> Result<String, String> {
     } else {
         let apps = home().join(".local/share/applications");
         std::fs::create_dir_all(&apps).map_err(|e| e.to_string())?;
-        let f = apps.join("cinemind.desktop");
+        let f = apps.join("rustcut.desktop");
         std::fs::write(
             &f,
             format!(
-                "[Desktop Entry]\nType=Application\nName=Cinemind\nComment=The AI-native video editor\nExec=\"{}\" app\nTerminal=false\nCategories=AudioVideo;Video;AudioVideoEditing;\n",
+                "[Desktop Entry]\nType=Application\nName=RustCut\nComment=The AI-native video editor\nExec=\"{}\" app\nTerminal=false\nCategories=AudioVideo;Video;AudioVideoEditing;\n",
                 exe.display()
             ),
         )

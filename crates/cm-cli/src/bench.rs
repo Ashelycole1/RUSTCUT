@@ -1,4 +1,4 @@
-//! `cinemind bench`: how long an agent waits for each kind of call.
+//! `rustcut bench`: how long an agent waits for each kind of call.
 //!
 //! It is measured from the outside: this program starts itself as an MCP server
 //! and talks to it over stdio, as Claude Code or Codex would, on media it makes
@@ -253,7 +253,7 @@ fn measure(a: &mut Agent, media: &[PathBuf]) -> R<Vec<Row>> {
 pub fn run(args: &Args) -> R<()> {
     cm_media::tools().map_err(text)?;
     let started = Instant::now();
-    let root = std::env::temp_dir().join(format!("cinemind-bench-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("rustcut-bench-{}", std::process::id()));
     std::fs::create_dir_all(&root).map_err(text)?;
     let root = Folder(root);
     eprintln!("Making test media in {} ...", root.0.display());

@@ -45,19 +45,13 @@ impl std::fmt::Debug for Credential {
     }
 }
 
-fn home() -> Option<PathBuf> {
-    std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-}
-
-/// `~/.cinemind/config.json`.
+/// `~/.rustcut/config.json`.
 pub fn config_path() -> Option<PathBuf> {
-    home().map(|h| h.join(".cinemind").join("config.json"))
+    cm_core::home::user_file("config.json")
 }
 
 pub fn read_config() -> Value {
-    config_path()
+    cm_core::home::find_user_file("config.json")
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| json!({}))
@@ -100,18 +94,16 @@ fn dotenv(root: &Path, key: &str) -> Option<String> {
     None
 }
 
-/// The provider named in `CINEMIND_PROVIDER` or the config, if any.
+/// The provider named in `RUSTCUT_PROVIDER` or the config, if any.
 pub fn chosen_provider() -> Option<String> {
-    std::env::var("CINEMIND_PROVIDER")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
+    cm_core::home::var("PROVIDER")
         .or_else(|| read_config()["provider"].as_str().map(String::from))
         .filter(|s| !s.trim().is_empty())
 }
 
 /// Find a credential for the chosen provider (or, with none chosen, the first
 /// provider that has a key). Keys come from the environment, then `.env.local`
-/// in the workspace root, then `~/.cinemind/config.json`.
+/// in the workspace root, then `~/.rustcut/config.json`.
 pub fn find_credential(root: &Path) -> Option<Credential> {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
     let chosen = chosen_provider();
@@ -205,10 +197,10 @@ pub fn key_status(root: &Path) -> Value {
     })
 }
 
-/// The model for a provider: `CINEMIND_MODEL`, then the per-provider choice in
+/// The model for a provider: `RUSTCUT_MODEL`, then the per-provider choice in
 /// the config (the legacy single `model` applies to Anthropic), then the default.
 pub fn model_for(p: &Provider) -> String {
-    if let Ok(m) = std::env::var("CINEMIND_MODEL") {
+    if let Some(m) = cm_core::home::var("MODEL") {
         if !m.trim().is_empty() {
             return m;
         }
@@ -234,7 +226,7 @@ pub fn base_url_for(p: &Provider) -> String {
     } else {
         None
     })
-    .or_else(|| env("CINEMIND_BASE_URL"))
+    .or_else(|| cm_core::home::var("BASE_URL"))
     .or_else(|| read_config()["base_urls"][p.id].as_str().map(String::from))
     .filter(|u| !u.trim().is_empty())
     .unwrap_or_else(|| p.base_url.to_string());
@@ -272,7 +264,7 @@ impl CurlTransport {
     }
 
     fn once(&self, body: &Value) -> Result<(u16, String), String> {
-        let tmp = std::env::temp_dir().join(format!("cinemind-{}-{}", std::process::id(), uniq()));
+        let tmp = std::env::temp_dir().join(format!("rustcut-{}-{}", std::process::id(), uniq()));
         std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
         let hdr = tmp.join("h");
         let req = tmp.join("b.json");
@@ -293,7 +285,7 @@ impl CurlTransport {
             }
             Wire::OpenAi => {
                 if self.cred.provider.id == "openrouter" {
-                    headers += "X-Title: Cinemind\n";
+                    headers += "X-Title: RustCut\n";
                 }
                 (
                     format!("{}/chat/completions", self.base_url),
@@ -387,7 +379,7 @@ impl Transport for CurlTransport {
 
 // ---------------------------------------------------------------- the agent
 
-pub const SYSTEM_PROMPT: &str = r#"You are Cinemind's director: an expert video editor working inside the Cinemind editor alongside the user. You edit by calling tools; every edit is an undoable operation on a project file, and the user watches you work live in the editor tab.
+pub const SYSTEM_PROMPT: &str = r#"You are RustCut's director: an expert video editor working inside the RustCut editor alongside the user. You edit by calling tools; every edit is an undoable operation on a project file, and the user watches you work live in the editor tab.
 
 How you work:
 - Understand the goal first. Record it with project_set_brief, read the recommended skill with skills_read, and write a short plan with project_write_plan before assembling anything substantial.
@@ -430,7 +422,7 @@ impl Agent {
         let tools = crate::tool_specs();
         Agent {
             model: model_from_env(),
-            effort: std::env::var("CINEMIND_EFFORT").unwrap_or_else(|_| "high".into()),
+            effort: cm_core::home::var("EFFORT").unwrap_or_else(|| "high".into()),
             max_steps: 80,
             messages: vec![],
             transport,
@@ -740,11 +732,8 @@ pub fn encode_image(p: &Path) -> Option<(&'static str, String)> {
             return Some(("image/jpeg", b64(&b)));
         }
     }
-    let tmp = std::env::temp_dir().join(format!(
-        "cinemind-img-{}-{}.jpg",
-        std::process::id(),
-        uniq()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("rustcut-img-{}-{}.jpg", std::process::id(), uniq()));
     let scaled = cm_media::ffmpeg::run(&[
         "-y".into(),
         "-i".into(),

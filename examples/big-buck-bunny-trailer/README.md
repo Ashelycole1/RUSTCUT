@@ -1,6 +1,6 @@
 # Big Buck Bunny: a 30-second trailer
 
-A real edit of a real film, made entirely through Cinemind's tool API, the way an agent works.
+A real edit of a real film, made entirely through RustCut's tool API, the way an agent works.
 
 **Source:** [Big Buck Bunny](https://peach.blender.org) (2008), a 10-minute open movie by the Blender
 Foundation, licensed CC BY 3.0. Music and the title hit come from Openverse (CC BY 4.0 and CC0).
@@ -25,7 +25,7 @@ The film and the render are not in this repository; `trailer.py` downloads the f
    vignette, the music fading under the last montage shot, silence, then a hit on the title.
 6. **Reviewed and revised** until the critic passed (below), then exported 1920×1080 H.264 at −14 LUFS.
 
-## The critic made Cinemind better
+## The critic made RustCut better
 
 Running the critic with a real render on a real edit found problems no synthetic test had:
 
@@ -44,7 +44,7 @@ and "32 s is short for YouTube", which is true and intended for a trailer.
 ## Rebuild it
 
 ```sh
-cinemind serve                 # open http://127.0.0.1:7878 to watch
+rustcut serve                 # open http://127.0.0.1:7878 to watch
 python trailer.py              # downloads the film on first run, then edits, reviews and exports
 ```
 

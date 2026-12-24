@@ -1,6 +1,6 @@
 //! MCP over stdio (JSON-RPC 2.0, one message per line).
 //!
-//! If a Cinemind server is running, tool calls are proxied to it with
+//! If a RustCut server is running, tool calls are proxied to it with
 //! `actor = "mcp"`, so the person watching the editor sees the AI cursor and
 //! every edit live. Otherwise the tools run against an in-process studio.
 
@@ -29,13 +29,13 @@ enum Proxied {
     NoServer,
 }
 
-const INSTRUCTIONS: &str = "Cinemind is an AI-native video editor. Edit with the director tools: \
+const INSTRUCTIONS: &str = "RustCut is an AI-native video editor. Edit with the director tools: \
 project_create/project_open first, then assets_import, analyze_*, timeline_*, fx_*, text_*, audio_*. \
 Send known edits together with project_batch: one round trip, one undo step, all or nothing; later calls can use \
 earlier results as \"$0.clip_id\", and a last project_inspect or review_contact_sheet returns the outcome in the same reply. \
 On a long edit narrow project_inspect with clips_from, clips_to, track_id and fields=brief. \
 Look at results with review_render_frame / review_contact_sheet, and run review_run_critic before export_render. \
-When the editor is open (cinemind serve --open), ui_* tools drive its screen: ui_navigate between frames, \
+When the editor is open (rustcut serve --open), ui_* tools drive its screen: ui_navigate between frames, \
 ui_snapshot to see data-cm ids, ui_click/ui_type/ui_drag to operate it. Skills (resources) hold editing playbooks.";
 
 impl Mcp {
@@ -64,7 +64,7 @@ impl Mcp {
         let Some(st) = &self.local else { return };
         let file = st.with(|ws| Ok(ws.file.clone()));
         if let Err(e) = file.and_then(|f| st.open(&f)) {
-            eprintln!("cinemind mcp: could not reopen the project: {e}");
+            eprintln!("rustcut mcp: could not reopen the project: {e}");
         }
     }
 
@@ -74,7 +74,7 @@ impl Mcp {
             return;
         }
         if let Some(Err(e)) = self.local.as_ref().map(|st| st.flush()) {
-            eprintln!("cinemind mcp: could not save before using the editor: {e}");
+            eprintln!("rustcut mcp: could not save before using the editor: {e}");
         }
     }
 
@@ -99,7 +99,7 @@ impl Mcp {
             }
         }
         if let Some(Err(e)) = self.local.as_ref().map(|st| st.flush()) {
-            eprintln!("cinemind mcp: the last edits were not saved: {e}");
+            eprintln!("rustcut mcp: the last edits were not saved: {e}");
         }
     }
 
@@ -112,7 +112,7 @@ impl Mcp {
             "initialize" => Ok(json!({
                 "protocolVersion": p["protocolVersion"].as_str().unwrap_or("2025-06-18"),
                 "capabilities": {"tools": {"listChanged": false}, "resources": {"listChanged": false}, "prompts": {"listChanged": false}},
-                "serverInfo": {"name": "cinemind", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "rustcut", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": INSTRUCTIONS,
             })),
             "ping" => Ok(json!({})),
@@ -125,12 +125,15 @@ impl Mcp {
             )),
             "resources/list" => Ok(
                 json!({"resources": cm_skills::load(Some(&self.root.join("skills"))).iter().map(|s| json!({
-                "uri": format!("cinemind://skills/{}", s.name), "name": s.name, "description": s.description, "mimeType": "text/markdown"
+                "uri": format!("rustcut://skills/{}", s.name), "name": s.name, "description": s.description, "mimeType": "text/markdown"
             })).collect::<Vec<_>>()}),
             ),
             "resources/read" => {
                 let uri = p["uri"].as_str().unwrap_or("");
-                let name = uri.strip_prefix("cinemind://skills/").unwrap_or("");
+                let name = uri
+                    .strip_prefix("rustcut://skills/")
+                    .or_else(|| uri.strip_prefix("cinemind://skills/"))
+                    .unwrap_or("");
                 match cm_skills::load(Some(&self.root.join("skills")))
                     .into_iter()
                     .find(|s| s.name == name)
@@ -142,14 +145,14 @@ impl Mcp {
                 }
             }
             "prompts/list" => Ok(
-                json!({"prompts": [{"name": "direct", "description": "Edit a video end to end as Cinemind's director", "arguments": [{"name": "goal", "description": "What the video should achieve", "required": true}]}]}),
+                json!({"prompts": [{"name": "direct", "description": "Edit a video end to end as RustCut's director", "arguments": [{"name": "goal", "description": "What the video should achieve", "required": true}]}]}),
             ),
             "prompts/get" => {
                 let goal = p["arguments"]["goal"]
                     .as_str()
                     .unwrap_or("Make a great short video from the project's media.");
                 Ok(
-                    json!({"description": "Cinemind director", "messages": [{"role": "user", "content": {"type": "text", "text": format!("{}\n\nGoal: {goal}", agent::SYSTEM_PROMPT)}}]}),
+                    json!({"description": "RustCut director", "messages": [{"role": "user", "content": {"type": "text", "text": format!("{}\n\nGoal: {goal}", agent::SYSTEM_PROMPT)}}]}),
                 )
             }
             _ => Err((-32601, format!("method not found: {method}"))),
@@ -188,7 +191,7 @@ impl Mcp {
             Err(CallError::NotSent(_)) => Proxied::NoServer,
             Err(CallError::Lost(e)) => Proxied::Done(
                 false,
-                format!("The Cinemind editor stopped answering during '{name}' ({e}). The edit may or may not have been made: call project_inspect before repeating it."),
+                format!("The RustCut editor stopped answering during '{name}' ({e}). The edit may or may not have been made: call project_inspect before repeating it."),
                 Value::Null,
                 None,
             ),

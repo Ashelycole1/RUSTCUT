@@ -1,9 +1,9 @@
-"""Cut a 30-second trailer from Big Buck Bunny through Cinemind's tool API.
+"""Cut a 30-second trailer from Big Buck Bunny through RustCut's tool API.
 
 This is the edit described in README.md, made the way an agent makes it: every
 step is a tool call to a running editor, so you can watch it happen live.
 
-    cinemind serve            # in another terminal; open http://127.0.0.1:7878
+    rustcut serve            # in another terminal; open http://127.0.0.1:7878
     python trailer.py         # downloads the film (300 MB, CC BY 3.0) on first run
 
 Options: --dir <folder> (default ./bunny), --no-export.
@@ -34,7 +34,7 @@ def main():
     if not os.path.exists(film):
         os.makedirs(os.path.dirname(film), exist_ok=True)
         print("Downloading Big Buck Bunny (Blender Foundation, CC BY 3.0), 300 MB...")
-        req = urllib.request.Request(FILM_URL, headers={"User-Agent": "cinemind-example/0.1"})
+        req = urllib.request.Request(FILM_URL, headers={"User-Agent": "rustcut-example/0.1"})
         with urllib.request.urlopen(req) as r, open(film, "wb") as f:
             while chunk := r.read(1 << 20):
                 f.write(chunk)

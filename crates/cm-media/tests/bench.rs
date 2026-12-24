@@ -1,5 +1,5 @@
 //! Timings of the renderer on real footage, for tuning. Not run by default:
-//! `CINEMIND_BENCH_MEDIA=<folder of videos> cargo test -p cm-media --test bench -- --ignored --nocapture`
+//! `RUSTCUT_BENCH_MEDIA=<folder of videos> cargo test -p cm-media --test bench -- --ignored --nocapture`
 
 use cm_core::*;
 use cm_media::*;
@@ -11,8 +11,8 @@ fn r(s: f64) -> Rational {
 }
 
 fn time(what: &str, n: usize, mut f: impl FnMut(usize)) {
-    // CINEMIND_BENCH_ONLY=frame measures just the lines that start so.
-    if let Ok(only) = std::env::var("CINEMIND_BENCH_ONLY") {
+    // RUSTCUT_BENCH_ONLY=frame measures just the lines that start so.
+    if let Ok(only) = std::env::var("RUSTCUT_BENCH_ONLY") {
         if !what.starts_with("proxy of") && !what.starts_with(&only) {
             return;
         }
@@ -35,7 +35,7 @@ fn time(what: &str, n: usize, mut f: impl FnMut(usize)) {
 #[test]
 #[ignore]
 fn renderer() {
-    let media = PathBuf::from(std::env::var("CINEMIND_BENCH_MEDIA").expect("CINEMIND_BENCH_MEDIA"));
+    let media = PathBuf::from(std::env::var("RUSTCUT_BENCH_MEDIA").expect("RUSTCUT_BENCH_MEDIA"));
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let mut p = Project::new("bench", Settings::preset(Aspect::Landscape));

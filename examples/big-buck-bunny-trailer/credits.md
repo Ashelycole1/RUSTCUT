@@ -2,7 +2,7 @@
 
 **Bunny Trailer**
 
-Made with Cinemind.
+Made with RustCut.
 
 | Asset | Author | Source | License | Link |
 |---|---|---|---|---|

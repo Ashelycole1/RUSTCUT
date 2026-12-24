@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Schema version of `*.cinemind.json`. Bump on breaking changes.
+/// Schema version of `*.rustcut.json`. Bump on breaking changes.
 pub const SCHEMA_VERSION: u32 = 1;
 
 pub type Id = String;

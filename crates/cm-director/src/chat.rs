@@ -1,7 +1,7 @@
 //! What a person attaches to a message to the director, what the model gets to
 //! see of it, and the conversation kept with the project.
 //!
-//! Uploaded attachments live in `<project>/.cinemind/chat/<id>/`, outside the
+//! Uploaded attachments live in `<project>/.rustcut/chat/<id>/`, outside the
 //! project's assets: attaching something is not yet using it. They stay when
 //! the chat is reset, because the edit may use them by then.
 //!
@@ -69,7 +69,7 @@ fn describe(received: &Path, dir: &Path, id: &str, name: &str) -> R<Value> {
         "id": id,
         "name": name,
         "size": std::fs::metadata(&file).map_err(disk)?.len(),
-        "url": url_of(id, name),
+        "url": url_of(dir, name),
     });
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     if TEXT.contains(&ext.as_str()) {
@@ -86,7 +86,7 @@ fn describe(received: &Path, dir: &Path, id: &str, name: &str) -> R<Value> {
         if m.kind != AssetKind::Audio {
             let at = m.duration.map_or(0.0, |d| (d.as_f64() * 0.3).min(2.0));
             if cm_media::thumbnail(&file, at, &dir.join(".thumb.jpg"), 320).is_ok() {
-                a["thumbnail"] = json!(url_of(id, ".thumb.jpg"));
+                a["thumbnail"] = json!(url_of(dir, ".thumb.jpg"));
             }
         }
     }
@@ -107,8 +107,14 @@ fn kind_name(k: AssetKind) -> &'static str {
     }
 }
 
-fn url_of(id: &str, name: &str) -> String {
-    let mut u = format!("/files/.cinemind/chat/{id}/");
+/// The address of a file in an attachment's folder, `<work folder>/chat/<id>`.
+fn url_of(dir: &Path, name: &str) -> String {
+    let up: Vec<_> = dir.iter().rev().take(3).collect();
+    let mut u = "/files/".to_string();
+    for part in up.iter().rev() {
+        u.push_str(&part.to_string_lossy());
+        u.push('/');
+    }
     for b in name.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.".contains(&b) {
             u.push(b as char);
@@ -576,7 +582,16 @@ impl Log {
         }
         let Some(file) = &self.file else { return };
         let mut all = read_history(file);
-        all.extend(self.waiting.iter().cloned());
+        for m in &self.waiting {
+            // Sending a message again after it failed is still one message.
+            let again = all.last().is_some_and(|l| {
+                l["role"] == "user" && ["role", "text", "attachments"].iter().all(|k| l[k] == m[k])
+            });
+            if again {
+                all.pop();
+            }
+            all.push(m.clone());
+        }
         let from = all.len().saturating_sub(MAX_HISTORY);
         let body = json!({"messages": all[from..]}).to_string();
         let made = file

@@ -1,6 +1,6 @@
 [package]
 name = "cm-assets"
-description = "Cinemind free-asset providers (Pexels, Pixabay, Openverse, Freesound) with a license ledger"
+description = "RustCut free-asset providers (Pexels, Pixabay, Openverse, Freesound) with a license ledger"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

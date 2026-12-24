@@ -61,7 +61,7 @@ fn setup(dir: &Path) -> Project {
     let titles = p.tracks[1].id.clone();
     let title = Clip::with_source(
         ClipSource::Text(TextSpec {
-            text: "Cinemind".into(),
+            text: "RustCut".into(),
             style: TextStyle {
                 animation: TextAnimation::Pop,
                 ..Default::default()
@@ -180,7 +180,7 @@ fn renders_full_timeline_and_frames() {
     .unwrap();
     assert!(sheet.exists());
 
-    if std::env::var("CINEMIND_KEEP_TEST_OUTPUT").is_ok() {
+    if std::env::var("RUSTCUT_KEEP_TEST_OUTPUT").is_ok() {
         let keep = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/e2e");
         std::fs::create_dir_all(&keep).unwrap();
         for f in ["out.mp4", "sheet.jpg", "f3.5.png", "f0.png", "f1.png"] {

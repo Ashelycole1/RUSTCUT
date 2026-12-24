@@ -1,4 +1,4 @@
-# Cinemind: rules for agents working on this repo
+# RustCut: rules for agents working on this repo
 
 ## Mission
 
@@ -18,7 +18,7 @@ director-level tools and can see and drive the editor screen. Product truth live
 | `cm-assets` | Free stock providers and the license ledger |
 | `cm-director` | The tool registry (one surface for every client), studio state, event bus, UI bridge, the in-app agent |
 | `cm-server` | Std-only HTTP + SSE for the editor, `/api/frame`, settings, agent control, MCP over stdio |
-| `cm-cli` | The `cinemind` binary |
+| `cm-cli` | The `rustcut` binary |
 | `web/` | The editor UI: plain HTML/CSS/JS, embedded into the server, no build step |
 
 ## Hard rules
@@ -30,7 +30,7 @@ director-level tools and can see and drive the editor screen. Product truth live
 - New capability = engine function, then a director tool in `cm-director/src/tools.rs` (agent-facing description and schema), then a skill if it carries craft knowledge, then UI.
 - Every interactive element in `web/` carries a stable `data-cm` id; agents target those ids.
 - Marker red (`--agent`) belongs to the agent only. The human's selection and primary actions use the teal accent.
-- API keys: read from env, `.env.local` or `~/.cinemind/config.json` only. Never print, log or commit them.
+- API keys: read from env, `.env.local` or `~/.rustcut/config.json` only. Never print, log or commit them.
 - Never commit media over 5 MB or downloaded third-party assets. Every import is recorded in the license ledger.
 - No new dependency without checking its license. Builds must work `--offline` from the lockfile.
 - Commits: small, conventional (`feat(scope): …`), authored by the repo owner only. No co-author trailers.
@@ -41,7 +41,7 @@ director-level tools and can see and drive the editor screen. Product truth live
 2. Write the test first for core logic (proptest for operations, rendered frames for media).
 3. Implement the smallest slice that passes.
 4. `cargo fmt`, `cargo clippy --offline -- -D warnings`, `cargo test --offline`.
-5. For UI changes, run `cinemind serve` and look at phone (390 px), tablet (900 px) and desktop (1440 px).
+5. For UI changes, run `rustcut serve` and look at phone (390 px), tablet (900 px) and desktop (1440 px).
 
 ## Definition of done
 

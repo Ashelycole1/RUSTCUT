@@ -1,7 +1,7 @@
 # Capability map
 
 What a modern short-form video editor is expected to do, described in our own words by the job it
-does, and where Cinemind stands. This is a clean-room document: it lists capabilities, not any
+does, and where RustCut stands. This is a clean-room document: it lists capabilities, not any
 product's menus, names, presets or assets.
 
 **Legend:** ✅ works today · 🟡 partial · ⏳ planned
@@ -103,7 +103,7 @@ product's menus, names, presets or assets.
 | Hardware encoders | ⏳ | |
 | OpenTimelineIO, FCPXML, EDL interchange | ⏳ | |
 
-## Where Cinemind goes further
+## Where RustCut goes further
 
 These are things a person-first editor doesn't need, but an agent-first one does:
 

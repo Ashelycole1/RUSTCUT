@@ -3,10 +3,13 @@
 .env
 .env.local
 .env.*.local
+rustcut.config.json
 cinemind.config.json
 /workspace/
 /projects/
 *.cinemind/
+.rustcut/
+.cinemind/
 /models/
 node_modules/
 *.mp4
@@ -14,6 +17,7 @@ node_modules/
 *.mkv
 *.wav
 *.mp3
+!site/media/*.mp4
 !examples/**/expected/*.json
 .DS_Store
 Thumbs.db

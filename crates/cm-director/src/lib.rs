@@ -90,7 +90,7 @@ pub fn run_demo(st: &Studio, dir: &Path, export: bool) -> Result<Value, String> 
     let c = |name: &str, args: Value| call(st, name, &args, "demo");
     c(
         "project_create",
-        json!({"name": "Cinemind Demo", "aspect": "9:16", "dir": dir.join("project")}),
+        json!({"name": "RustCut Demo", "aspect": "9:16", "dir": dir.join("project")}),
     )?;
     c(
         "project_set_brief",
@@ -165,7 +165,7 @@ pub fn run_demo(st: &Studio, dir: &Path, export: bool) -> Result<Value, String> 
     )?;
     c(
         "timeline_add_text",
-        json!({"text": "cinemind", "start": 13.4, "duration": 2.6, "preset": "title"}),
+        json!({"text": "rustcut", "start": 13.4, "duration": 2.6, "preset": "title"}),
     )?;
     let words = [
         "plans", "the", "shots", "cuts", "on", "the", "beat", "grades", "captions", "and",
@@ -179,7 +179,7 @@ pub fn run_demo(st: &Studio, dir: &Path, export: bool) -> Result<Value, String> 
     if export {
         let e = c(
             "export_render",
-            json!({"quality": "standard", "name": "cinemind-demo"}),
+            json!({"quality": "standard", "name": "rustcut-demo"}),
         )?;
         result["export"] = e.data;
     }

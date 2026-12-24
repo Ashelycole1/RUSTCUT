@@ -1,7 +1,7 @@
 # We choose to go to the moon
 
 A 52-second vertical short of John F. Kennedy's address at Rice University (12 September 1962),
-edited entirely through Cinemind's tool API, then re-cut to follow a reference video.
+edited entirely through RustCut's tool API, then re-cut to follow a reference video.
 
 ![The styled cut: Kennedy at the podium, the lunar highlands, engine ignition, the Saturn V, Armstrong's first step, Kennedy, a launch, engines, Earthrise, a moonwalk and the end title, each with word-by-word captions](contact-sheet.jpg)
 
@@ -44,7 +44,7 @@ How the style was matched:
 - A music bed at the reference's tempo, started 12.9 s in so its first drop lands on the line, ducked
   under the voice.
 
-## What it found in Cinemind
+## What it found in RustCut
 
 Editing a real speech against a real reference exposed five bugs, all fixed with tests:
 

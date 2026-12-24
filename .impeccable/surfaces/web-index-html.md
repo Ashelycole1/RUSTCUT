@@ -5,7 +5,7 @@ primary_target: "web/index.html"
 related_targets: ["web/app.js","web/app.css"]
 ---
 
-# Surface: Cinemind editor (web/index.html)
+# Surface: RustCut editor (web/index.html)
 
 Mode: Operate. Build path: code-led (operate surfaces always). Decision round skipped: the owner asked for a fully autonomous build with no questions; the assigned direction is built as dealt.
 

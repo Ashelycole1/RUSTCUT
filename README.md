@@ -1,18 +1,18 @@
 <div align="center">
 
-# Cinemind
+# RustCut
 
 **A video editor in Rust that an AI agent operates like a director.**
 
 Describe the video. The director plans the shots, cuts to the beat, grades, captions and mixes,
 then reviews its own edit and fixes what fails, while you watch its marker move across the editor.
 
-[![CI](https://github.com/Ashelycole1/CAPCUT-IN-RUST/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashelycole1/CAPCUT-IN-RUST/actions/workflows/ci.yml)
+[![CI](https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml/badge.svg)](https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml)
 ![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-3b3a38)
 ![rust](https://img.shields.io/badge/rust-stable-3b3a38)
 ![MCP](https://img.shields.io/badge/MCP-82%20tools-f2552c)
 
-<img src="docs/media/agent-drives-editor.gif" width="860" alt="The AI agent driving the Cinemind editor: it opens the storyboard, circles shot 3 with a note, drags the zoom slider, moves the playhead, types into the director box and opens the critic.">
+<img src="docs/media/agent-drives-editor.gif" width="860" alt="The AI agent driving the RustCut editor: it opens the storyboard, circles shot 3 with a note, drags the zoom slider, moves the playhead, types into the director box and opens the critic.">
 
 <sub>Recorded in Chrome: an agent calling <code>ui_navigate</code>, <code>ui_point</code>, <code>ui_drag</code>, <code>ui_seek</code>, <code>ui_type</code> and <code>ui_click</code>. Red marks are always the AI; blue-grey is you.</sub>
 
@@ -25,50 +25,50 @@ then reviews its own edit and fixes what fails, while you watch its marker move 
 You need [Rust](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html) on your PATH (a "full" build, for libass and loudnorm).
 
 ```sh
-cargo install --git https://github.com/Ashelycole1/CAPCUT-IN-RUST cm-cli
-cinemind demo            # generates footage and music, edits, critiques and exports an MP4
-cinemind app --project cinemind-demo/project   # the editor in its own window
+cargo install --git https://github.com/Ashelycole1/RUSTCUT cm-cli
+rustcut demo            # generates footage and music, edits, critiques and exports an MP4
+rustcut app --project rustcut-demo/project   # the editor in its own window
 ```
 
-`cinemind app` opens the editor as a desktop app: its own window and taskbar entry, no browser
+`rustcut app` opens the editor as a desktop app: its own window and taskbar entry, no browser
 tabs or toolbars, and it quits when you close the window. It uses the Edge, Chrome, Chromium or
-Brave already on your machine, so there is nothing else to install. `cinemind app --install` adds
-Desktop and Start-menu shortcuts (a launcher entry on Linux). Prefer a browser tab? `cinemind serve --open`.
+Brave already on your machine, so there is nothing else to install. `rustcut app --install` adds
+Desktop and Start-menu shortcuts (a launcher entry on Linux). Prefer a browser tab? `rustcut serve --open`.
 
-`cinemind demo` needs no API key and no downloads. Every frame and note in it is generated locally,
-so it is free to share. `cinemind doctor` checks FFmpeg, its filters, Whisper and your key.
+`rustcut demo` needs no API key and no downloads. Every frame and note in it is generated locally,
+so it is free to share. `rustcut doctor` checks FFmpeg, its filters, Whisper and your key.
 
 ## Use it from Claude Code (or any MCP client)
 
 ```sh
-claude mcp add cinemind -- cinemind mcp
+claude mcp add rustcut -- rustcut mcp
 ```
 
 Other clients take the same server:
 
 ```json
-{ "mcpServers": { "cinemind": { "command": "cinemind", "args": ["mcp"] } } }
+{ "mcpServers": { "rustcut": { "command": "rustcut", "args": ["mcp"] } } }
 ```
 
 Then ask: *"Make a 30 second vertical reel from the clips in ~/Videos/trip, cut to this song, with captions."*
-If `cinemind serve` is running, the MCP agent's edits appear live in the editor, and its `ui_*`
+If `rustcut serve` is running, the MCP agent's edits appear live in the editor, and its `ui_*`
 tools move the marker on your screen.
 
 ## Or let the built-in director do it
 
 ```sh
-cinemind key set anthropic     # or openai, openrouter, gemini, groq, deepseek, mistral, xai
-cinemind app                   # type in the Director panel
-cinemind agent "Tighten the hook and add whip transitions on the drops" --project my-edit
+rustcut key set anthropic     # or openai, openrouter, gemini, groq, deepseek, mistral, xai
+rustcut app                   # type in the Director panel
+rustcut agent "Tighten the hook and add whip transitions on the drops" --project my-edit
 ```
 
 Bring any model. The director runs on Claude natively and on any service that speaks the
 OpenAI-style Chat Completions API: OpenAI, OpenRouter (hundreds of models behind one key), Google
 Gemini, Groq, DeepSeek, Mistral and xAI, a local [Ollama](https://ollama.com) with no key at all,
-or any other compatible server (`cinemind key use custom`, then set its address in Settings).
-Pick the provider and model in Settings, or with `cinemind key use openrouter --model <id>`.
+or any other compatible server (`rustcut key use custom`, then set its address in Settings).
+Pick the provider and model in Settings, or with `rustcut key use openrouter --model <id>`.
 Keys are also read from the usual variables (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
-`GEMINI_API_KEY`, ...) or `.env.local`, are stored only in `~/.cinemind/config.json`, and go only to
+`GEMINI_API_KEY`, ...) or `.env.local`, are stored only in `~/.rustcut/config.json`, and go only to
 the provider you chose. Results depend on the model: editing takes many careful tool calls, and
 smaller models may give up or call tools wrongly.
 
@@ -88,7 +88,7 @@ The key is optional. Everything except the in-app director works without it.
 | **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
 | **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |
 
-<img src="docs/media/editor.jpg" width="100%" alt="The Cinemind editor on desktop: frame rail, storyboard with numbered shots, program monitor, timeline with titles, numbered main-track shots and music, and the director console.">
+<img src="docs/media/editor.jpg" width="100%" alt="The RustCut editor on desktop: frame rail, storyboard with numbered shots, program monitor, timeline with titles, numbered main-track shots and music, and the director console.">
 
 ## The editor
 
@@ -112,7 +112,7 @@ crates/
   cm-assets    free stock providers + license ledger
   cm-director  tool registry, studio state, event bus, UI bridge, the in-app agent
   cm-server    HTTP + SSE editor server, frame endpoint, MCP over stdio
-  cm-cli       the `cinemind` binary
+  cm-cli       the `rustcut` binary
 web/           the editor: plain HTML/CSS/JS, embedded in the binary, no build step
 skills/        the craft playbooks (Markdown)
 ```
@@ -120,7 +120,7 @@ skills/        the craft playbooks (Markdown)
 <details>
 <summary>All 86 tools</summary>
 
-Run `cinemind tools` for descriptions. Groups:
+Run `rustcut tools` for descriptions. Groups:
 
 - **project**: create, open, inspect, set_settings, set_brief, write_plan, undo, redo, history, save/list/restore/diff versions, apply_ops
 - **assets**: import, list, providers, search, fetch, set_license
@@ -170,7 +170,7 @@ See [`docs/capability-map.md`](docs/capability-map.md) for the full list.
 The easiest place to start is a **skill pack**: a Markdown playbook in `skills/` (wedding highlights,
 cooking reels, football recaps, anime edits...), with no Rust required. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Cinemind is a clean-room project. It is not affiliated with, and contains no code, assets or presets
+RustCut is a clean-room project. It is not affiliated with, and contains no code, assets or presets
 from, any commercial editor.
 
 ## License

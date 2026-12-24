@@ -114,7 +114,7 @@ impl Drop for Saver {
             let _ = t.join();
         }
         if let Err(e) = self.inner.save() {
-            eprintln!("cinemind: the last edits were not saved: {e}");
+            eprintln!("rustcut: the last edits were not saved: {e}");
         }
     }
 }

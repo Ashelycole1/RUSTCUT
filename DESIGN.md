@@ -1,6 +1,6 @@
-# Cinemind: AI-Native Video Editor in Rust
+# RustCut: AI-Native Video Editor in Rust
 
-*Design document for Claude Code. Working name: Cinemind (rename freely). Author: Ashelycole / RENOA.*
+*Design document for Claude Code. Working name: RustCut (rename freely). Author: Ashelycole / RENOA.*
 
 ## 0. Read this first
 
@@ -18,7 +18,7 @@ The fastest credible path is to build the AI director layer on top of FilmCraft 
 | --- | --- | --- |
 | [craft-anything](https://github.com/storytold/craft-anything) | Pure-Rust engine, 320 tools, CLI + MCP. Study, Build, Check, Ready loop. Clean room is the default mode. Early alpha, MIT or Apache-2.0, about 51k stars. | Process and tooling to study CapCut-class apps from what a user can see, and to check our result against a capability list. Not the editor. |
 | [filmcraft](https://github.com/storytold/filmcraft) | Pure-Rust non-linear editor, 650+ engine commands, MCP server and JSON control channel, wgpu compositor, own codecs, OTIO/FCPXML/EDL/AAF interchange, color, audio meters, captions. Alpha, MIT or Apache-2.0, about 16.5k stars. | The editing engine. Every cut, trim, grade, mix and export is already a command an agent can call. |
-| Ours (Cinemind) | New crates and content. | The product: director skills, free-asset providers with a license ledger, the critic and review loop, auto-edit analysis, a curated agent tool set, short-form features, demos. |
+| Ours (RustCut) | New crates and content. | The product: director skills, free-asset providers with a license ledger, the critic and review loop, auto-edit analysis, a curated agent tool set, short-form features, demos. |
 
 Figures come from the repo pages as I read them (stored copies dated 27 Oct and 9 Dec 2026). Check the live repos before relying on them.
 
@@ -38,7 +38,7 @@ Figures come from the repo pages as I read them (stored copies dated 27 Oct and 
 - 650+ commands is too many for an agent to hold in context. We add a curated facade of about 30 to 40 director-level tools.
 - No plugin hosting (VST3, Audio Units, OpenFX).
 
-**Repo layout decision.** Recommended: a separate `cinemind` repo that depends on FilmCraft as a pinned git dependency or submodule, with generic engine fixes sent upstream as pull requests. A hard fork is the alternative if upstream does not accept changes. Forks must remove the ArtCraft name and logos (their brand license says so), keep NOTICE and ATTRIBUTION files, and keep the MIT or Apache-2.0 notices.
+**Repo layout decision.** Recommended: a separate `rustcut` repo that depends on FilmCraft as a pinned git dependency or submodule, with generic engine fixes sent upstream as pull requests. A hard fork is the alternative if upstream does not accept changes. Forks must remove the ArtCraft name and logos (their brand license says so), keep NOTICE and ATTRIBUTION files, and keep the MIT or Apache-2.0 notices.
 
 **Read first, Claude Code:** FilmCraft's `AGENTS.md`, `CLAUDE.md`, `docs/architecture.md`, `docs/agents.md`, `docs/control-protocol.md` and `docs/contributing.md`; Craft Anything's `AGENTS.md`, `CLAUDE.md` and `docs/claude-code.md`.
 
@@ -86,7 +86,7 @@ The review step is the differentiator. An agent that can *see* and *measure* its
 
 Cargo workspace. Each crate has one job and a stable public API.
 
-**Revision after reading the repos.** The planned engine crates below already exist in FilmCraft, so Cinemind reuses them and only adds the rows marked ours. Treat the tree that follows as the logical design, not a list of crates to write.
+**Revision after reading the repos.** The planned engine crates below already exist in FilmCraft, so RustCut reuses them and only adds the rows marked ours. Treat the tree that follows as the logical design, not a list of crates to write.
 
 | Planned crate | Use instead (FilmCraft) | Status |
 | --- | --- | --- |
@@ -99,7 +99,7 @@ Cargo workspace. Each crate has one job and a stable public API.
 | cm-skills, cm-assets, cm-critic, cm-analysis, cm-director | none | Ours: new crates |
 
 ```
-cinemind/
+rustcut/
   Cargo.toml                workspace
   CLAUDE.md                 rules for Claude Code (Section 12)
   crates/
@@ -113,7 +113,7 @@ cinemind/
     cm-skills/              loads skills, schema validation, skill retrieval
     cm-critic/              quality metrics + checklist runner (pacing, loudness, safe areas)
     cm-mcp/                 MCP server exposing tools/resources/prompts (rmcp)
-    cm-cli/                 `cinemind` binary: render, inspect, serve, init
+    cm-cli/                 `rustcut` binary: render, inspect, serve, init
     cm-ui/                  optional preview app (Phase 5)
   skills/                   craft knowledge as Markdown (Section 6)
   presets/                  our own LUTs, title styles, caption styles (original work)
@@ -129,7 +129,7 @@ cinemind/
 - `Clip { id, asset_ref, source_in, source_out, timeline_start, speed, effects[], keyframes, transitions_in/out }`
 - Time is **rational** (`num/den` frames or ticks), never f64 seconds, to avoid drift. Use a `Rational` newtype everywhere.
 - Every change is an **Operation** (`AddClip`, `Trim`, `Split`, `Move`, `SetEffect`, ...). Operations are serializable, invertible (undo/redo), and validated. The agent edits only through operations. This gives deterministic replay, diffing and safe agent behavior.
-- Project file: `*.cinemind.json` (versioned schema) plus OTIO import/export for compatibility.
+- Project file: `*.rustcut.json` (versioned schema) plus OTIO import/export for compatibility.
 
 ### 4.2 Rendering (cm-render)
 
@@ -290,7 +290,7 @@ trait AssetProvider {
 
 **License ledger (mandatory):** every imported asset is recorded in `licenses.json` with source URL, author, license, attribution text and fetch date. The critic blocks export if an asset has an unknown or incompatible license. Export always writes `credits.md`. Prefer CC0/public domain by default; require explicit opt-in for CC-BY and never allow NC (non-commercial) unless the project is flagged non-commercial.
 
-API keys come from env vars or a config file, never committed. Provide a clear `cinemind doctor` command that tells the user which keys are missing.
+API keys come from env vars or a config file, never committed. Provide a clear `rustcut doctor` command that tells the user which keys are missing.
 
 ## 8. Technology choices
 
@@ -322,9 +322,9 @@ API keys come from env vars or a config file, never committed. Provide a clear `
 
 **UI track (parallel).** Week 2: the phone and tablet spike (Section 4.5). Phase 2: the responsive brief, preview and approval screens. Phase 5: polish, accessibility and the full desktop panel set.
 
-**Phase 0: Foundations (week 1).** Workspace, CI (fmt, clippy, test, deny), CLAUDE.md, `cm-core` model with operations and undo, JSON schema, OTIO export, `cinemind init/inspect`. *Done when:* a project can be built from code, saved, reloaded and round-tripped with identical hash.
+**Phase 0: Foundations (week 1).** Workspace, CI (fmt, clippy, test, deny), CLAUDE.md, `cm-core` model with operations and undo, JSON schema, OTIO export, `rustcut init/inspect`. *Done when:* a project can be built from code, saved, reloaded and round-tripped with identical hash.
 
-**Phase 1: Render a real video (weeks 2-3).** FFmpeg-backed probe/decode/encode, simple compositor (cut, trim, concat, scale, opacity), audio mix with fades, `cinemind render`. *Done when:* a 3-clip timeline with music renders to H.264 MP4 that plays everywhere, and a golden-frame test passes in CI.
+**Phase 1: Render a real video (weeks 2-3).** FFmpeg-backed probe/decode/encode, simple compositor (cut, trim, concat, scale, opacity), audio mix with fades, `rustcut render`. *Done when:* a 3-clip timeline with music renders to H.264 MP4 that plays everywhere, and a golden-frame test passes in CI.
 
 **Phase 2: Agent can drive it (weeks 3-4).** `cm-mcp` with project/timeline/export tools, `review.render_frame` and `contact_sheet`, first 4 skills. *Done when:* Claude Code, given a brief and a folder of clips, produces a watchable 30s edit end-to-end with no human edits.
 
@@ -332,7 +332,7 @@ API keys come from env vars or a config file, never committed. Provide a clear `
 
 **Phase 4: Director mode (weeks 8-10).** Beat-sync, scene detection, silence removal, auto-reframe, speed ramps, full skill library, critic v1, versioning and diff. *Done when:* the 'trailer' and 'documentary scene' workflows produce results that beat a baseline (no-skill agent) in a blind comparison of 10 briefs.
 
-**Phase 5: Polish and ecosystem (weeks 11-12).** Responsive UI polish for phone, tablet and desktop (Section 4.5), plugin system for effects/providers/skills, OTIO round-trip, docs site, `cargo install cinemind`, release binaries.
+**Phase 5: Polish and ecosystem (weeks 11-12).** Responsive UI polish for phone, tablet and desktop (Section 4.5), plugin system for effects/providers/skills, OTIO round-trip, docs site, `cargo install rustcut`, release binaries.
 
 ## 10. Quality, testing and performance
 
@@ -350,7 +350,7 @@ API keys come from env vars or a config file, never committed. Provide a clear `
 **The repo itself**
 
 1. **Hero demo.** A 20-30s video at the top of the README: one sentence prompt in, finished cinematic edit out, with the split screen showing the agent working. Also an auto-playing GIF.
-2. **One-command try:** `cargo install cinemind && cinemind demo`, which downloads CC0 clips and produces a video with zero configuration. Also a prebuilt binary and a Docker image.
+2. **One-command try:** `cargo install rustcut && rustcut demo`, which downloads CC0 clips and produces a video with zero configuration. Also a prebuilt binary and a Docker image.
 3. **README structure:** hero demo, one-line pitch, quickstart (3 commands), 'Use with Claude Code' (copy-paste MCP config), gallery of agent-made videos with the exact prompts, feature list, roadmap, contributing, license. Add badges (CI, crates.io, license, Discord).
 4. **Gallery (`examples/`):** each example has the brief, the final MP4, the edit plan and the critic report. Make the plans readable; they are the 'wow, it thinks like an editor' proof.
 5. **Name, logo, social card** (1280x640) and a distinctive tagline. Set GitHub topics: `rust`, `video-editing`, `mcp`, `ai-agents`, `claude-code`, `wgpu`, `ffmpeg`, `video`.
@@ -361,7 +361,7 @@ API keys come from env vars or a config file, never committed. Provide a clear `
 - **Claude Code and MCP ecosystem:** publish as an MCP server, submit to MCP server directories and awesome-lists, add a Claude Code plugin/skill bundle, and write a 'Make a film with Claude Code' tutorial.
 - **Launch day sequence:** Show HN (title: 'Show HN: A video editor in Rust that AI agents can operate'), r/rust, r/programming, r/videoediting, r/ClaudeAI, Product Hunt, X thread with video, LinkedIn post, dev.to and Hashnode write-up.
 - **Content engine** (fits your builder-in-public system): weekly 'AI edits a video' short, 'agent vs human editor' blind test, before/after of the critic fixing an edit, devlog of Rust+wgpu internals, and a 'brief of the week' voted by followers.
-- **Challenge:** `#CinemindChallenge`, a monthly 'Edit-off' where people post the prompt plus result; best skill pack gets featured. Add a leaderboard from the agent evals.
+- **Challenge:** `#RustCutChallenge`, a monthly 'Edit-off' where people post the prompt plus result; best skill pack gets featured. Add a leaderboard from the agent evals.
 - **Credibility:** publish the eval benchmark and methodology; invite the Rust and video communities to critique it. Be honest about limits.
 - **Africa angle (a genuine differentiator):** free assets plus offline-first, low-bandwidth friendly proxies, local Whisper (no cloud cost), skills for local storytelling formats and languages. Pitch to African dev communities and creators who cannot afford paid tools.
 
@@ -370,20 +370,20 @@ API keys come from env vars or a config file, never committed. Provide a clear `
 **Ecosystem angle (new).** Both repos belong to the ArtCraft community, which has an active Discord and a suite of Rust creative apps. Work with it rather than around it.
 
 - Open an introduction issue or Discord post before building, and offer the director layer, the skills library and the agent evals back to FilmCraft. Upstream contributions put your name in front of a 16.5k-star repo's audience.
-- Position Cinemind as 'the AI director for FilmCraft', so the launch rides an existing community instead of starting from zero.
+- Position RustCut as 'the AI director for FilmCraft', so the launch rides an existing community instead of starting from zero.
 - Publish the CapCut capability map and the parity gaps you closed. It is clean-room, useful to everyone, and a natural thread for posts.
 - Be honest that the base editor is alpha. A launch that names its limits earns more trust than one that hides them.
 
 **Launch post template (LinkedIn/X)**
 
-> I just open-sourced Cinemind: a video editor written in Rust that an AI agent operates like a director. You describe the video, it plans the shots, cuts to the beat, grades, captions, mixes the audio, then reviews its own edit and fixes it. Free assets, license-tracked, runs locally. Demo + repo below. Try it with Claude Code in 3 commands.
+> I just open-sourced RustCut: a video editor written in Rust that an AI agent operates like a director. You describe the video, it plans the shots, cuts to the beat, grades, captions, mixes the audio, then reviews its own edit and fixes it. Free assets, license-tracked, runs locally. Demo + repo below. Try it with Claude Code in 3 commands.
 >
 > Quick intro for anyone seeing me for the first time: I'm Ashelycole, a software engineering student at Cavendish University Uganda and Co-Founder & CTO of RENOA, a Kampala-based studio building agentic AI, Web3 and gamified systems. I build in public from Kampala. If you're into Rust, AI agents or video tooling, let's connect and build together.
 
 ## 12. Instructions for Claude Code (put this in CLAUDE.md)
 
 ```
-# Cinemind: rules for Claude Code
+# RustCut: rules for Claude Code
 
 ## Mission
 Build an AI-operated video editor in Rust. Follow DESIGN.md phases in order.
@@ -431,7 +431,7 @@ Add these lines to CLAUDE.md as well:
 
 1. Create the workspace, CI, CLAUDE.md, license files, issue templates.
 2. Implement `Rational`, `Project`, `Track`, `Clip`, `Operation` plus undo/redo and property tests.
-3. Implement JSON schema export with `schemars` and `cinemind inspect`.
+3. Implement JSON schema export with `schemars` and `rustcut inspect`.
 4. Implement FFmpeg CLI-backed probe and render of a concat timeline.
 5. Add the first MCP server with `project.*`, `timeline.*`, `export.render`.
 6. Write the first 4 skills and the `make_short_form_video` prompt.
@@ -519,13 +519,13 @@ Full autonomy flags (for example skipping permission prompts) belong only inside
 ### 15.3 Start prompt for Claude Code
 
 ```
-You are the lead engineer and creative director of Cinemind, an AI-operated video editor. Build it end to end. Do not ask permission for routine work. Ask only before anything irreversible, anything that costs money, or anything that publishes.
+You are the lead engineer and creative director of RustCut, an AI-operated video editor. Build it end to end. Do not ask permission for routine work. Ask only before anything irreversible, anything that costs money, or anything that publishes.
 
 MISSION
 Make the best AI-native video editor that exists: fast, clean, deterministic, and directable by an agent the way a professional editor and cinema director would work. Do not copy code or assets from CapCut, FilmCraft or any editor. Win on agent success rate, edit quality, speed and polish, as measured by the evals below.
 
 READ FIRST
-1. DESIGN.md (the Cinemind design document): architecture, skills library, roadmap, rules.
+1. DESIGN.md (the RustCut design document): architecture, skills library, roadmap, rules.
 2. FilmCraft: AGENTS.md, CLAUDE.md, docs/architecture.md, docs/agents.md, docs/control-protocol.md.
 3. Craft Anything: AGENTS.md and docs/claude-code.md. Use Clean room mode only when studying any proprietary editor.
 Then write docs/PLAN.md with milestones and acceptance tests before writing code.

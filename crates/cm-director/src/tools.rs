@@ -784,7 +784,11 @@ fn read_asset(path: &Path, license: Option<License>, cm: &Path, dir: &Path) -> R
         if cm_media::thumbnail(path, at, &th, 320).is_ok() {
             a.analysis.insert(
                 "thumbnail".into(),
-                json!(format!(".cinemind/thumbs/{}.jpg", a.id)),
+                json!(format!(
+                    "{}/thumbs/{}.jpg",
+                    cm_core::home::work_name(dir),
+                    a.id
+                )),
             );
         }
     }
@@ -805,6 +809,10 @@ fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
         let src = path.to_path_buf();
         let proxy = cm.join("proxies").join(format!("{id}.mp4"));
         let job_id = id.clone();
+        let work = cm
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         st.spawn_job(&id, move |st| {
             let t0 = std::time::Instant::now();
             match cm_media::make_proxy(&src, &proxy) {
@@ -816,7 +824,7 @@ fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
                             .cloned()
                             .ok_or_else(|| "gone".to_string())
                     }) {
-                        asset.proxy = Some(format!(".cinemind/proxies/{job_id}.mp4"));
+                        asset.proxy = Some(format!("{work}/proxies/{job_id}.mp4"));
                         asset.analysis.insert("scene_scores".into(), json!(scores));
                         let _ = st.apply_untracked(Operation::UpdateAsset { asset });
                         st.changed("proxy ready");
@@ -2650,7 +2658,7 @@ fn fetch_reference(url: &str, dir: &Path) -> R<PathBuf> {
             .is_some_and(|t| t.trim().starts_with("video/") || t.trim().starts_with("audio/"))
     };
     if !is_media {
-        return Err("That link is a web page, not a video file. Install yt-dlp (https://github.com/yt-dlp/yt-dlp) so Cinemind can read YouTube, TikTok, Instagram, Vimeo and other links, or give a direct video URL or a local file.".into());
+        return Err("That link is a web page, not a video file. Install yt-dlp (https://github.com/yt-dlp/yt-dlp) so RustCut can read YouTube, TikTok, Instagram, Vimeo and other links, or give a direct video URL or a local file.".into());
     }
     let file = dir.join(format!("{stem}.{}", ext.as_deref().unwrap_or("mp4")));
     let o = std::process::Command::new("curl")
@@ -2989,7 +2997,7 @@ fn build_registry() -> Vec<Tool> {
     vec![
         // project
         tool!("project_create", "Create a new project folder and open it. Start every edit here (or project_open).", obj(vec![("name", st("Project name"), true), ("aspect", en("Output frame", &["9:16", "1:1", "4:5", "16:9", "2.39:1"]), false), ("fps", time("Frame rate, default 30"), false), ("dir", st("Folder (default projects/<name>)"), false)]), project_create),
-        tool!("project_open", "Open a *.cinemind.json project (file or folder).", obj(vec![("path", st("Project file or folder"), true)]), project_open),
+        tool!("project_open", "Open a *.rustcut.json project (file or folder).", obj(vec![("path", st("Project file or folder"), true)]), project_open),
         tool!("project_inspect", "Compact view of the project: settings, tracks, clips with ids and times, captions, assets. Call this to get ids. Fields at their default (speed 1, fit fill, gain 0, no effects...) are left out. On a long edit ask for less: {\"clips_from\": 30, \"clips_to\": 45, \"fields\": \"brief\"}.", obj(vec![("clips_from", time("only clips that end after this timeline time"), false), ("clips_to", time("only clips that start before this timeline time"), false), ("track_id", st("only this track's clips"), false), ("fields", en("brief = clip ids, times, source and label, and asset ids, names and durations; default full", &["brief", "full"]), false)]), project_inspect),
         tool!("project_get_json", "Full raw project JSON (large).", obj(vec![]), project_get_json),
         tool!("project_set_settings", "Change aspect/resolution, fps, loudness target or background color.", obj(vec![("aspect", en("Output frame", &["9:16", "1:1", "4:5", "16:9", "2.39:1"]), false), ("width", num("px"), false), ("height", num("px"), false), ("fps", time("fps"), false), ("loudness_target", num("LUFS, -14 social, -23 broadcast"), false), ("background", st("#RRGGBB"), false)]), project_set_settings),
@@ -3104,9 +3112,7 @@ pub(crate) fn unknown_tool(name: &str) -> String {
     close.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
     let close: Vec<&str> = close.into_iter().take(6).map(|(_, n)| n).collect();
     if close.is_empty() {
-        format!(
-            "unknown tool '{name}'. See the tool list (cinemind tools, or tools/list over MCP)."
-        )
+        format!("unknown tool '{name}'. See the tool list (rustcut tools, or tools/list over MCP).")
     } else {
         format!("unknown tool '{name}'. Similar: {}", close.join(", "))
     }

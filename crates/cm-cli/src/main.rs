@@ -1,4 +1,4 @@
-//! `cinemind` — the AI-native video editor.
+//! `rustcut` — the AI-native video editor.
 #![forbid(unsafe_code)]
 
 use cm_director::{agent, Studio};
@@ -11,35 +11,35 @@ mod bench;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-const HELP: &str = "cinemind — the AI-native video editor
+const HELP: &str = "rustcut — the AI-native video editor
 
 USAGE
-  cinemind serve [--port 7878] [--open] [--project <path>]   Editor UI + API + live agent
-  cinemind app [--project <path>] [--install]                The editor as a desktop app (--install adds shortcuts)
-  cinemind mcp [--port 7878]                                 MCP server on stdio (Claude Code, Codex...)
-  cinemind agent \"<what you want>\" [--project <path>]        Let the AI director edit from the terminal
-  cinemind demo [--dir cinemind-demo] [--no-export]          Zero-config demo: builds, critiques, exports
-  cinemind init <name> [--aspect 9:16] [--dir <path>]        New project
-  cinemind inspect <project>                                 Tracks, clips and times
-  cinemind frame <project> <seconds> [--out frame.jpg]       Render one frame
-  cinemind render <project> [--quality high] [--all-aspects] Export (runs loudness + credits)
-  cinemind tools                                             List every tool the AI can call
-  cinemind call <tool> ['<json args>'] [--project <path>]    Call one tool
-  cinemind key set [provider] | use <provider> [--model m]   API key and provider for the in-app agent
-  cinemind key status | clear                                (anthropic, openai, openrouter, gemini, groq,
+  rustcut serve [--port 7878] [--open] [--project <path>]   Editor UI + API + live agent
+  rustcut app [--project <path>] [--install]                The editor as a desktop app (--install adds shortcuts)
+  rustcut mcp [--port 7878]                                 MCP server on stdio (Claude Code, Codex...)
+  rustcut agent \"<what you want>\" [--project <path>]        Let the AI director edit from the terminal
+  rustcut demo [--dir rustcut-demo] [--no-export]          Zero-config demo: builds, critiques, exports
+  rustcut init <name> [--aspect 9:16] [--dir <path>]        New project
+  rustcut inspect <project>                                 Tracks, clips and times
+  rustcut frame <project> <seconds> [--out frame.jpg]       Render one frame
+  rustcut render <project> [--quality high] [--all-aspects] Export (runs loudness + credits)
+  rustcut tools                                             List every tool the AI can call
+  rustcut call <tool> ['<json args>'] [--project <path>]    Call one tool
+  rustcut key set [provider] | use <provider> [--model m]   API key and provider for the in-app agent
+  rustcut key status | clear                                (anthropic, openai, openrouter, gemini, groq,
                                                              deepseek, mistral, xai, ollama, custom)
-  cinemind bench [--server] [--json]                         Time agent calls on made-up media (about a minute)
-  cinemind doctor                                            Check ffmpeg, filters, whisper, key
-  cinemind setup whisper [tiny|base|small]                   Download a local whisper model
+  rustcut bench [--server] [--json]                         Time agent calls on made-up media (about a minute)
+  rustcut doctor                                            Check ffmpeg, filters, whisper, key
+  rustcut setup whisper [tiny|base|small]                   Download a local whisper model
 
 ENV
   ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GEMINI_API_KEY, GROQ_API_KEY,
   DEEPSEEK_API_KEY, MISTRAL_API_KEY, XAI_API_KEY
-                     keys for the in-app agent (or `cinemind key set`, or .env.local)
-  CINEMIND_PROVIDER  which provider to use when several keys exist
-  CINEMIND_MODEL     model id (default: the provider's, claude-opus-5-5 for Anthropic)
-  CINEMIND_BASE_URL  server address for ollama or any OpenAI-compatible server
-  CINEMIND_EFFORT    low | medium | high | xhigh | max (default high)
+                     keys for the in-app agent (or `rustcut key set`, or .env.local)
+  RUSTCUT_PROVIDER  which provider to use when several keys exist
+  RUSTCUT_MODEL     model id (default: the provider's, claude-opus-5-5 for Anthropic)
+  RUSTCUT_BASE_URL  server address for ollama or any OpenAI-compatible server
+  RUSTCUT_EFFORT    low | medium | high | xhigh | max (default high)
 ";
 
 struct Args {
@@ -84,11 +84,11 @@ impl Args {
 fn main() -> ExitCode {
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.is_empty() {
-        // A double-click (or plain `cinemind`) opens the editor, like `code`.
+        // A double-click (or plain `rustcut`) opens the editor, like `code`.
         return match open_desktop_app() {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("error: {e}\n\nRun `cinemind help` for every command.");
+                eprintln!("error: {e}\n\nRun `rustcut help` for every command.");
                 ExitCode::FAILURE
             }
         };
@@ -98,7 +98,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if matches!(raw[0].as_str(), "-V" | "--version") {
-        println!("cinemind {}", env!("CARGO_PKG_VERSION"));
+        println!("rustcut {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let cmd = raw.remove(0);
@@ -114,7 +114,7 @@ fn main() -> ExitCode {
 
 /// First launch adds Desktop and Start-menu shortcuts, then the editor opens.
 fn open_desktop_app() -> Result<(), String> {
-    let marker = app::home().join(".cinemind").join("shortcuts-added");
+    let marker = app::home().join(".rustcut").join("shortcuts-added");
     if needs_shortcuts(marker.exists()) {
         match app::install() {
             Ok(msg) => {
@@ -124,7 +124,7 @@ fn open_desktop_app() -> Result<(), String> {
             Err(e) => eprintln!("Could not add shortcuts ({e}); opening the editor anyway."),
         }
     }
-    eprintln!("Opening the Cinemind editor. Run `cinemind help` for every command.");
+    eprintln!("Opening the RustCut editor. Run `rustcut help` for every command.");
     app::run(studio_with(None)?, DEFAULT_PORT)
 }
 
@@ -165,14 +165,14 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             let st = studio_with(a.flag("project"))?;
             let srv = Server::new(st, port);
             let url = format!("http://127.0.0.1:{port}");
-            eprintln!("Cinemind is running at {url}  (Ctrl+C to stop)");
+            eprintln!("RustCut is running at {url}  (Ctrl+C to stop)");
             let k = agent::key_status(&root());
             if k["configured"] != true {
                 eprintln!(
-                    "  In-app agent: add a key in Settings (Anthropic, OpenAI, OpenRouter, Gemini…) or run `cinemind key set <provider>`."
+                    "  In-app agent: add a key in Settings (Anthropic, OpenAI, OpenRouter, Gemini…) or run `rustcut key set <provider>`."
                 );
             }
-            eprintln!("  Agents: `cinemind mcp` connects Claude Code to this editor.");
+            eprintln!("  Agents: `rustcut mcp` connects Claude Code to this editor.");
             if a.has("open") {
                 open_browser(&url);
             }
@@ -193,8 +193,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             let msg = a.pos.join(" ");
             if msg.trim().is_empty() {
                 return Err(
-                    "say what you want, e.g. cinemind agent \"cut my clips into a 30s reel\""
-                        .into(),
+                    "say what you want, e.g. rustcut agent \"cut my clips into a 30s reel\"".into(),
                 );
             }
             let st = studio_with(a.flag("project"))?;
@@ -240,7 +239,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
         }
         "bench" => bench::run(a),
         "demo" => {
-            let dir = PathBuf::from(a.flag("dir").unwrap_or("cinemind-demo"));
+            let dir = PathBuf::from(a.flag("dir").unwrap_or("rustcut-demo"));
             eprintln!(
                 "Building the demo in {} (generates media, edits, critiques{})…",
                 dir.display(),
@@ -254,7 +253,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             Ok(())
         }
         "init" => {
-            let name = a.pos.first().ok_or("name required: cinemind init <name>")?;
+            let name = a.pos.first().ok_or("name required: rustcut init <name>")?;
             let st = Studio::new(root());
             let mut args = json!({"name": name, "aspect": a.flag("aspect").unwrap_or("9:16")});
             if let Some(d) = a.flag("dir") {
@@ -378,7 +377,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                     .pos
                     .get(1)
                     .and_then(|p| cm_director::providers::get(p))
-                    .ok_or("say which provider, e.g. cinemind key use openrouter")?;
+                    .ok_or("say which provider, e.g. rustcut key use openrouter")?;
                 let mut patch = json!({"provider": p.id});
                 if let Some(m) = a.flag("model") {
                     let mut models = agent::read_config()["models"].clone();
@@ -439,9 +438,9 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                     Err("download failed".into())
                 }
             }
-            _ => Err("usage: cinemind setup whisper [tiny|base|small]".into()),
+            _ => Err("usage: rustcut setup whisper [tiny|base|small]".into()),
         },
-        other => Err(format!("unknown command '{other}'. Run `cinemind help`.")),
+        other => Err(format!("unknown command '{other}'. Run `rustcut help`.")),
     }
 }
 
@@ -482,7 +481,7 @@ fn doctor() -> Result<(), String> {
         mark(model.is_some() || cm_media::has_filter("whisper")),
         model
             .map(|m| m.display().to_string())
-            .unwrap_or_else(|| "no local model (run `cinemind setup whisper`)".into())
+            .unwrap_or_else(|| "no local model (run `rustcut setup whisper`)".into())
     );
     let k = agent::key_status(&root());
     println!(
@@ -496,7 +495,7 @@ fn doctor() -> Result<(), String> {
                 k["model"].as_str().unwrap_or("")
             )
         } else {
-            "not set (optional; `cinemind key set`)".into()
+            "not set (optional; `rustcut key set`)".into()
         }
     );
     let curl = std::process::Command::new("curl")
@@ -560,6 +559,6 @@ mod tests {
 
     #[test]
     fn help_still_lists_the_app_command() {
-        assert!(HELP.contains("cinemind app"));
+        assert!(HELP.contains("rustcut app"));
     }
 }

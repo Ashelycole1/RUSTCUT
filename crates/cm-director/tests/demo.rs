@@ -54,10 +54,10 @@ fn demo_builds_and_exports_a_passing_short() {
     let frame = call(&st, "review_contact_sheet", &json!({}), "test").unwrap();
     assert!(frame.image.unwrap().exists());
 
-    if std::env::var("CINEMIND_KEEP_TEST_OUTPUT").is_ok() {
+    if std::env::var("RUSTCUT_KEEP_TEST_OUTPUT").is_ok() {
         let keep = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/demo");
         std::fs::create_dir_all(&keep).unwrap();
-        std::fs::copy(f, keep.join("cinemind-demo.mp4")).unwrap();
+        std::fs::copy(f, keep.join("rustcut-demo.mp4")).unwrap();
         let sheet = call(&st, "review_contact_sheet", &json!({}), "test").unwrap();
         std::fs::copy(sheet.image.unwrap(), keep.join("contact-sheet.jpg")).unwrap();
         for t in [0.8, 3.4, 8.5, 14.5] {

@@ -111,10 +111,12 @@ impl Server {
         let t = (t * 10.0).round() / 10.0;
         let key = source_key(&format!("thumb {t:.1}"), &src);
         let r = get_or_make(&dir, Kind::Thumb, &key, |f| {
-            cm_media::ffmpeg::run(&[
-                "-y".into(),
-                "-ss".into(),
-                format!("{t:.2}"),
+            let mut args: Vec<String> = vec!["-y".into()];
+            // A JPEG gives no frame at all once it is asked to seek, even to 0.
+            if t > 0.0 {
+                args.extend(["-ss".into(), format!("{t:.2}")]);
+            }
+            args.extend([
                 "-i".into(),
                 src.display().to_string(),
                 "-frames:v".into(),
@@ -126,8 +128,8 @@ impl Server {
                 "-update".into(),
                 "1".into(),
                 f.display().to_string(),
-            ])
-            .map(|_| ())
+            ]);
+            cm_media::ffmpeg::run(&args).map(|_| ())
         });
         reply(s, req, r)
     }

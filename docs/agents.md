@@ -1,16 +1,16 @@
-# Driving Cinemind as an agent
+# Driving RustCut as an agent
 
-Cinemind is built so that an AI agent can do everything a person can do in it, and so the person
+RustCut is built so that an AI agent can do everything a person can do in it, and so the person
 can watch it happen. There are three ways in, and all of them reach the same tool registry
 (`crates/cm-director/src/tools.rs`).
 
 | Way in | Use it when |
 | --- | --- |
-| **MCP over stdio** (`cinemind mcp`) | You are Claude Code, Codex or any MCP client |
-| **HTTP** (`cinemind serve`, port 7878) | You are a script, a test or another app |
-| **The built-in director** (`cinemind agent`, or the Director panel) | You want Cinemind's own agent loop, on Claude or any OpenAI-compatible model |
+| **MCP over stdio** (`rustcut mcp`) | You are Claude Code, Codex or any MCP client |
+| **HTTP** (`rustcut serve`, port 7878) | You are a script, a test or another app |
+| **The built-in director** (`rustcut agent`, or the Director panel) | You want RustCut's own agent loop, on Claude or any OpenAI-compatible model |
 
-When `cinemind serve` is running, `cinemind mcp` sends every tool call through it, so an MCP agent's
+When `rustcut serve` is running, `rustcut mcp` sends every tool call through it, so an MCP agent's
 edits appear live in the open editor, and its `ui_*` tools act on the person's screen.
 
 ## The working loop
@@ -123,7 +123,7 @@ writes.
 | `GET /files/<path>` | Project files (range requests supported), confined to the project folder |
 | `GET /api/events?client=editor` | Server-sent events (below) |
 | `GET/POST /api/settings` | Key status (never the key) and model. POST `{anthropic_api_key}` or `{model}` |
-| `POST /api/upload?name=<file>&purpose=chat` | The same, for something to show the director: an image, video, audio, `.txt` or `.md` file. Kept in `<project>/.cinemind/chat/`, not added to the assets. Returns `{attachment: {id, name, kind, size, url, thumbnail?, duration?}}` |
+| `POST /api/upload?name=<file>&purpose=chat` | The same, for something to show the director: an image, video, audio, `.txt` or `.md` file. Kept in `<project>/.rustcut/chat/`, not added to the assets. Returns `{attachment: {id, name, kind, size, url, thumbnail?, duration?}}` |
 | `POST /api/agent {message, attachments?, context?}` | Start the built-in director. `attachments` is a list of `{id}` (uploaded for chat), `{asset_id}` or `{url}`, at most 10; `context` is `{playhead?, selection?: [clip ids], range?: [a, b]}`. `/api/agent/stop`, `/api/agent/reset` (also clears the history) |
 | `GET /api/agent/history` | `{messages: [{role, text, attachments, at}]}`: the project's conversation, the last 200 messages |
 | `POST /api/demo` | Build the demo project in the background |

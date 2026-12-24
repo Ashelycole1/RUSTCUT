@@ -1181,7 +1181,7 @@ pub fn render_key(p: &Project, req: &RenderRequest) -> MediaResult<String> {
         h.update((s.len() as u64).to_le_bytes());
         h.update(s.as_bytes());
     };
-    add(&format!("cinemind renderer {RENDERER_VERSION}"));
+    add(&format!("rustcut renderer {RENDERER_VERSION}"));
     add(FFMPEG.get_or_init(|| {
         ffmpeg::tools()
             .map(|t| format!("{} {}", t.ffmpeg.display(), stamp(&t.ffmpeg)))
@@ -1352,7 +1352,7 @@ fn build_args(
 /// Render to a file. Blocking; run on a worker thread.
 pub fn render(p: &Project, req: &RenderRequest) -> MediaResult<RenderResult> {
     let started = std::time::Instant::now();
-    let tmp = req.project_dir.join(".cinemind").join("tmp");
+    let tmp = cm_core::home::work_dir(&req.project_dir).join("tmp");
     std::fs::create_dir_all(&tmp)?;
     if let Some(parent) = req.output.parent() {
         std::fs::create_dir_all(parent)?;
@@ -1661,7 +1661,7 @@ pub(crate) fn render_stills(p: &Project, reqs: &[RenderRequest]) -> Vec<MediaRes
 }
 
 fn stills_batch(p: &Project, reqs: &[RenderRequest]) -> MediaResult<()> {
-    let tmp = reqs[0].project_dir.join(".cinemind").join("tmp");
+    let tmp = cm_core::home::work_dir(&reqs[0].project_dir).join("tmp");
     std::fs::create_dir_all(&tmp)?;
     let mut g = G::default();
     let mut outs = vec![];
@@ -2209,7 +2209,7 @@ mod piece_tests {
             let (x, y) = (raw(&made.output, sound), raw(&req.output, sound));
             assert!(x.len().abs_diff(y.len()) < 2 * 800, "sound length");
         }
-        let left: Vec<_> = std::fs::read_dir(dir.join(".cinemind/tmp"))
+        let left: Vec<_> = std::fs::read_dir(dir.join(".rustcut/tmp"))
             .unwrap()
             .collect();
         assert!(left.is_empty(), "{left:?}");

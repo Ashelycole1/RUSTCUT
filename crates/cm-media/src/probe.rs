@@ -1,4 +1,4 @@
-//! Media probing with ffprobe → a Cinemind [`Asset`].
+//! Media probing with ffprobe → a RustCut [`Asset`].
 
 use crate::ffmpeg::{tools, MediaError, MediaResult};
 use cm_core::{new_id, Asset, AssetKind, Rational};

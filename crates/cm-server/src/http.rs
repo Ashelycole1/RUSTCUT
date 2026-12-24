@@ -412,7 +412,7 @@ impl std::fmt::Display for CallError {
     }
 }
 
-/// A client for the local Cinemind server that keeps its connection open.
+/// A client for the local RustCut server that keeps its connection open.
 pub struct Client {
     port: u16,
     conn: Option<(BufReader<TcpStream>, Instant)>,

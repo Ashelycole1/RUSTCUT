@@ -143,7 +143,7 @@ pub const PROVIDERS: &[Provider] = &[
             "custom",
             "Any OpenAI-compatible server",
             "http://127.0.0.1:8000/v1",
-            &["CINEMIND_API_KEY"],
+            &["RUSTCUT_API_KEY", "CINEMIND_API_KEY"],
             "",
             "",
         )

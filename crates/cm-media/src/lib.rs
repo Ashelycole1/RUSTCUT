@@ -223,10 +223,28 @@ pub fn thumbnail(src: &Path, at: f64, out: &Path, width: u32) -> MediaResult<()>
     if let Some(p) = out.parent() {
         std::fs::create_dir_all(p)?;
     }
-    let args = vec![
-        st("-y"),
-        st("-ss"),
-        format!("{:.3}", at.max(0.0)),
+    // Seeking past the last frame, or at all in a JPEG, is not an error to
+    // FFmpeg: it writes nothing. Then the first frame has to do.
+    let _ = std::fs::remove_file(out);
+    still(src, Some(at.max(0.0)), out, width)?;
+    if !out.is_file() {
+        still(src, None, out, width)?;
+    }
+    if !out.is_file() {
+        return Err(MediaError::Other(format!(
+            "no picture in {}",
+            src.display()
+        )));
+    }
+    Ok(())
+}
+
+fn still(src: &Path, at: Option<f64>, out: &Path, width: u32) -> MediaResult<()> {
+    let mut args = vec![st("-y")];
+    if let Some(at) = at {
+        args.extend([st("-ss"), format!("{at:.3}")]);
+    }
+    args.extend([
         st("-i"),
         src.to_string_lossy().into(),
         st("-frames:v"),
@@ -236,7 +254,7 @@ pub fn thumbnail(src: &Path, at: f64, out: &Path, width: u32) -> MediaResult<()>
         st("-q:v"),
         st("4"),
         out.to_string_lossy().into(),
-    ];
+    ]);
     ffmpeg::run(&args).map(|_| ())
 }
 

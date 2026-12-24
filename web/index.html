@@ -275,13 +275,13 @@
             <button class="btn" type="submit" data-cm="settings.key_save">Save key</button>
             <button class="btn btn-quiet" type="button" id="keyClear" data-cm="settings.key_clear">Remove</button>
           </form>
-          <p class="fine" id="keyFine">Stored only on this machine in ~/.cinemind/config.json. Never shown again, never sent anywhere but the provider you choose.</p>
+          <p class="fine" id="keyFine">Stored only on this machine in ~/.rustcut/config.json. Never shown again, never sent anywhere but the provider you choose.</p>
           <label class="field">Model<input id="modelInput" data-cm="settings.model" spellcheck="false"></label>
           <label class="field" id="baseField" hidden>Server address<input id="baseInput" data-cm="settings.base_url" placeholder="http://127.0.0.1:11434/v1" spellcheck="false"></label>
         </section>
         <section class="setting">
           <h3>Connect Claude Code or another agent</h3>
-          <pre class="code" data-cm="settings.mcp">claude mcp add cinemind -- cinemind mcp</pre>
+          <pre class="code" data-cm="settings.mcp">claude mcp add rustcut -- rustcut mcp</pre>
           <p class="fine">Its edits appear here live, driven by the same cursor.</p>
         </section>
       </div>
@@ -298,7 +298,7 @@
             <button class="btn" type="submit" data-cm="welcome.create">Create</button>
           </form>
           <form id="openForm" class="inline-form" data-cm="welcome.open">
-            <input name="path" aria-label="Project path" data-cm="welcome.path" placeholder="Open a project folder or .cinemind.json">
+            <input name="path" aria-label="Project path" data-cm="welcome.path" placeholder="Open a project folder or .rustcut.json">
             <button class="btn btn-quiet" type="submit" data-cm="welcome.open_btn">Open</button>
           </form>
         </div>

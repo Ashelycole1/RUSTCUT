@@ -157,7 +157,7 @@ fn mcp_initialize_list_and_call() {
     let dir = tempfile::tempdir().unwrap();
     let mut m = Mcp::new(dir.path().to_path_buf(), 9); // nothing listens on port 9
     let init = m.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
-    assert_eq!(init["result"]["serverInfo"]["name"], "cinemind");
+    assert_eq!(init["result"]["serverInfo"]["name"], "rustcut");
     assert!(m
         .handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
         .is_none());
@@ -468,7 +468,7 @@ fn uploads_are_stored_safely_and_refused_with_a_reason() {
             .map(|r| r.count())
             .unwrap_or(0)
     };
-    assert_eq!((left("media"), left(".cinemind/uploads")), (0, 0));
+    assert_eq!((left("media"), left(".rustcut/uploads")), (0, 0));
 }
 
 #[test]

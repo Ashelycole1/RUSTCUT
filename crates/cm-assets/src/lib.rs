@@ -5,7 +5,7 @@
 //! project's `licenses.json` ledger; `credits_markdown` builds `credits.md`.
 //!
 //! HTTP goes through the system `curl` so the build stays dependency-light.
-//! API keys are read from the environment (or `~/.cinemind/config.json`) and
+//! API keys are read from the environment (or `~/.rustcut/config.json`) and
 //! handed to curl via a temporary header file, never on the command line.
 #![forbid(unsafe_code)]
 
@@ -58,8 +58,7 @@ pub fn key(name: &str) -> Option<String> {
             return Some(v.trim().to_string());
         }
     }
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
-    let cfg = PathBuf::from(home).join(".cinemind").join("config.json");
+    let cfg = cm_core::home::find_user_file("config.json")?;
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(cfg).ok()?).ok()?;
     v["keys"][name]
         .as_str()
@@ -69,7 +68,7 @@ pub fn key(name: &str) -> Option<String> {
 
 fn curl_json(url: &str, header: Option<(&str, &str)>) -> Result<serde_json::Value, String> {
     let mut cmd = Command::new("curl");
-    cmd.args(["-sS", "-L", "--max-time", "25", "-A", "cinemind/0.1"]);
+    cmd.args(["-sS", "-L", "--max-time", "25", "-A", "rustcut/0.1"]);
     let hdr_file = match header {
         Some((k, v)) => {
             let f = std::env::temp_dir().join(format!("cm-hdr-{}-{}", std::process::id(), k.len()));
@@ -642,7 +641,7 @@ pub fn fetch(hit: &Hit, dir: &Path, ledger: &Path) -> Result<PathBuf, String> {
             "--max-filesize",
             "800000000",
             "-A",
-            "cinemind/0.1",
+            "rustcut/0.1",
             "-o",
         ])
         .arg(&file);
@@ -680,7 +679,7 @@ pub fn fetch(hit: &Hit, dir: &Path, ledger: &Path) -> Result<PathBuf, String> {
 /// credits.md from asset licenses.
 pub fn credits_markdown(project: &cm_core::Project) -> String {
     let mut s = format!(
-        "# Credits\n\n**{}**\n\nMade with Cinemind.\n\n",
+        "# Credits\n\n**{}**\n\nMade with RustCut.\n\n",
         project.name
     );
     // Only what the edit actually uses: fetched-but-unused candidates owe nothing.

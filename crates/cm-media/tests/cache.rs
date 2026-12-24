@@ -416,7 +416,7 @@ fn frames_and_sheets_are_reused_until_what_they_show_changes() {
     assert!(!fresh.hit);
     assert!(difference(&fresh.path, &one.path) > 10.0);
     // Nothing temporary is left behind.
-    for d in [cache::dir(dir), dir.join(".cinemind/tmp")] {
+    for d in [cache::dir(dir), dir.join(".rustcut/tmp")] {
         for e in std::fs::read_dir(d).unwrap().flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
             assert!(

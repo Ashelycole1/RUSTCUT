@@ -1,11 +1,11 @@
 //! # cm-server
 //!
-//! The local Cinemind server. One process holds the studio (open project,
+//! The local RustCut server. One process holds the studio (open project,
 //! history, event bus) and exposes it three ways:
 //!
 //! * HTTP + server-sent events for the editor UI (`/api/*`, `/files/*`)
 //! * the in-app director agent (`/api/agent`), which drives the UI live
-//! * MCP over stdio (`cinemind mcp`) for Claude Code and other agents, which
+//! * MCP over stdio (`rustcut mcp`) for Claude Code and other agents, which
 //!   proxies into a running server so the human sees every action on screen
 //!
 //! It binds to loopback only, rejects foreign `Host` headers (DNS rebinding)
@@ -32,7 +32,7 @@ use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 7878;
 
-/// Embedded editor UI (overridable with `CINEMIND_WEB_DIR` for live editing).
+/// Embedded editor UI (overridable with `RUSTCUT_WEB_DIR` for live editing).
 const WEB: &[(&str, &str)] = &[
     ("index.html", include_str!("../../../web/index.html")),
     ("app.js", include_str!("../../../web/app.js")),
@@ -50,7 +50,7 @@ pub struct Server {
 
 impl Server {
     pub fn new(studio: Shared, port: u16) -> Arc<Self> {
-        let web_dir = std::env::var_os("CINEMIND_WEB_DIR")
+        let web_dir = cm_core::home::var("WEB_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_dir());
         Arc::new(Server {
@@ -244,7 +244,7 @@ impl Server {
         let st = &self.studio;
         match (req.method.as_str(), req.path.as_str()) {
             ("GET", "/api/health") => Ok(
-                json!({"ok": true, "name": "cinemind", "version": env!("CARGO_PKG_VERSION"), "tabs": *st.ui.tabs.lock().unwrap()}),
+                json!({"ok": true, "name": "rustcut", "version": env!("CARGO_PKG_VERSION"), "tabs": *st.ui.tabs.lock().unwrap()}),
             ),
             ("GET", "/api/tools") => Ok(json!({"tools": cm_director::tool_specs()})),
             ("GET", "/api/project") => {
@@ -383,7 +383,7 @@ impl Server {
             }
             ("POST", "/api/demo") => {
                 let st2 = st.clone();
-                let dir = st.root.join("cinemind-demo");
+                let dir = st.root.join("rustcut-demo");
                 std::thread::spawn(move || {
                     st2.bus.emit(json!({"type": "demo", "state": "started"}));
                     let r = cm_director::run_demo(&st2, &dir, true);

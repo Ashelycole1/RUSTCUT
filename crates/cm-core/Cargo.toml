@@ -1,6 +1,6 @@
 [package]
 name = "cm-core"
-description = "Cinemind project model: rational time, tracks, clips and invertible operations"
+description = "RustCut project model: rational time, tracks, clips and invertible operations"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -19,3 +19,4 @@ chrono.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tempfile.workspace = true

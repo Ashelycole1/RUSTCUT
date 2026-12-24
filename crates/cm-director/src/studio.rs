@@ -118,7 +118,7 @@ impl Workspace {
         Ok(Some((to_bytes(&self.project)?, rev)))
     }
     pub fn cm_dir(&self) -> PathBuf {
-        self.dir.join(".cinemind")
+        cm_core::home::work_dir(&self.dir)
     }
     pub fn versions_dir(&self) -> PathBuf {
         self.cm_dir().join("versions")
@@ -194,7 +194,7 @@ impl UiBridge {
         timeout: Duration,
     ) -> Result<Value, String> {
         if *self.tabs.lock().unwrap() == 0 {
-            return Err("No editor tab is open, so there is no screen to operate. Start `cinemind serve --open` (or open http://127.0.0.1:7878) and try again.".into());
+            return Err("No editor tab is open, so there is no screen to operate. Start `rustcut serve --open` (or open http://127.0.0.1:7878) and try again.".into());
         }
         let id = {
             let mut s = self.seq.lock().unwrap();
@@ -333,8 +333,10 @@ impl Studio {
                 .map_err(|e| e.to_string())?
                 .flatten()
                 .map(|e| e.path())
-                .find(|p| p.to_string_lossy().ends_with(".cinemind.json"))
-                .ok_or_else(|| format!("no *.cinemind.json in {}", path.display()))?
+                .filter(|p| cm_core::home::is_project(p))
+                // The new name first, if a folder holds both.
+                .max_by_key(|p| p.to_string_lossy().ends_with(".rustcut.json"))
+                .ok_or_else(|| format!("no *.rustcut.json in {}", path.display()))?
         } else {
             path.to_path_buf()
         };
@@ -386,7 +388,7 @@ impl Studio {
             settings.fps = f;
         }
         let project = Project::new(name, settings);
-        let file = dir.join(format!("{slug}.cinemind.json"));
+        let file = dir.join(format!("{slug}.rustcut.json"));
         self.switch(|| {
             save(&project, &file)?;
             Ok(Workspace::new(dir.clone(), file, project))

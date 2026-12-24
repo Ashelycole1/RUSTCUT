@@ -111,7 +111,7 @@ pub fn draft_encoder() -> Encoder {
 fn memo() -> Option<PathBuf> {
     let t = ffmpeg::tools().ok()?;
     let key = crate::cache::source_key("draft encoder", &t.ffmpeg);
-    Some(std::env::temp_dir().join(format!("cinemind-encoder-{key}.txt")))
+    Some(std::env::temp_dir().join(format!("rustcut-encoder-{key}.txt")))
 }
 
 fn remembered() -> Option<Encoder> {

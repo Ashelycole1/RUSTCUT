@@ -1,6 +1,6 @@
 [package]
 name = "cm-critic"
-description = "Cinemind critic: measurable editing, audio, text and delivery checks with actionable fixes"
+description = "RustCut critic: measurable editing, audio, text and delivery checks with actionable fixes"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

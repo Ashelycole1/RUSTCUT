@@ -141,6 +141,9 @@ fn pictures_and_video_frames_are_images_in_both_wire_formats() {
         (video["kind"].as_str(), image["kind"].as_str()),
         (Some("video"), Some("image"))
     );
+    let past_the_end = dir.path().join("late.jpg");
+    cm_media::thumbnail(&still, 1.0, &past_the_end, 320).unwrap();
+    assert!(past_the_end.is_file());
     assert!((video["duration"].as_f64().unwrap() - 2.0).abs() < 0.1);
     assert!(video["thumbnail"].is_string() && image.get("duration").is_none());
 
@@ -346,4 +349,24 @@ fn a_message_sent_before_the_project_exists_is_kept_with_it() {
     let h = chat::history(&st).unwrap();
     assert_eq!(h["messages"][0]["text"], "make me a reel");
     assert_eq!(h["messages"][1]["text"], "Ready.");
+}
+
+#[test]
+fn sending_a_failed_message_again_keeps_one_copy() {
+    struct Down;
+    impl Transport for Down {
+        fn send(&mut self, _: &Value) -> Result<Value, String> {
+            Err("no connection".into())
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let st = open(dir.path());
+    let turn = Turn::parse(&st, &json!({"message": "make it blue"})).unwrap();
+    let mut agent = Agent::new(Box::new(Down));
+    let go = AtomicBool::new(false);
+    for _ in 0..2 {
+        assert!(agent.run_turn(&st, &turn, &go).is_err());
+    }
+    let h = chat::history(&st).unwrap();
+    assert_eq!(h["messages"].as_array().unwrap().len(), 1);
 }

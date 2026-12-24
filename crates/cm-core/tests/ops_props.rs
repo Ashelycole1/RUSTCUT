@@ -288,7 +288,7 @@ fn save_load_roundtrip_identical_hash() {
     let p = base_project();
     let dir = std::env::temp_dir().join(format!("cm-test-{}", p.id));
     std::fs::create_dir_all(&dir).unwrap();
-    let f = dir.join("p.cinemind.json");
+    let f = dir.join("p.rustcut.json");
     save(&p, &f).unwrap();
     let q = load(&f).unwrap();
     assert_eq!(p.content_hash(), q.content_hash());
@@ -325,7 +325,7 @@ fn loads_the_indented_files_older_versions_wrote() {
     let p = base_project();
     let dir = std::env::temp_dir().join(format!("cm-test-old-{}", p.id));
     std::fs::create_dir_all(&dir).unwrap();
-    let f = dir.join("p.cinemind.json");
+    let f = dir.join("p.rustcut.json");
     std::fs::write(&f, serde_json::to_string_pretty(&p).unwrap()).unwrap();
     assert_eq!(load(&f).unwrap(), p);
     let _ = std::fs::remove_dir_all(dir);

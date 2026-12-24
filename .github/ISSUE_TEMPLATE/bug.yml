@@ -13,11 +13,11 @@ body:
     id: repro
     attributes:
       label: How to reproduce
-      description: Commands, tool calls or clicks. A `cinemind call ...` line is ideal.
+      description: Commands, tool calls or clicks. A `rustcut call ...` line is ideal.
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `cinemind doctor`
+      label: Output of `rustcut doctor`
       render: text
   - type: input
     id: os

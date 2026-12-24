@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
-    #[error("FFmpeg was not found. Install it (Windows: `winget install Gyan.FFmpeg`, macOS: `brew install ffmpeg`, Linux: your package manager) or set CINEMIND_FFMPEG to the ffmpeg binary.")]
+    #[error("FFmpeg was not found. Install it (Windows: `winget install Gyan.FFmpeg`, macOS: `brew install ffmpeg`, Linux: your package manager) or set RUSTCUT_FFMPEG to the ffmpeg binary.")]
     NoFfmpeg,
     #[error("ffmpeg failed: {0}")]
     Ffmpeg(String),
@@ -47,7 +47,7 @@ fn works(p: &Path) -> bool {
 
 fn candidates() -> Vec<PathBuf> {
     let mut v = vec![];
-    if let Ok(p) = std::env::var("CINEMIND_FFMPEG") {
+    if let Some(p) = cm_core::home::var("FFMPEG") {
         v.push(PathBuf::from(p));
     }
     if let Some(path) = std::env::var_os("PATH") {
@@ -104,7 +104,7 @@ pub fn tools() -> MediaResult<&'static Tools> {
     .ok_or(MediaError::NoFfmpeg)
 }
 
-/// FFmpeg version line, for `cinemind doctor`.
+/// FFmpeg version line, for `rustcut doctor`.
 pub fn version() -> MediaResult<String> {
     let t = tools()?;
     let out = Command::new(&t.ffmpeg).arg("-version").output()?;
@@ -124,7 +124,7 @@ pub fn graph_file_option() -> &'static str {
         let Ok(t) = tools() else {
             return "-/filter_complex";
         };
-        let file = std::env::temp_dir().join(format!("cinemind-probe-{}.txt", std::process::id()));
+        let file = std::env::temp_dir().join(format!("rustcut-probe-{}.txt", std::process::id()));
         if std::fs::write(&file, "[0:v]null[v]").is_err() {
             return "-/filter_complex";
         }
@@ -190,7 +190,7 @@ pub fn run_in_background(args: &[String]) -> MediaResult<String> {
 
 fn run_with(args: &[String], setup: impl FnOnce(&mut Command)) -> MediaResult<String> {
     let t = tools()?;
-    if std::env::var_os("CINEMIND_DEBUG").is_some() {
+    if cm_core::home::var("DEBUG").is_some() {
         eprintln!("[ffmpeg] {}", args.join(" "));
     }
     let mut c = Command::new(&t.ffmpeg);

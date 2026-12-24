@@ -1,7 +1,7 @@
 //! Speech to text with word timings. Local first:
 //! 1. `whisper-cli` (whisper.cpp) — true word timestamps.
 //! 2. FFmpeg's built-in `whisper` filter — segment timestamps, words spread by length.
-//! 3. OpenAI's API — only when `CINEMIND_CLOUD_WHISPER=1` and `OPENAI_API_KEY` is set.
+//! 3. OpenAI's API — only when `RUSTCUT_CLOUD_WHISPER=1` and `OPENAI_API_KEY` is set.
 
 use cm_media::ffmpeg::{filter_path, has_filter, run};
 use cm_media::{MediaError, MediaResult};
@@ -24,21 +24,17 @@ pub struct Transcript {
     pub words: Vec<TWord>,
 }
 
-/// Where Cinemind keeps downloaded models.
+/// Where RustCut keeps downloaded models.
 pub fn models_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("CINEMIND_MODELS") {
+    if let Some(d) = cm_core::home::var("MODELS") {
         return PathBuf::from(d);
     }
-    let home = std::env::var_os("USERPROFILE")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."));
-    home.join(".cinemind").join("models")
+    cm_core::home::find_user_file("models").unwrap_or_else(|| PathBuf::from("models"))
 }
 
 /// The whisper ggml model to use, if one is present.
 pub fn find_model() -> Option<PathBuf> {
-    if let Ok(m) = std::env::var("CINEMIND_WHISPER_MODEL") {
+    if let Some(m) = cm_core::home::var("WHISPER_MODEL") {
         let p = PathBuf::from(m);
         if p.is_file() {
             return Some(p);
@@ -64,7 +60,7 @@ pub fn find_model() -> Option<PathBuf> {
 }
 
 fn find_cli() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("CINEMIND_WHISPER_CLI") {
+    if let Some(p) = cm_core::home::var("WHISPER_CLI") {
         return Some(PathBuf::from(p));
     }
     let exe = if cfg!(windows) {
@@ -96,10 +92,10 @@ pub fn backends() -> Vec<(&'static str, bool, String)> {
         (
             "openai",
             std::env::var("OPENAI_API_KEY").is_ok()
-                && std::env::var("CINEMIND_CLOUD_WHISPER")
+                && cm_core::home::var("CLOUD_WHISPER")
                     .map(|v| v == "1")
                     .unwrap_or(false),
-            "needs OPENAI_API_KEY and CINEMIND_CLOUD_WHISPER=1".into(),
+            "needs OPENAI_API_KEY and RUSTCUT_CLOUD_WHISPER=1".into(),
         ),
     ]
 }
@@ -250,7 +246,7 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
         }
     }
 
-    if std::env::var("CINEMIND_CLOUD_WHISPER")
+    if cm_core::home::var("CLOUD_WHISPER")
         .map(|v| v == "1")
         .unwrap_or(false)
     {
@@ -316,7 +312,7 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
     }
 
     Err(MediaError::Other(format!(
-        "no speech-to-text backend ready. Run `cinemind setup whisper` to download a local model into {}, or set CINEMIND_CLOUD_WHISPER=1 with OPENAI_API_KEY.",
+        "no speech-to-text backend ready. Run `rustcut setup whisper` to download a local model into {}, or set RUSTCUT_CLOUD_WHISPER=1 with OPENAI_API_KEY.",
         models_dir().display()
     )))
 }

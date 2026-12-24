@@ -68,9 +68,9 @@ mod tests {
 
     #[test]
     fn windows_selects_the_file_with_backslashes() {
-        let (prog, args) = command_for("windows", Path::new("D:/cinemind/out.mp4"));
+        let (prog, args) = command_for("windows", Path::new("D:/rustcut/out.mp4"));
         assert_eq!(prog, "explorer");
-        assert_eq!(args, vec!["/select,D:\\cinemind\\out.mp4".to_string()]);
+        assert_eq!(args, vec!["/select,D:\\rustcut\\out.mp4".to_string()]);
     }
 
     #[test]

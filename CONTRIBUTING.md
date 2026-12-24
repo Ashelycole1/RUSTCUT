@@ -1,4 +1,4 @@
-# Contributing to Cinemind
+# Contributing to RustCut
 
 Thanks for helping. There are three ways in, from no code to deep Rust.
 
@@ -35,7 +35,7 @@ Concrete numbers: shot lengths, transition choices, caption presets, loudness ta
 What the critic or a human should verify before export.
 ```
 
-Test it: `cinemind call skills_recommend '{"brief":"a 30s cooking reel"}'` should pick it up.
+Test it: `rustcut call skills_recommend '{"brief":"a 30s cooking reel"}'` should pick it up.
 Write the guidance yourself. Never paste text from courses, books or another product's help pages.
 
 ## 2. Improve the editor UI (HTML/CSS/JS)
@@ -43,7 +43,7 @@ Write the guidance yourself. Never paste text from courses, books or another pro
 `web/` is plain HTML, CSS and JavaScript with no build step. Run it with live reload of files:
 
 ```sh
-CINEMIND_WEB_DIR=web cinemind serve --project cinemind-demo/project
+RUSTCUT_WEB_DIR=web rustcut serve --project rustcut-demo/project
 ```
 
 Rules:
@@ -67,7 +67,7 @@ carries craft knowledge, then UI. Edits are invertible `Operation`s in `cm-core`
 `Rational`, never `f64` seconds in the model. Render changes come with a test that renders real
 frames (`crates/cm-media/tests`).
 
-FFmpeg must be on your PATH (a full build with libass, loudnorm and xfade). `cinemind doctor` tells
+FFmpeg must be on your PATH (a full build with libass, loudnorm and xfade). `rustcut doctor` tells
 you what's missing.
 
 ## Ground rules
@@ -76,7 +76,7 @@ you what's missing.
   any other editor. Describe features in your own words from what they do.
 - **No new dependency** without checking its license (MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0 are fine).
 - **No media over 5 MB** and no downloaded third-party assets in the repo. Generated test media is fine.
-- **Keys never touch git.** They come from env, `.env.local` or `~/.cinemind/config.json` only.
+- **Keys never touch git.** They come from env, `.env.local` or `~/.rustcut/config.json` only.
 - **Commits**: small and conventional, e.g. `feat(critic): flag captions under 0.6 s`.
 
 ## Good first issues

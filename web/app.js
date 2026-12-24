@@ -1988,7 +1988,7 @@ async function renderSettings() {
   if (document.activeElement !== sel) sel.value = k.provider;
   $("#keyStatus").textContent = k.configured ? `Ready. ${k.provider_name} with ${k.model}${prov.needs_key && where ? `, key from ${where}` : ""}.` : `Add a ${prov.name || "provider"} key to let the built-in director edit. Agents connected over MCP work without one.`;
   $("#keyForm").hidden = !prov.needs_key && prov.id !== "custom"; $("#keyForm").key.placeholder = prov.needs_key ? `${prov.name} API key${prov.has_key ? " (set)" : ""}` : "API key (optional)";
-  $("#keyFine").textContent = `Stored only on this machine in ~/.cinemind/config.json, never shown again and sent only to ${prov.name || "the provider"}.${prov.key_url ? " Get a key at " + prov.key_url.replace(/^https?:\/\//, "") + "." : ""}`;
+  $("#keyFine").textContent = `Stored only on this machine in ~/.rustcut/config.json, never shown again and sent only to ${prov.name || "the provider"}.${prov.key_url ? " Get a key at " + prov.key_url.replace(/^https?:\/\//, "") + "." : ""}`;
   $("#modelInput").placeholder = prov.default_model || "model id"; if (document.activeElement !== $("#modelInput")) $("#modelInput").value = k.model || "";
   $("#baseField").hidden = !["ollama", "custom"].includes(k.provider); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
   Chat.keyNote();
@@ -2083,7 +2083,7 @@ const Chat = {
     const img = await createImageBitmap(blob); near.width = img.width; near.height = img.height; near.getContext("2d").drawImage(img, 0, 0); Frames.comparing = true; near.hidden = false; frameTip("Before");
   },
   keyNote() {
-    const el = $("#nokey"), need = S.key && !S.key.configured; el.hidden = !need; if (need && !el.firstChild) el.append("The director needs an API key: Claude, OpenAI, Gemini, OpenRouter or a local model.", h("div", { class: "row" }, h("button", { class: "btn btn-primary", type: "button", "data-cm": "agent.add_key", onclick: () => setFrame("settings") }, "Add a key")), h("span", { class: "fine" }, "Or connect Claude Code with ", h("code", {}, "cinemind mcp"), "."));
+    const el = $("#nokey"), need = S.key && !S.key.configured; el.hidden = !need; if (need && !el.firstChild) el.append("The director needs an API key: Claude, OpenAI, Gemini, OpenRouter or a local model.", h("div", { class: "row" }, h("button", { class: "btn btn-primary", type: "button", "data-cm": "agent.add_key", onclick: () => setFrame("settings") }, "Add a key")), h("span", { class: "fine" }, "Or connect Claude Code with ", h("code", {}, "rustcut mcp"), "."));
     Chat.empty();
   },
 

@@ -1,11 +1,12 @@
 //! # cm-core
 //!
-//! The Cinemind project model. Time is exact ([`Rational`]), and every change
+//! The RustCut project model. Time is exact ([`Rational`]), and every change
 //! is an invertible [`Operation`], so agents get undo, replay and diffing for
 //! free and can never corrupt a project.
 #![forbid(unsafe_code)]
 
 pub mod edit;
+pub mod home;
 pub mod model;
 pub mod ops;
 pub mod time;
@@ -16,15 +17,15 @@ pub use time::Rational;
 
 use std::path::Path;
 
-/// Load a `*.cinemind.json` project.
+/// Load a `*.rustcut.json` project.
 pub fn load(path: &Path) -> Result<Project, String> {
     let s = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let p: Project = serde_json::from_str(&s)
-        .map_err(|e| format!("{} is not a valid Cinemind project: {e}", path.display()))?;
+        .map_err(|e| format!("{} is not a valid RustCut project: {e}", path.display()))?;
     if p.schema_version > SCHEMA_VERSION {
         return Err(format!(
-            "project schema v{} is newer than this build (v{SCHEMA_VERSION}); update cinemind",
+            "project schema v{} is newer than this build (v{SCHEMA_VERSION}); update rustcut",
             p.schema_version
         ));
     }

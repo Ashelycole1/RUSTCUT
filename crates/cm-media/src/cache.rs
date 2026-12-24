@@ -57,7 +57,9 @@ impl Kind {
 
 /// Where a project's cache lives.
 pub fn dir(project_dir: &Path) -> PathBuf {
-    project_dir.join(".cinemind").join("cache").join("render")
+    cm_core::home::work_dir(project_dir)
+        .join("cache")
+        .join("render")
 }
 
 /// The file for a key, whether or not it exists yet. `key` is 32 hex digits.
@@ -228,12 +230,11 @@ pub(crate) fn stored(path: &Path) {
     }
 }
 
-/// Bytes the cache of one project may hold: 1 GB, or `CINEMIND_CACHE_MB`.
+/// Bytes the cache of one project may hold: 1 GB, or `RUSTCUT_CACHE_MB`.
 fn capacity() -> u64 {
     static CAP: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *CAP.get_or_init(|| {
-        std::env::var("CINEMIND_CACHE_MB")
-            .ok()
+        cm_core::home::var("CACHE_MB")
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(1024)
             .max(16)

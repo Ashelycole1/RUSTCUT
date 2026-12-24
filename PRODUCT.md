@@ -20,7 +20,7 @@ delegated: plain HTML, CSS and JavaScript with no build step, embedded in and se
 
 ## Product Purpose
 
-"Describe the video. The agent edits it like a director." Cinemind turns a brief into a finished, licensed, loudness-correct video through a loop of brief, gather, analyze, plan, assemble, review, refine and deliver. Success is a cut that passes the critic and that the creator would publish.
+"Describe the video. The agent edits it like a director." RustCut turns a brief into a finished, licensed, loudness-correct video through a loop of brief, gather, analyze, plan, assemble, review, refine and deliver. Success is a cut that passes the critic and that the creator would publish.
 
 ## Positioning
 
@@ -28,8 +28,8 @@ The agent *sees and measures* its own edit (frames, contact sheets, a critic wit
 
 ## Operating Context
 
-- A local server (`cinemind serve`) with the editor open in a browser tab; the agent may be the in-app director or an external agent over MCP.
-- Projects are folders on disk: a `*.cinemind.json` timeline, media, proxies, renders and a license ledger.
+- A local server (`rustcut serve`) with the editor open in a browser tab; the agent may be the in-app director or an external agent over MCP.
+- Projects are folders on disk: a `*.rustcut.json` timeline, media, proxies, renders and a license ledger.
 - Work is organized into frames: Brief, Storyboard, Timeline, Preview, Motion, Captions, Audio, Assets, Critic, Export, Agent.
 - Output targets are social platforms (TikTok, Reels, Shorts, YouTube, LinkedIn, X) and trailers, in 9:16, 1:1, 4:5, 16:9 and 2.39:1.
 
@@ -43,12 +43,12 @@ The agent *sees and measures* its own edit (frames, contact sheets, a critic wit
 
 ## Brand Commitments
 
-- Name: RustCut (formerly Cinemind). Tagline: "Describe the video. The agent edits it like a director."
+- Name: RustCut (formerly RustCut). Tagline: "Describe the video. The agent edits it like a director."
 - Familiar editor layout modeled on CapCut's desktop arrangement; original name, logo, icons and copy.
 
 ## Evidence on Hand
 
-- A zero-config demo (`cinemind demo`) that generates footage and music, edits, critiques and exports a 16 s vertical video. Its media is synthetic and labeled as such.
+- A zero-config demo (`rustcut demo`) that generates footage and music, edits, critiques and exports a 16 s vertical video. Its media is synthetic and labeled as such.
 - No customers, testimonials, benchmarks or pricing exist. Do not invent any.
 
 ## Product Principles

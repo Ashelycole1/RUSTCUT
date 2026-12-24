@@ -1,6 +1,6 @@
 [package]
 name = "cm-server"
-description = "Cinemind local server: HTTP API, live event stream, agent-to-editor UI bridge and MCP over stdio"
+description = "RustCut local server: HTTP API, live event stream, agent-to-editor UI bridge and MCP over stdio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

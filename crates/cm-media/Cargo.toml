@@ -1,6 +1,6 @@
 [package]
 name = "cm-media"
-description = "Cinemind media engine: probe, proxies, and an FFmpeg-backed frame-accurate renderer"
+description = "RustCut media engine: probe, proxies, and an FFmpeg-backed frame-accurate renderer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

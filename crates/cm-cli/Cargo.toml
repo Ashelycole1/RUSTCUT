@@ -1,6 +1,6 @@
 [package]
 name = "cm-cli"
-description = "cinemind: the AI-native video editor command line (serve, mcp, agent, demo, doctor)"
+description = "rustcut: the AI-native video editor command line (serve, mcp, agent, demo, doctor)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,7 +8,7 @@ authors.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "cinemind"
+name = "rustcut"
 path = "src/main.rs"
 
 [dependencies]
