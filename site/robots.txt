@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rustcut-cm-cli.vercel.app/sitemap.xml
