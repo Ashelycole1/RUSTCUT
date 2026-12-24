@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#262422">
-<title>Cinemind</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23262422'/%3E%3Crect x='6' y='9' width='20' height='14' rx='1.5' fill='none' stroke='%23ECE7E0' stroke-width='2'/%3E%3Cpath d='M9 26 L23 6' stroke='%23F2552C' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#0d0e10">
+<title>RustCut</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2317181b'/%3E%3Cpath d='M4 7.500A1.500 1.500 0 0 1 5.500 6h11.200l-4.200 13H5.500A1.500 1.500 0 0 1 4 17.500z' fill='%23f1f3f5'/%3E%3Cpath d='M20.200 11h6.300a1.500 1.500 0 0 1 1.500 1.500v12a1.500 1.500 0 0 1-1.500 1.500H15.400z' fill='%2334c6c9'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -42,73 +42,104 @@
     <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 8.5a5 5 0 0 1 0 7"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
     <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/></symbol>
+    <symbol id="i-select" viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1.2L9.5 19z"/></symbol>
+    <symbol id="i-blade" viewBox="0 0 24 24"><path d="M5 19L16 8"/><path d="M14 4l6 6-3 3-6-6z"/><path d="M4 20l3-1-2-2z"/></symbol>
+    <symbol id="i-slip" viewBox="0 0 24 24"><rect x="7" y="6" width="10" height="12" rx="1"/><path d="M4 9l-2 3 2 3M20 9l2 3-2 3M10 12h4"/></symbol>
+    <symbol id="i-snap" viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z"/><path d="M6 8h4M14 8h4"/></symbol>
+    <symbol id="i-ripple" viewBox="0 0 24 24"><path d="M3 5v14M21 5v14"/><path d="M7 12h10M13 8l4 4-4 4"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M6 21V4h11l-2.5 4L17 12H6"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M10 4H6v16h4"/><path d="M20 12h-9M14 9l-3 3 3 3"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h4v16h-4"/><path d="M4 12h9M10 9l3 3-3 3"/></symbol>
+    <symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 11V9a3 3 0 0 1 3-3h12M16 3l3 3-3 3"/><path d="M20 13v2a3 3 0 0 1-3 3H5M8 21l-3-3 3-3"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1.5"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></symbol>
+    <symbol id="i-hidden" viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M9.5 5.4A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.8M6 7.5A16 16 0 0 0 2 12s4 7 10 7a10 10 0 0 0 4-.9"/></symbol>
+    <symbol id="i-dup" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.500 4h-9A1.500 1.500 0 0 0 4 5.500v9A1.500 1.500 0 0 0 5.500 16H8"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M12 4l8 8-8 8-8-8z"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.300-5.200"/><path d="M4 4v4.500h4.500"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.400-1.100.9-1.100 1.800M12 16.800v.1"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.500"/><path d="M15 4v16"/></symbol>
+    <symbol id="i-stepb" viewBox="0 0 24 24"><path d="M16 6v12l-8-6z"/><path d="M5 6v12"/></symbol>
+    <symbol id="i-stepf" viewBox="0 0 24 24"><path d="M8 6v12l8-6z"/><path d="M19 6v12"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 5v14M21 5v14M6 12h12M9 9l-3 3 3 3M15 9l3 3-3 3"/></symbol>
+    <symbol id="i-gaps" viewBox="0 0 24 24"><path d="M3 7h5v10H3zM16 7h5v10h-5z"/><path d="M10.500 12h3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7.500 9.500L12 5l4.500 4.500"/><path d="M4 19h16"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 7V5h14v2M12 5v14M9 19h6"/></symbol>
+    <symbol id="i-effects" viewBox="0 0 24 24"><path d="M11 4l1.700 4.800L17.500 10.500l-4.800 1.700L11 17l-1.700-4.800L4.500 10.500l4.800-1.700z"/><path d="M18 15v5M15.500 17.500h5"/></symbol>
+    <symbol id="i-transitions" viewBox="0 0 24 24"><path d="M3 6h7l4 12H3z"/><path d="M14 6h7v12h-3z"/></symbol>
+    <symbol id="i-looks" viewBox="0 0 24 24"><circle cx="12" cy="8.500" r="4.500"/><circle cx="8.300" cy="15" r="4.500"/><circle cx="15.700" cy="15" r="4.500"/></symbol>
+    <symbol id="i-trim-l" viewBox="0 0 24 24"><path d="M9 4v16"/><rect x="12" y="8" width="9" height="8" rx="1"/><path d="M3 9.500h2.500M3 14.500h2.500"/></symbol>
+    <symbol id="i-trim-r" viewBox="0 0 24 24"><path d="M15 4v16"/><rect x="3" y="8" width="9" height="8" rx="1"/><path d="M18.500 9.500H21M18.500 14.500H21"/></symbol>
+    <symbol id="i-stock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500c3 3 3 14 0 17M12 3.500c-3 3-3 14 0 17"/></symbol>
+    <symbol id="i-inspect" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1.500"/><path d="M13 4v16M16 9h2.500M16 13h2.500"/></symbol>
+    <symbol id="i-clip" viewBox="0 0 24 24"><path d="M16.500 7.500l-7 7a2.200 2.200 0 0 0 3.100 3.100l7-7a4.200 4.200 0 0 0-6-6l-7.200 7.200a6.200 6.200 0 0 0 8.800 8.800l4.300-4.300"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1.200 1.200M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1.200-1.200"/></symbol>
+    <symbol id="i-reverse" viewBox="0 0 24 24"><path d="M19 6v12l-7-6zM11 6v12l-7-6z"/></symbol>
+    <symbol id="i-mirror" viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2 2.500"/><path d="M9 7v10H3zM15 7v10h6z"/></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><rect x="4" y="10" width="11" height="10" rx="1"/><path d="M11 5h4a5 5 0 0 1 5 5v2M13.500 2.500L11 5l2.500 2.500"/></symbol>
+    <symbol id="i-crop" viewBox="0 0 24 24"><path d="M7 2v15h15M2 7h15v15"/></symbol>
+    <symbol id="i-speed" viewBox="0 0 24 24"><path d="M4 17a8.500 8.500 0 1 1 16 0"/><path d="M12 15l4-5"/></symbol>
+    <symbol id="i-skim" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M4 9l-2 3 2 3M20 9l2 3-2 3"/><rect x="7" y="8" width="10" height="8" rx="1"/></symbol>
+    <symbol id="i-widen" viewBox="0 0 24 24"><path d="M9 5H4v14h5M13 12h8M17.500 8.500L21 12l-3.500 3.500"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 5v14M4 16l3 3 3-3M13 7h7M13 12h5M13 17h3"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-al" viewBox="0 0 24 24"><path d="M4 4v16M7 8h12v3H7zM7 14h7v3H7z"/></symbol>
+    <symbol id="i-ac" viewBox="0 0 24 24"><path d="M12 3v18M6 8h12v3H6zM8.500 14h7v3h-7z"/></symbol>
+    <symbol id="i-ar" viewBox="0 0 24 24"><path d="M20 4v16M5 8h12v3H5zM10 14h7v3h-7z"/></symbol>
+    <symbol id="i-at" viewBox="0 0 24 24"><path d="M4 4h16M8 7v12h3V7zM14 7v7h3V7z"/></symbol>
+    <symbol id="i-am" viewBox="0 0 24 24"><path d="M3 12h18M8 6v12h3V6zM14 8.500v7h3v-7z"/></symbol>
+    <symbol id="i-ab" viewBox="0 0 24 24"><path d="M4 20h16M8 5v12h3V5zM14 10v7h3v-7z"/></symbol>
   </defs>
 </svg>
 
-<div class="app" id="app" data-frame="preview">
-  <!-- Frame rail (desktop/tablet) / tab bar (phone) -->
-  <nav class="rail" aria-label="Frames" data-cm="nav">
-    <a class="brand" href="/" aria-label="Cinemind home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="8" width="22" height="16" rx="2"/><path class="nib" d="M9 27 L24 5"/></svg>
-    </a>
-    <div class="rail-tabs" role="tablist">
-      <button class="tab" role="tab" data-frame="brief" data-cm="nav.brief"><svg><use href="#i-brief"/></svg><span>Brief</span></button>
-      <button class="tab" role="tab" data-frame="storyboard" data-cm="nav.storyboard"><svg><use href="#i-storyboard"/></svg><span>Storyboard</span></button>
-      <button class="tab" role="tab" data-frame="preview" data-cm="nav.preview"><svg><use href="#i-preview"/></svg><span>Preview</span></button>
-      <button class="tab" role="tab" data-frame="timeline" data-cm="nav.timeline"><svg><use href="#i-timeline"/></svg><span>Timeline</span></button>
-      <button class="tab" role="tab" data-frame="motion" data-cm="nav.motion"><svg><use href="#i-motion"/></svg><span>Motion</span></button>
-      <button class="tab" role="tab" data-frame="captions" data-cm="nav.captions"><svg><use href="#i-captions"/></svg><span>Captions</span></button>
-      <button class="tab" role="tab" data-frame="audio" data-cm="nav.audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
-      <button class="tab" role="tab" data-frame="assets" data-cm="nav.assets"><svg><use href="#i-assets"/></svg><span>Assets</span></button>
-      <button class="tab" role="tab" data-frame="critic" data-cm="nav.critic"><svg><use href="#i-critic"/></svg><span>Critic</span></button>
-      <button class="tab" role="tab" data-frame="export" data-cm="nav.export"><svg><use href="#i-export"/></svg><span>Export</span></button>
-      <button class="tab tab-agent" role="tab" data-frame="agent" data-cm="nav.agent"><svg><use href="#i-agent"/></svg><span>Director</span></button>
-    </div>
-    <button class="tab tab-settings" data-frame="settings" data-cm="nav.settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
-  </nav>
-
+<div class="app" id="app" data-frame="preview" data-mode="boot" data-dock="inspector">
   <header class="topbar">
+    <div class="top-left">
+      <a class="brand" data-cm="topbar.home" href="/" aria-label="RustCut home"><svg viewBox="0 0 32 32" aria-hidden="true"><path class="m1" d="M4 7.500A1.500 1.500 0 0 1 5.500 6h11.200l-4.200 13H5.500A1.500 1.500 0 0 1 4 17.500z"/><path class="m2" d="M20.200 11h6.300a1.500 1.500 0 0 1 1.500 1.500v12a1.500 1.500 0 0 1-1.500 1.500H15.400z"/></svg><span>RustCut</span></a>
+      <span class="saved" id="savedNote" data-cm="project.saved" role="status"></span>
+      <nav class="pages" aria-label="Project" data-cm="nav" role="tablist">
+        <button class="tab" role="tab" data-frame="brief" data-cm="nav.brief"><span>Brief</span></button>
+        <button class="tab" role="tab" data-frame="storyboard" data-cm="nav.storyboard"><span>Storyboard</span></button>
+        <button class="tab" role="tab" data-frame="critic" data-cm="nav.critic"><span>Critic</span></button>
+        <button class="tab" role="tab" data-frame="export" data-cm="nav.export"><span>Exports</span></button>
+      </nav>
+    </div>
     <div class="project">
       <span class="project-name" id="projectName" data-cm="project.name">No project</span>
       <span class="chip" id="projectMeta" data-cm="project.meta"></span>
     </div>
     <div class="top-actions">
-      <button class="icon-btn" id="undoBtn" data-cm="edit.undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg><use href="#i-undo"/></svg></button>
-      <button class="icon-btn" id="redoBtn" data-cm="edit.redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg><use href="#i-redo"/></svg></button>
-      <button class="score" id="scoreBtn" data-cm="critic.score" title="Critic score — open findings" hidden><span class="score-num" id="scoreNum">–</span><span class="score-label">critic</span></button>
-      <button class="btn btn-primary" id="exportTop" data-cm="export.open"><svg><use href="#i-export"/></svg><span>Export</span></button>
+      <span class="conn" id="conn" data-cm="connection" role="status" hidden>Reconnecting…</span>
+      <button class="icon-btn " id="paletteBtn" type="button" data-cm="palette.open" aria-label="Find an action" title="Find an action (Ctrl+K)"><svg><use href="#i-search"/></svg></button>
+      <button class="icon-btn " id="undoBtn" type="button" data-cm="edit.undo" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg><use href="#i-undo"/></svg></button>
+      <button class="icon-btn " id="redoBtn" type="button" data-cm="edit.redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled><svg><use href="#i-redo"/></svg></button>
+      <button class="score" id="scoreBtn" type="button" data-cm="critic.score" title="Critic score and open findings" hidden><span class="score-num" id="scoreNum">–</span><span class="score-label">critic</span></button>
+      <button class="icon-btn wide-only" id="helpBtn" type="button" data-cm="help.shortcuts" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><svg><use href="#i-help"/></svg></button>
+      <button class="icon-btn wide-only" role="tab" type="button" data-frame="settings" data-cm="nav.settings" aria-label="Settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
+      <button class="icon-btn tg" id="inspectorBtn" type="button" data-cm="layout.inspector" aria-label="Inspector" title="Inspector (Shift+I)" aria-pressed="false"><svg><use href="#i-inspect"/></svg></button>
+      <button class="btn btn-primary" id="exportTop" type="button" data-cm="export.open"><svg><use href="#i-export"/></svg><span>Export</span></button>
     </div>
   </header>
 
   <main class="stage" id="stage">
-    <!-- Program monitor -->
-    <section class="monitor" id="monitor" data-cm="monitor" aria-label="Program monitor">
-      <div class="monitor-well" id="monitorWell">
-        <div class="frame-box" id="frameBox">
-          <div class="frame-slot" id="frameSlot" data-cm="monitor.frame"></div>
-          <video id="previewVideo" playsinline data-cm="monitor.video" hidden></video>
-          <video id="previewVideoB" playsinline data-cm="monitor.video_next" hidden></video>
-          <div class="safe" id="safeGuides" aria-hidden="true"></div>
-          <div class="frame-empty" id="frameEmpty">
-            <svg><use href="#i-film"/></svg>
-            <p id="frameEmptyText">Open a project to see the program here.</p>
-          </div>
-          <div class="frame-loading" id="frameLoading" aria-hidden="true"></div>
-        </div>
-      </div>
-      <div class="transport">
-        <button class="icon-btn" data-cm="transport.start" aria-label="Go to start" id="toStart"><svg><use href="#i-back"/></svg></button>
-        <button class="icon-btn play" data-cm="transport.play" aria-label="Play" id="playBtn"><svg><use href="#i-play"/></svg></button>
-        <button class="icon-btn" data-cm="transport.end" aria-label="Go to end" id="toEnd"><svg><use href="#i-fwd"/></svg></button>
-        <span class="tc" id="timecode" data-cm="transport.timecode">00:00:00:00</span>
-        <span class="tc dim" id="durationTc">/ 00:00:00:00</span>
-        <span class="spacer"></span>
-        <label class="toggle" title="Safe-area guides"><input type="checkbox" id="guidesToggle" data-cm="monitor.guides" checked><span>Guides</span></label>
-      </div>
-    </section>
-
-    <!-- Work area: one frame panel at a time -->
-    <section class="work" id="work" aria-live="polite">
+    <!-- Library: one panel at a time -->
+    <section class="work" id="work" aria-label="Library" data-cm="library">
+      <nav class="lib-tabs" role="tablist" aria-label="Library" data-cm="library.tabs">
+        <button class="tab" role="tab" data-frame="assets" data-cm="nav.assets"><svg><use href="#i-assets"/></svg><span>Media</span></button>
+        <button class="tab" role="tab" data-frame="audio" data-cm="nav.audio"><svg><use href="#i-audio"/></svg><span>Audio</span></button>
+        <button class="tab" role="tab" data-frame="text" data-cm="nav.text"><svg><use href="#i-text"/></svg><span>Text</span></button>
+        <button class="tab" role="tab" data-frame="effects" data-cm="nav.effects"><svg><use href="#i-effects"/></svg><span>Effects</span></button>
+        <button class="tab" role="tab" data-frame="transitions" data-cm="nav.transitions"><svg><use href="#i-transitions"/></svg><span>Transitions</span></button>
+        <button class="tab" role="tab" data-frame="captions" data-cm="nav.captions"><svg><use href="#i-captions"/></svg><span>Captions</span></button>
+        <button class="tab" role="tab" data-frame="looks" data-cm="nav.looks"><svg><use href="#i-looks"/></svg><span>Looks</span></button>
+        <button class="tab" role="tab" data-frame="adjust" data-cm="nav.adjust"><svg><use href="#i-settings"/></svg><span>Adjust</span></button>
+      </nav>
+      <div class="work-body" id="workBody">
       <div class="panel" data-panel="brief" data-cm="panel.brief">
         <h2>Brief</h2>
         <p class="lede">Say what the video must do. The director plans from this.</p>
@@ -127,7 +158,7 @@
           <h3>References</h3>
           <p class="fine">A video to follow, as a file or a link. The director measures its pacing, beat sync and look, then matches your edit to it. References are for study and never go in the edit.</p>
           <form id="refForm" class="inline-form" data-cm="brief.reference_form" autocomplete="off">
-            <input name="source" data-cm="brief.reference" placeholder="https://… or a file path" spellcheck="false">
+            <input name="source" aria-label="Reference file or link" data-cm="brief.reference" placeholder="https://… or a file path" spellcheck="false">
             <button class="btn" type="submit" data-cm="brief.reference_add">Study it</button>
           </form>
           <ul class="ref-list" id="refList" data-cm="brief.reference_list"></ul>
@@ -140,9 +171,60 @@
         <ol class="boards" id="boards" data-cm="storyboard.list"></ol>
       </div>
 
-      <div class="panel" data-panel="motion" data-cm="panel.motion">
-        <h2>Motion</h2>
-        <div id="inspector" data-cm="motion.inspector"></div>
+      <div class="panel lib" data-panel="assets" data-cm="panel.assets">
+        <div class="cats" id="assetsCats" role="tablist" aria-label="Media" aria-orientation="vertical"></div>
+        <div class="lib-main">
+          <div data-cat="project">
+            <div class="drop" id="dropZone" data-cm="assets.drop">
+              <button class="btn" type="button" id="uploadBtn" data-cm="assets.upload"><svg><use href="#i-plus"/></svg>Import</button>
+              <p>Drop video, audio or images here</p>
+              <input type="file" id="fileInput" multiple accept="video/*,audio/*,image/*" data-cm="assets.file" aria-label="Files to import" hidden>
+            </div>
+            <ul class="uploads" id="uploads" data-cm="assets.uploads" aria-live="polite"></ul>
+            <form id="importForm" class="inline-form" data-cm="assets.import">
+              <input name="path" data-cm="assets.path" aria-label="File or folder path" placeholder="Or paste a file or folder path" spellcheck="false">
+              <button class="btn" type="submit" data-cm="assets.import_btn">Add</button>
+            </form>
+            <p class="note" id="importNote" data-cm="assets.import_note" role="alert" hidden></p>
+            <div class="bin-bar"><span class="crumb" id="binCrumb">Project media</span><select id="binSort" class="mini-sel" data-cm="assets.sort" aria-label="Sort media"><option value="added">Newest</option><option value="name">Name</option><option value="long">Longest</option></select></div>
+            <input id="binFilter" class="bin-filter" type="search" data-cm="assets.filter" aria-label="Filter your media" placeholder="Filter your media">
+            <ul class="tiles" id="assetGrid" data-cm="assets.list"></ul>
+          </div>
+          <div data-cat="stock">
+        <form id="searchForm" class="inline-form" data-cm="assets.search">
+          <input name="q" aria-label="Search free stock" data-cm="assets.query" placeholder="Search free stock: city night, ocean drone…">
+          <select name="kind" aria-label="Stock kind" data-cm="assets.kind"><option value="video">Video</option><option value="image">Image</option><option value="audio">Audio</option></select>
+          <button class="btn" type="submit" data-cm="assets.search_btn"><svg><use href="#i-search"/></svg>Search</button>
+        </form>
+        <ul class="hits" id="hits" data-cm="assets.hits"></ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel lib" data-panel="audio" data-cm="panel.audio">
+        <div class="cats" id="audioCats" role="tablist" aria-label="Audio" aria-orientation="vertical"></div>
+        <div class="lib-main"><div data-cat="mixer"><div id="mixer" class="mixer" data-cm="audio.mixer"></div></div><div data-cat="sounds"><ul class="tiles" id="soundGrid" data-cm="audio.sounds"></ul></div></div>
+      </div>
+
+      <div class="panel lib" data-panel="text" data-cm="panel.text">
+        <div class="cats" id="textCats" role="tablist" aria-label="Text" aria-orientation="vertical"></div>
+        <div class="lib-main">
+          <label class="field">Words<input id="textDraft" data-cm="text.draft" placeholder="Your title" autocomplete="off"></label>
+          <ul class="tiles" id="textGrid" data-cm="text.list"></ul>
+        </div>
+      </div>
+
+      <div class="panel lib" data-panel="effects" data-cm="panel.effects">
+        <div class="cats" id="effectsCats" role="tablist" aria-label="Effects" aria-orientation="vertical"></div>
+        <div class="lib-main"><p class="target" id="fxTarget"></p><ul class="tiles" id="fxGrid" data-cm="effects.list"></ul></div>
+      </div>
+
+      <div class="panel lib" data-panel="transitions" data-cm="panel.transitions">
+        <div class="cats" id="transitionsCats" role="tablist" aria-label="Transitions" aria-orientation="vertical"></div>
+        <div class="lib-main">
+          <div class="row tight"><label class="mini">Length<input type="number" id="trLen" data-cm="transitions.duration" min="0.1" max="5" step="0.1" value="0.4"></label><span class="fine">seconds</span></div>
+          <p class="target" id="trTarget"></p><ul class="tiles" id="trGrid" data-cm="transitions.list"></ul>
+        </div>
       </div>
 
       <div class="panel" data-panel="captions" data-cm="panel.captions">
@@ -150,24 +232,17 @@
         <div id="captionsView" data-cm="captions.view"></div>
       </div>
 
-      <div class="panel" data-panel="audio" data-cm="panel.audio">
-        <div class="panel-head"><h2>Audio</h2></div>
-        <div id="mixer" class="mixer" data-cm="audio.mixer"></div>
+      <div class="panel lib" data-panel="looks" data-cm="panel.looks">
+        <div class="cats" id="looksCats" role="tablist" aria-label="Looks" aria-orientation="vertical"></div>
+        <div class="lib-main">
+          <div class="ctl"><span class="ctl-l">Strength</span><input type="range" id="lookAmt" min="0" max="1" step="0.05" value="0.85" data-cm="looks.strength" aria-label="Look strength"><output id="lookOut">85%</output></div>
+          <p class="target" id="lookTarget"></p><ul class="tiles" id="lookGrid" data-cm="looks.list"></ul>
+        </div>
       </div>
 
-      <div class="panel" data-panel="assets" data-cm="panel.assets">
-        <div class="panel-head"><h2>Assets</h2></div>
-        <form id="importForm" class="inline-form" data-cm="assets.import">
-          <input name="path" data-cm="assets.path" placeholder="Paste a file or folder path, e.g. C:\Videos\shoot">
-          <button class="btn" type="submit" data-cm="assets.import_btn"><svg><use href="#i-plus"/></svg>Import</button>
-        </form>
-        <ul class="asset-grid" id="assetGrid" data-cm="assets.list"></ul>
-        <form id="searchForm" class="inline-form" data-cm="assets.search">
-          <input name="q" data-cm="assets.query" placeholder="Search free stock: city night, ocean drone…">
-          <select name="kind" data-cm="assets.kind"><option value="video">Video</option><option value="image">Image</option><option value="audio">Audio</option></select>
-          <button class="btn" type="submit" data-cm="assets.search_btn"><svg><use href="#i-search"/></svg>Search</button>
-        </form>
-        <ul class="hits" id="hits" data-cm="assets.hits"></ul>
+      <div class="panel lib" data-panel="adjust" data-cm="panel.adjust">
+        <div class="cats" id="adjustCats" role="tablist" aria-label="Adjust" aria-orientation="vertical"></div>
+        <div class="lib-main"><div id="adjustView" data-cm="adjust.view"></div></div>
       </div>
 
       <div class="panel" data-panel="critic" data-cm="panel.critic">
@@ -179,7 +254,7 @@
       </div>
 
       <div class="panel" data-panel="export" data-cm="panel.export">
-        <h2>Export</h2>
+        <h2>Exports</h2>
         <form id="exportForm" class="form-grid" data-cm="export.form">
           <label>Quality<select name="quality" data-cm="export.quality"><option value="high">High</option><option value="standard">Standard</option><option value="draft">Draft</option></select></label>
           <label>Codec<select name="codec" data-cm="export.codec"><option>h264</option><option>h265</option><option>av1</option><option>vp9</option><option>prores</option><option>gif</option></select></label>
@@ -196,7 +271,7 @@
           <p class="lede" id="keyStatus">Checking…</p>
           <label class="field">Provider<select id="providerSelect" data-cm="settings.provider"></select></label>
           <form id="keyForm" class="inline-form" data-cm="settings.key_form" autocomplete="off">
-            <input name="key" type="password" data-cm="settings.key" placeholder="API key" autocomplete="off" spellcheck="false">
+            <input name="key" type="password" aria-label="API key" data-cm="settings.key" placeholder="API key" autocomplete="off" spellcheck="false">
             <button class="btn" type="submit" data-cm="settings.key_save">Save key</button>
             <button class="btn btn-quiet" type="button" id="keyClear" data-cm="settings.key_clear">Remove</button>
           </form>
@@ -212,61 +287,165 @@
       </div>
 
       <div class="panel welcome" data-panel="welcome" data-cm="panel.welcome">
+        <p class="kicker">RustCut</p>
         <h1>Describe the video.<br>The director edits it.</h1>
         <p class="lede">Every cut is an undoable command, every frame is reviewed by a critic before you see it, and you can watch the director work on this screen.</p>
         <div class="welcome-actions">
           <button class="btn btn-agent big" id="demoBtn" data-cm="welcome.demo"><svg><use href="#i-film"/></svg>Watch a demo build itself</button>
           <form id="newForm" class="inline-form" data-cm="welcome.new">
-            <input name="name" data-cm="welcome.name" placeholder="New project name" required>
-            <select name="aspect" data-cm="welcome.aspect"><option>9:16</option><option>1:1</option><option>4:5</option><option>16:9</option><option>2.39:1</option></select>
+            <input name="name" aria-label="New project name" data-cm="welcome.name" placeholder="New project name" required>
+            <select name="aspect" aria-label="Aspect ratio" data-cm="welcome.aspect"><option>9:16</option><option>1:1</option><option>4:5</option><option>16:9</option><option>2.39:1</option></select>
             <button class="btn" type="submit" data-cm="welcome.create">Create</button>
           </form>
           <form id="openForm" class="inline-form" data-cm="welcome.open">
-            <input name="path" data-cm="welcome.path" placeholder="Open a project folder or .cinemind.json">
+            <input name="path" aria-label="Project path" data-cm="welcome.path" placeholder="Open a project folder or .cinemind.json">
             <button class="btn btn-quiet" type="submit" data-cm="welcome.open_btn">Open</button>
           </form>
         </div>
       </div>
+      </div>
     </section>
+
+    <!-- Player -->
+    <section class="monitor" id="monitor" data-cm="monitor" aria-label="Player">
+      <div class="monitor-head"><button class="head-tab" type="button" role="tab" data-frame="preview" data-cm="nav.preview">Player</button><span class="spacer"></span>
+        <label class="toggle guides-t"><input type="checkbox" id="guidesToggle" data-cm="monitor.guides"><span>Guides</span></label></div>
+      <div class="monitor-well" id="monitorWell">
+        <div class="frame-box" id="frameBox">
+          <div class="frame-slot" id="frameSlot" data-cm="monitor.frame"></div>
+          <canvas class="near" id="nearCanvas" aria-hidden="true" hidden></canvas>
+          <video id="previewVideo" playsinline data-cm="monitor.video" hidden></video>
+          <video id="previewVideoB" playsinline data-cm="monitor.video_next" hidden></video>
+          <div class="safe" id="safeGuides" aria-hidden="true"></div>
+          <div class="frame-empty" id="frameEmpty"><svg><use href="#i-film"/></svg><p id="frameEmptyText">Opening…</p></div>
+          <div class="guide-x" id="guideX" hidden></div><div class="guide-y" id="guideY" hidden></div>
+          <div class="handles" id="handles" data-cm="monitor.handles" hidden></div>
+          <div class="frame-loading" id="frameLoading" aria-hidden="true"></div>
+        </div>
+        <div class="tip" id="frameTip" hidden></div>
+      </div>
+      <div class="transport">
+        <div class="tp-side">
+          <input class="tc" id="timecode" data-cm="transport.timecode" aria-label="Playhead timecode" title="Type a timecode and press Enter" value="00:00:00:00" spellcheck="false" autocomplete="off">
+          <span class="tc dim" id="durationTc">/ 00:00:00:00</span>
+          <span class="rate" id="rate" data-cm="transport.rate" hidden></span>
+        </div>
+        <div class="tp-mid">
+          <button class="icon-btn tp-far" id="toStart" type="button" data-cm="transport.start" aria-label="Go to start" title="Go to start (Home)"><svg><use href="#i-back"/></svg></button>
+          <button class="icon-btn " id="stepBack" type="button" data-cm="transport.step_back" aria-label="Back one frame" title="Back one frame (Left)"><svg><use href="#i-prev"/></svg></button>
+          <button class="icon-btn play" id="playBtn" type="button" data-cm="transport.play" aria-label="Play" title="Play (Space)"><svg><use href="#i-play"/></svg></button>
+          <button class="icon-btn " id="stepFwd" type="button" data-cm="transport.step_forward" aria-label="Forward one frame" title="Forward one frame (Right)"><svg><use href="#i-next"/></svg></button>
+          <button class="icon-btn tp-far" id="toEnd" type="button" data-cm="transport.end" aria-label="Go to end" title="Go to end (End)"><svg><use href="#i-fwd"/></svg></button>
+        </div>
+        <div class="tp-side end">
+          <button class="icon-btn tg" id="loopBtn" type="button" data-cm="transport.loop" aria-label="Loop the in/out range" title="Loop the in/out range (Shift+L)" aria-pressed="false"><svg><use href="#i-loop"/></svg></button>
+          <select id="aspectSel" class="mini-sel" data-cm="project.aspect" aria-label="Aspect ratio" title="Aspect ratio"><option value="" hidden>Custom</option><option>9:16</option><option>1:1</option><option>4:5</option><option>16:9</option><option>2.39:1</option></select>
+          <select id="monZoom" class="mini-sel" data-cm="monitor.zoom" aria-label="Player zoom" title="Player zoom"><option value="fit">Fit</option><option value="0.5">50%</option><option value="1">100%</option><option value="2">200%</option></select>
+          <button class="icon-btn " id="fullBtn" type="button" data-cm="monitor.fullscreen" aria-label="Full screen" title="Full screen (F)"><svg><use href="#i-full"/></svg></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Inspector and director share the right-hand dock -->
+    <aside class="dock" id="dock" aria-label="Inspector and director">
+      <div class="dock-tabs" role="tablist" aria-label="Right panel">
+        <button class="dock-tab" type="button" role="tab" data-frame="motion" data-cm="nav.motion">Inspector</button>
+        <button class="dock-tab dock-agent" type="button" role="tab" data-frame="agent" data-cm="nav.agent"><svg><use href="#i-agent"/></svg>Director</button>
+        <span class="spacer"></span>
+        <button class="icon-btn " id="dockClose" type="button" data-cm="layout.dock_close" aria-label="Close this panel" title="Close this panel"><svg><use href="#i-close"/></svg></button>
+      </div>
+      <div class="dock-body inspector" data-panel="motion" data-cm="panel.motion"><div id="inspector" data-cm="motion.inspector"></div></div>
+      <div class="dock-body director" id="director" data-cm="agent.panel" aria-label="Director">
+        <div class="director-head">
+          <span class="status" id="agentStatus" data-cm="agent.status" role="status">idle</span><span class="spacer"></span>
+          <button class="icon-btn tg wide-only" id="chatWide" type="button" data-cm="agent.expand" aria-label="Wider chat" title="Wider chat" aria-pressed="false"><svg><use href="#i-widen"/></svg></button>
+          <button class="icon-btn" id="agentReset" type="button" data-cm="agent.reset" title="New conversation" aria-label="New conversation"><svg><use href="#i-plus"/></svg></button>
+        </div>
+        <ol class="log" id="log" data-cm="agent.log" aria-live="polite"></ol>
+        <div class="chat-empty" id="chatEmpty" data-cm="agent.suggestions" hidden></div>
+        <form class="composer" id="composer" data-cm="agent.composer">
+          <div class="nokey" id="nokey" data-cm="agent.nokey" hidden></div>
+          <div class="chips" id="ctxChips" data-cm="agent.context" aria-label="What the director can see"></div>
+          <div class="chips" id="attChips" data-cm="agent.attachments" aria-label="Attachments"></div>
+          <div class="attach-pop" id="attachPop" data-cm="agent.attach_menu" hidden>
+            <div class="row tight"><button class="btn" type="button" id="attachFiles" data-cm="agent.attach_files"><svg><use href="#i-upload"/></svg>Choose files</button><input type="file" id="attachInput" multiple data-cm="agent.attach_input" aria-label="Files to attach" hidden></div>
+            <div class="inline-form"><input id="attachUrl" type="url" data-cm="agent.attach_url" aria-label="Link to attach" placeholder="Or paste a link" spellcheck="false" autocomplete="off"><button class="btn" type="button" id="attachUrlBtn" data-cm="agent.attach_link">Attach</button></div>
+            <p class="fine">From this project</p>
+            <ul class="pick" id="attachMedia" data-cm="agent.attach_media"></ul>
+          </div>
+          <textarea id="prompt" rows="1" data-cm="agent.input" aria-label="Message to the director" placeholder="Describe an edit, an idea or a style"></textarea>
+          <div class="composer-row">
+            <button class="icon-btn " id="attachBtn" type="button" data-cm="agent.attach" aria-label="Attach a file, project media or a link" title="Attach a file, project media or a link" aria-expanded="false" aria-controls="attachPop"><svg><use href="#i-clip"/></svg></button>
+            <span class="fine" id="composerHint">Enter sends, Shift+Enter adds a line</span>
+            <button class="btn btn-agent" type="submit" id="sendBtn" data-cm="agent.send"><svg><use href="#i-send"/></svg>Send</button>
+            <button class="btn btn-agent" type="button" id="stopBtn" data-cm="agent.stop" hidden><svg><use href="#i-stop"/></svg>Stop</button>
+          </div>
+        </form>
+        <div class="chat-veil" id="chatVeil" aria-hidden="true" hidden><p>Drop to attach</p></div>
+      </div>
+    </aside>
 
     <!-- Timeline -->
     <section class="timeline" id="timeline" data-cm="timeline" aria-label="Timeline">
-      <div class="tl-tools">
-        <button class="icon-btn" id="splitBtn" data-cm="timeline.split" title="Split at playhead (S)" aria-label="Split at playhead"><svg><use href="#i-split"/></svg></button>
-        <button class="icon-btn" id="deleteBtn" data-cm="timeline.delete" title="Delete selection (Del)" aria-label="Delete selection"><svg><use href="#i-trash"/></svg></button>
-        <span class="tl-sel" id="tlSel" data-cm="timeline.selection"></span>
+      <div class="tl-tools" role="toolbar" aria-label="Timeline tools">
+        <div class="seg" role="radiogroup" aria-label="Tool">
+          <button class="icon-btn" type="button" role="radio" data-tool="select" data-cm="timeline.tool.select" aria-label="Select tool" title="Select and move (V)"><svg><use href="#i-select"/></svg></button>
+          <button class="icon-btn" type="button" role="radio" data-tool="blade" data-cm="timeline.tool.blade" aria-label="Blade tool" title="Blade: click a clip to cut it (B)"><svg><use href="#i-blade"/></svg></button>
+          <button class="icon-btn" type="button" role="radio" data-tool="slip" data-cm="timeline.tool.slip" aria-label="Slip tool" title="Slip: drag to change which part of the source shows (Y)"><svg><use href="#i-slip"/></svg></button>
+        </div>
+        <span class="sep"></span>
+        <button class="icon-btn " id="tlUndo" type="button" data-cm="timeline.undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+        <button class="icon-btn opt" id="tlRedo" type="button" data-cm="timeline.redo" aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg><use href="#i-redo"/></svg></button>
+        <span class="sep"></span>
+        <button class="icon-btn " id="splitBtn" type="button" data-cm="timeline.split" aria-label="Split at playhead" title="Split at playhead (S)"><svg><use href="#i-split"/></svg></button>
+        <button class="icon-btn opt" id="trimL" type="button" data-cm="timeline.trim_left" aria-label="Trim the start to the playhead" title="Trim the start to the playhead (Q)"><svg><use href="#i-trim-l"/></svg></button>
+        <button class="icon-btn opt" id="trimR" type="button" data-cm="timeline.trim_right" aria-label="Trim the end to the playhead" title="Trim the end to the playhead (W)"><svg><use href="#i-trim-r"/></svg></button>
+        <button class="icon-btn " id="deleteBtn" type="button" data-cm="timeline.delete" aria-label="Delete selection" title="Delete selection (Del)"><svg><use href="#i-trash"/></svg></button>
+        <button class="icon-btn opt" id="dupBtn" type="button" data-cm="timeline.duplicate" aria-label="Duplicate selection" title="Duplicate selection (Ctrl+D)"><svg><use href="#i-dup"/></svg></button>
+        <span class="sep opt"></span>
+        <button class="icon-btn opt" id="markerBtn" type="button" data-cm="timeline.marker" aria-label="Add a marker at the playhead" title="Add a marker at the playhead (M)"><svg><use href="#i-flag"/></svg></button>
+        <button class="icon-btn opt2" id="inBtn" type="button" data-cm="timeline.in" aria-label="Set in point" title="Set in point (I)"><svg><use href="#i-in"/></svg></button>
+        <button class="icon-btn opt2" id="outBtn" type="button" data-cm="timeline.out" aria-label="Set out point" title="Set out point (O)"><svg><use href="#i-out"/></svg></button>
+        <button class="icon-btn " id="tlMenuBtn" type="button" data-cm="timeline.menu" aria-label="More timeline actions" title="More timeline actions (Shift+F10)"><svg><use href="#i-more"/></svg></button>
+        <span class="cliptools" id="clipTools" role="group" aria-label="Clip tools" hidden><span class="sep"></span><button class="icon-btn " id="ctReverse" type="button" data-cm="timeline.reverse" aria-label="Play the clip backwards" title="Play the clip backwards" aria-pressed="false"><svg><use href="#i-reverse"/></svg></button><button class="icon-btn " id="ctMirror" type="button" data-cm="timeline.mirror" aria-label="Mirror left to right" title="Mirror left to right" aria-pressed="false"><svg><use href="#i-mirror"/></svg></button><button class="icon-btn " id="ctRotate" type="button" data-cm="timeline.rotate" aria-label="Rotate a quarter turn" title="Rotate a quarter turn"><svg><use href="#i-rotate"/></svg></button><button class="icon-btn " id="ctCrop" type="button" data-cm="timeline.crop" aria-label="Crop" title="Crop"><svg><use href="#i-crop"/></svg></button><button class="icon-btn " id="ctSpeed" type="button" data-cm="timeline.speed" aria-label="Speed" title="Speed"><svg><use href="#i-speed"/></svg></button></span>
+        <span class="tl-sel" id="tlSel" data-cm="timeline.selection" aria-live="polite"></span>
         <span class="spacer"></span>
-        <label class="zoom" title="Zoom"><span class="sr">Zoom</span><input type="range" id="zoom" min="10" max="400" value="60" data-cm="timeline.zoom"></label>
+        <button class="icon-btn tg" id="snapBtn" type="button" data-cm="timeline.snap" aria-label="Snap" title="Snap (N)"><svg><use href="#i-snap"/></svg></button>
+        <button class="icon-btn tg" id="rippleBtn" type="button" data-cm="timeline.ripple" aria-label="Ripple: close and open space as you edit" title="Ripple: close and open space as you edit (R)"><svg><use href="#i-ripple"/></svg></button>
+        <button class="icon-btn tg opt" id="skimBtn" type="button" data-cm="timeline.skim" aria-label="Preview what is under the pointer" title="Preview what is under the pointer (Shift+S)" aria-pressed="false"><svg><use href="#i-skim"/></svg></button>
+        <button class="icon-btn opt2" id="gapsBtn" type="button" data-cm="timeline.close_gaps" aria-label="Close gaps on this track" title="Close gaps on this track (G)"><svg><use href="#i-gaps"/></svg></button>
+        <span class="sep opt"></span>
+        <button class="icon-btn opt" id="zoomOut" type="button" data-cm="timeline.zoom_out" aria-label="Zoom out" title="Zoom out (-)"><svg><use href="#i-minus"/></svg></button>
+        <label class="zoom" title="Zoom"><span class="sr">Timeline zoom</span><input type="range" id="zoom" min="0" max="1000" step="1" value="700" data-cm="timeline.zoom"></label>
+        <button class="icon-btn opt" id="zoomIn" type="button" data-cm="timeline.zoom_in" aria-label="Zoom in" title="Zoom in (=)"><svg><use href="#i-plus"/></svg></button>
+        <button class="icon-btn " id="fitBtn" type="button" data-cm="timeline.fit" aria-label="Zoom to fit" title="Zoom to fit (Shift+Z)"><svg><use href="#i-fit"/></svg></button>
+        <button class="icon-btn tg wide-only" type="button" role="tab" data-frame="timeline" data-cm="nav.timeline" aria-label="Tall timeline" title="Tall timeline (Shift+T)"><svg><use href="#i-timeline"/></svg></button>
       </div>
       <div class="tl-body" id="tlBody" data-cm="timeline.body">
-        <div class="tl-heads" id="tlHeads"></div>
         <div class="tl-scroll" id="tlScroll" data-cm="timeline.scroll">
           <div class="tl-canvas" id="tlCanvas">
-            <div class="ruler" id="ruler" data-cm="timeline.ruler"></div>
-            <div class="lanes" id="lanes"></div>
-            <div class="playhead" id="playhead" data-cm="timeline.playhead"><span></span></div>
+            <div class="tl-heads" id="tlHeads"></div>
+            <div class="tl-main" id="tlMain">
+              <div class="ruler" id="ruler" data-cm="timeline.ruler"></div>
+              <div class="range" id="rangeBar" data-cm="timeline.range" hidden></div>
+              <div class="lanes" id="lanes"></div>
+              <div class="snapline" id="snapLine" hidden></div>
+              <div class="insline" id="insLine" hidden></div>
+              <div class="bladeline" id="bladeLine" hidden></div>
+              <div class="marquee" id="marquee" hidden></div>
+              <div class="playhead" id="playhead" data-cm="timeline.playhead"><span></span></div>
+            </div>
           </div>
         </div>
+        <div class="tl-empty" id="tlEmpty" hidden></div>
+        <button class="pill-dir" id="directorBtn" type="button" data-cm="layout.director" title="Open or close the director chat (Shift+D)" aria-pressed="false"><svg><use href="#i-agent"/></svg><span id="pillText">Director</span></button>
+        <div class="tip" id="dragTip" role="status" hidden></div>
       </div>
     </section>
 
-    <!-- Director (agent) panel -->
-    <aside class="director" id="director" data-cm="agent.panel" aria-label="Director">
-      <div class="director-head">
-        <h2><svg><use href="#i-agent"/></svg>Director</h2>
-        <span class="status" id="agentStatus" data-cm="agent.status">idle</span>
-        <button class="icon-btn" id="agentReset" data-cm="agent.reset" title="New conversation" aria-label="New conversation"><svg><use href="#i-plus"/></svg></button>
-      </div>
-      <ol class="log" id="log" data-cm="agent.log" aria-live="polite"></ol>
-      <form class="composer" id="composer" data-cm="agent.composer">
-        <textarea id="prompt" rows="2" data-cm="agent.input" placeholder="Describe the edit: “Cut these clips into a 30s reel with captions and a beat-synced hook”"></textarea>
-        <div class="composer-row">
-          <span class="fine" id="composerHint">Enter to send · Shift+Enter for a new line</span>
-          <button class="btn btn-agent" type="submit" id="sendBtn" data-cm="agent.send"><svg><use href="#i-send"/></svg>Direct</button>
-          <button class="btn btn-quiet" type="button" id="stopBtn" data-cm="agent.stop" hidden><svg><use href="#i-stop"/></svg>Stop</button>
-        </div>
-      </form>
-    </aside>
+    <div class="splitter v" id="splitWork" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the library" data-cm="layout.split_panel" title="Drag to resize, double-click to reset"></div>
+    <div class="splitter v" id="splitDir" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize the right panel" data-cm="layout.split_director" title="Drag to resize, double-click to reset"></div>
+    <div class="splitter h" id="splitTl" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the timeline" data-cm="layout.split_timeline" title="Drag to resize, double-click to reset"></div>
   </main>
 
   <!-- Phone tab bar -->
@@ -279,16 +458,32 @@
   </nav>
   <div class="sheet" id="moreSheet" data-cm="more.sheet" hidden>
     <div class="sheet-grid">
-      <button data-frame="timeline" data-cm="more.timeline"><svg><use href="#i-timeline"/></svg>Timeline</button>
-      <button data-frame="motion" data-cm="more.motion"><svg><use href="#i-motion"/></svg>Motion</button>
-      <button data-frame="captions" data-cm="more.captions"><svg><use href="#i-captions"/></svg>Captions</button>
-      <button data-frame="audio" data-cm="more.audio"><svg><use href="#i-audio"/></svg>Audio</button>
-      <button data-frame="assets" data-cm="more.assets"><svg><use href="#i-assets"/></svg>Assets</button>
-      <button data-frame="critic" data-cm="more.critic"><svg><use href="#i-critic"/></svg>Critic</button>
-      <button data-frame="export" data-cm="more.export"><svg><use href="#i-export"/></svg>Export</button>
-      <button data-frame="settings" data-cm="more.settings"><svg><use href="#i-settings"/></svg>Settings</button>
+      <button type="button" data-frame="timeline" data-cm="more.timeline"><svg><use href="#i-timeline"/></svg>Timeline</button>
+      <button type="button" data-frame="motion" data-cm="more.motion"><svg><use href="#i-inspect"/></svg>Inspector</button>
+      <button type="button" data-frame="assets" data-cm="more.assets"><svg><use href="#i-assets"/></svg>Media</button>
+      <button type="button" data-frame="audio" data-cm="more.audio"><svg><use href="#i-audio"/></svg>Audio</button>
+      <button type="button" data-frame="text" data-cm="more.text"><svg><use href="#i-text"/></svg>Text</button>
+      <button type="button" data-frame="effects" data-cm="more.effects"><svg><use href="#i-effects"/></svg>Effects</button>
+      <button type="button" data-frame="transitions" data-cm="more.transitions"><svg><use href="#i-transitions"/></svg>Transitions</button>
+      <button type="button" data-frame="captions" data-cm="more.captions"><svg><use href="#i-captions"/></svg>Captions</button>
+      <button type="button" data-frame="looks" data-cm="more.looks"><svg><use href="#i-looks"/></svg>Looks</button>
+      <button type="button" data-frame="adjust" data-cm="more.adjust"><svg><use href="#i-settings"/></svg>Adjust</button>
+      <button type="button" data-frame="critic" data-cm="more.critic"><svg><use href="#i-critic"/></svg>Critic</button>
+      <button type="button" data-frame="export" data-cm="more.export"><svg><use href="#i-export"/></svg>Exports</button>
+      <button type="button" data-frame="settings" data-cm="more.settings"><svg><use href="#i-gear"/></svg>Settings</button>
     </div>
   </div>
+
+  <!-- Menus and sheets -->
+  <div class="menu" id="menu" role="menu" data-cm="menu" hidden></div>
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="palette" id="palette" role="dialog" aria-modal="true" aria-label="Find an action" data-cm="palette" hidden>
+    <input id="paletteInput" role="combobox" aria-expanded="true" aria-controls="paletteList" aria-label="Find an action" data-cm="palette.input" placeholder="Find an action, a look or a shot" autocomplete="off" spellcheck="false">
+    <ul id="paletteList" role="listbox" aria-label="Actions" data-cm="palette.list"></ul>
+  </div>
+  <div class="shortcuts" id="shortcuts" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" data-cm="shortcuts" tabindex="-1" hidden></div>
+  <div class="dropveil" id="dropVeil" aria-hidden="true" hidden><p>Drop to import into the project</p></div>
+  <div class="ghost" id="ghost" aria-hidden="true" hidden></div>
 
   <!-- The director's marker: cursor, strokes, narration -->
   <svg class="marks" id="marks" aria-hidden="true"></svg>
