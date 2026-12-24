@@ -9,9 +9,9 @@ adds titles and captions, grades, mixes, then marks its own work. You watch it h
 
 <a href="https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ashelycole1/RUSTCUT/ci.yml?branch=main&style=for-the-badge&label=tests&labelColor=17191b&logo=githubactions&logoColor=white" alt="Test status"></a> <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/made%20with-Rust-f2552c?style=for-the-badge&labelColor=17191b&logo=rust&logoColor=white" alt="made with: Rust"></a> <a href="#-powered-by-rust"><img src="https://img.shields.io/badge/unsafe-zero%20lines-2fc4c4?style=for-the-badge&labelColor=17191b&logo=rust&logoColor=white" alt="unsafe: zero lines"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-2fc4c4?style=for-the-badge&labelColor=17191b" alt="license: MIT or Apache 2.0"></a>
 
-<a href="#-hand-it-to-your-agent"><img src="https://img.shields.io/badge/MCP-87%20tools-f2552c?style=for-the-badge&labelColor=17191b&logo=modelcontextprotocol&logoColor=white" alt="MCP: 87 tools"></a> <a href="https://ffmpeg.org"><img src="https://img.shields.io/badge/renders%20with-FFmpeg-2fc4c4?style=for-the-badge&labelColor=17191b&logo=ffmpeg&logoColor=white" alt="renders with: FFmpeg"></a> <img src="https://img.shields.io/badge/runs%20on-Windows%20macOS%20Linux-2fc4c4?style=for-the-badge&labelColor=17191b" alt="runs on: Windows macOS Linux"> <a href="#-honest-status"><img src="https://img.shields.io/badge/status-alpha-e0a526?style=for-the-badge&labelColor=17191b" alt="status: alpha"></a> <a href="https://github.com/Ashelycole1/RUSTCUT/stargazers"><img src="https://img.shields.io/github/stars/Ashelycole1/RUSTCUT?style=for-the-badge&labelColor=17191b&color=e0a526&logo=github" alt="GitHub stars"></a>
+<a href="#-hand-it-to-your-agent"><img src="https://img.shields.io/badge/MCP-87%20tools-f2552c?style=for-the-badge&labelColor=17191b&logo=modelcontextprotocol&logoColor=white" alt="MCP: 87 tools"></a> <a href="https://ffmpeg.org"><img src="https://img.shields.io/badge/renders%20with-FFmpeg-2fc4c4?style=for-the-badge&labelColor=17191b&logo=ffmpeg&logoColor=white" alt="renders with: FFmpeg"></a> <img src="https://img.shields.io/badge/runs%20on-Windows%20macOS%20Linux-2fc4c4?style=for-the-badge&labelColor=17191b" alt="runs on: Windows macOS Linux"> <a href="https://github.com/Ashelycole1/RUSTCUT/releases/latest"><img src="https://img.shields.io/github/v/release/Ashelycole1/RUSTCUT?style=for-the-badge&label=download&labelColor=17191b&color=e0a526" alt="Latest release"></a> <a href="https://github.com/Ashelycole1/RUSTCUT/stargazers"><img src="https://img.shields.io/github/stars/Ashelycole1/RUSTCUT?style=for-the-badge&labelColor=17191b&color=e0a526&logo=github" alt="GitHub stars"></a>
 
-**[🌐 Website](https://rustcut-site.vercel.app)** · **[🚀 Try it](#-try-it-in-three-commands)** · **[🤖 Use it with Claude Code](#-hand-it-to-your-agent)** · **[⚡ Speed](#-fast-where-you-wait)** · **[💛 Contribute](#-join-the-crew)**
+**[🌐 Website](https://rustcut-site.vercel.app)** · **[🚀 Try it](#-try-it)** · **[🤖 Use it with Claude Code](#-hand-it-to-your-agent)** · **[⚡ Speed](#-fast-where-you-wait)** · **[💛 Contribute](#-join-the-crew)**
 
 <img src="docs/media/director-at-work.gif" width="100%" alt="A message with two clips and a song goes to the Director. It finds the beat, cuts six shots to it, adds two titles and a warm look, and the player shows the result.">
 
@@ -19,7 +19,17 @@ adds titles and captions, grades, mixes, then marks its own work. You watch it h
 
 </div>
 
-## 🚀 Try it in three commands
+## 🚀 Try it
+
+### On Windows: download it
+
+1. **[Download RustCut for Windows](https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip)** and unzip it into a folder you keep.
+2. Install FFmpeg, which does the rendering: `winget install Gyan.FFmpeg`
+3. Open `rustcut.exe`. The editor opens and adds itself to your Desktop and Start menu.
+
+Windows may say it protected your PC, because the app isn't signed yet: choose **More info**, then **Run anyway**.
+
+### On any computer: three commands
 
 You need [Rust](https://rustup.rs) and a full build of [FFmpeg](https://ffmpeg.org/download.html) on your PATH.
 
@@ -197,14 +207,14 @@ viral 5.6M-view motivational edit given as a YouTube reference, with public-doma
 
 ## 🚧 Honest status
 
-This is **alpha**. What works today: multi-track editing with ripple, roll, slip and slide; speed;
+This is **Version 1**, and it's young: expect rough edges, and please report them. What works today: multi-track editing with ripple, roll, slip and slide; speed;
 transforms and keyframes; 17 transitions; 12 looks and LUT support; blur, sharpen, vignette, grain,
 chroma key, push-ins, shake and glitch; animated titles; word-timed captions; beat-synced montage;
 silence and filler removal; ducking; loudness-normalized export (H.264, H.265, AV1, VP9, ProRes, GIF) to every aspect ratio; the critic; MCP;
 and the in-app director.
 
 Not yet: GPU preview (frames render through FFmpeg: scrubbing is near-real-time, and Play streams pieces that start in a few seconds rather than instantly),
-OpenTimelineIO and FCPXML interchange, tracking and stabilization, and prebuilt binaries.
+OpenTimelineIO and FCPXML interchange, tracking and stabilization, and ready-made Mac and Linux downloads.
 See [`docs/capability-map.md`](docs/capability-map.md) for the full list.
 
 ## 💛 Join the crew

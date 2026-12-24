@@ -70,7 +70,7 @@ jobs:
           "@ -replace "(?m)^          ", "" | Set-Content -Encoding utf8 $dir/README.txt
           Compress-Archive -Path $dir -DestinationPath dist/rustcut-windows-x64.zip -Force
           $hash = (Get-FileHash dist/rustcut-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  rustcut-windows-x64.zip" | Set-Content -Encoding ascii dist/rustcut-windows-x64.zip.sha256
+          "$hash  rustcut-windows-x64.zip`n" | Set-Content -NoNewline -Encoding ascii dist/rustcut-windows-x64.zip.sha256
 
       - name: Release notes from CHANGELOG.md
         shell: pwsh
