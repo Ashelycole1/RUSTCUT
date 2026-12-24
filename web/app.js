@@ -40,7 +40,15 @@ async function api(path, body, method) {
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
 }
-const tool = (name, args = {}) => api(`/api/tools/${name}?actor=user`, args);
+// Edits in flight, so an agent's command can answer with the screen's state
+// after the edit it caused instead of making the agent look again.
+const flight = { n: 0, made: 0, events: 0, error: null };
+async function tool(name, args = {}) {
+  flight.n++; flight.made++;
+  try { return await api(`/api/tools/${name}?actor=user`, args); }
+  catch (e) { flight.error = e.message; throw e; }
+  finally { flight.n--; }
+}
 
 let toastTimer;
 function toast(msg, err) {
@@ -83,7 +91,16 @@ function setFrame(f) {
 }
 
 // ---------------------------------------------------------------- load
-async function refresh() {
+let loading = null, stale = false;
+/** Reload the project. Calls made while one is loading share one more reload. */
+function refresh() {
+  if (loading) { stale = true; return loading; }
+  loading = (async () => {
+    try { do { stale = false; await load(); } while (stale); } finally { loading = null; }
+  })();
+  return loading;
+}
+async function load() {
   const r = await api("/api/summary").catch(() => ({ open: false }));
   S.open = !!r.open;
   if (S.open) {
@@ -324,7 +341,7 @@ $("#tlScroll").addEventListener("pointerdown", (e) => {
   const { clip, track } = info;
   let moved = false, newStart = clip.start, newEdge = null, dest = track.id;
   select(id, e.shiftKey || e.ctrlKey || e.metaKey);
-  clipNode.setPointerCapture(e.pointerId);
+  try { clipNode.setPointerCapture(e.pointerId); } catch { /* a synthetic pointer from the agent */ }
   const onMove = (ev) => {
     const dx = (ev.clientX - x0) / S.pps;
     if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 4) return;
@@ -706,6 +723,7 @@ function connect() {
     switch (ev.type) {
       case "hello": S.key = ev.agent; renderComposerKey(); refresh(); break;
       case "project_changed":
+        flight.events++;
         S.hash = ev.info?.hash || String(Date.now());
         if (S.hash !== lastHash) { lastHash = S.hash; scheduleRefresh(); }
         break;
@@ -720,12 +738,11 @@ function connect() {
   };
   es.onerror = () => { es.close(); setTimeout(connect, 1500); };
 }
-let refreshTimer;
-function scheduleRefresh() { clearTimeout(refreshTimer); refreshTimer = setTimeout(refresh, 60); }
+const scheduleRefresh = refresh;
 
 // ---------------------------------------------------------------- keyboard
 addEventListener("keydown", (e) => {
-  const typing = e.target.closest("input, textarea, select, [contenteditable]");
+  const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); (e.shiftKey ? $("#redoBtn") : $("#undoBtn")).click(); return; }
   if (mod && e.key.toLowerCase() === "y" && !typing) { e.preventDefault(); $("#redoBtn").click(); return; }
@@ -748,35 +765,51 @@ addEventListener("keydown", (e) => {
 for (const b of $$("[data-frame]")) if (b.closest(".rail, .tabbar, .sheet")) b.addEventListener("click", () => setFrame(b.dataset.frame));
 
 // ================================================================= the director's marker
-// The agent operates this screen through ui_* tools. Each command moves the
-// marker nib to its target, acts with real DOM events, and leaves a short
-// storyboard mark (a circle for a click, an arrow for a drag) so the person
-// watching always knows where the AI is working.
+// The agent operates this screen through ui_* tools. A command acts and
+// answers at once; the marker nib is a trail that plays behind it: it travels
+// to each place the agent touched and leaves a storyboard mark there (a circle
+// for a click, an arrow for a drag). When commands arrive faster than it can
+// draw, it hurries, then skips ahead, so the agent never waits for the picture.
 const nib = $("#nib"), marks = $("#marks");
-let nibPos = { x: innerWidth - 120, y: innerHeight - 120 }, nibHide;
+const trail = [];
+let nibPos = { x: innerWidth - 120, y: innerHeight - 120 }, nibHide, nibBusy = false, nibFrame = 0;
 function showNib() { clearTimeout(nibHide); nib.classList.add("on"); }
 function hideNib(ms = 2500) { clearTimeout(nibHide); nibHide = setTimeout(() => { nib.classList.remove("on"); $("#nibSay").classList.remove("on"); }, ms); }
 function placeNib(x, y) { nibPos = { x, y }; nib.style.transform = `translate(${x}px, ${y}px)`; }
-async function moveNib(x, y, ms) {
-  showNib();
-  const from = { ...nibPos }; const dist = Math.hypot(x - from.x, y - from.y);
-  const d = reduced ? 0 : ms ?? clamp(dist * 0.9, 180, 650);
-  if (!d) { placeNib(x, y); return; }
+/** Queue one place the agent worked. `mark` draws when the nib gets there. */
+function trace(x, y, mark, ms) {
+  trail.push({ x, y, mark, ms });
+  // Hidden tab or a burst: keep only the newest few, the older marks are stale.
+  if (document.hidden) { const last = trail.at(-1); trail.length = 0; placeNib(last.x, last.y); return; }
+  while (trail.length > 4) { const old = trail.shift(); placeNib(old.x, old.y); old.mark?.(); }
+  if (!nibBusy) walk();
+}
+function walk() {
+  const stop = trail.shift();
+  if (!stop) { nibBusy = false; hideNib(S.agentBusy ? 6000 : 2500); return; }
+  nibBusy = true; showNib();
+  const { x, y } = stop, from = { ...nibPos };
+  const d = reduced ? 0 : (stop.ms ?? clamp(Math.hypot(x - from.x, y - from.y) * 0.7, 120, 420)) / (1 + trail.length);
+  const arrive = () => { placeNib(x, y); press(); stop.mark?.(); walk(); };
+  if (d < 20) return arrive();
   // a slight arc, like a hand
   const cx = (from.x + x) / 2 + (y - from.y) * 0.12, cy = (from.y + y) / 2 - (x - from.x) * 0.12;
   const t0 = performance.now();
-  await new Promise((res) => {
-    const f = (now) => {
-      const k = Math.min(1, (now - t0) / d); const e = 1 - Math.pow(1 - k, 3);
-      const px = (1 - e) * (1 - e) * from.x + 2 * (1 - e) * e * cx + e * e * x;
-      const py = (1 - e) * (1 - e) * from.y + 2 * (1 - e) * e * cy + e * e * y;
-      placeNib(px, py); k < 1 ? requestAnimationFrame(f) : res();
-    };
-    requestAnimationFrame(f);
-  });
+  const f = (now) => {
+    const k = clamp((now - t0) / (trail.length ? d / 2 : d), 0, 1), e = 1 - Math.pow(1 - k, 3), u = 1 - e;
+    placeNib(u * u * from.x + 2 * u * e * cx + e * e * x, u * u * from.y + 2 * u * e * cy + e * e * y);
+    if (k < 1) nibFrame = requestAnimationFrame(f); else arrive();
+  };
+  nibFrame = requestAnimationFrame(f);
 }
+// A tab hidden mid-stroke gets no animation frames: drop the trail, don't hang it.
+document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelAnimationFrame(nibFrame); trail.length = 0; nibBusy = false; } });
+function press() { nib.classList.add("press"); setTimeout(() => nib.classList.remove("press"), 160); }
 function svgEl(tag, attrs) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
-function fadeMark(el, after = 1100) { marks.append(el); setTimeout(() => el.classList.add("fade"), after); setTimeout(() => el.remove(), after + 1000); }
+function fadeMark(el, after = 1100) {
+  while (marks.children.length > 6) marks.firstChild.remove();
+  marks.append(el); setTimeout(() => el.classList.add("fade"), after); setTimeout(() => el.remove(), after + 1000);
+}
 function drawCircle(r) {
   // hand-drawn loop: slightly oversized, overshooting its start
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2, rx = r.width / 2 + 9, ry = r.height / 2 + 7;
@@ -799,10 +832,12 @@ let sayTimer;
 function say(text, ms = 3800) {
   const b = $("#nibSay"); showNib(); b.textContent = text; b.classList.add("on"); b.title = text;
   clearTimeout(sayTimer); sayTimer = setTimeout(() => b.classList.remove("on"), ms);
+  if (!nibBusy) hideNib(ms + 400);
 }
 
-function visible(el) { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none" && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; }
+function visible(el) { const r = el.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth)) return false; const s = getComputedStyle(el); return s.visibility !== "hidden" && s.display !== "none"; }
 function labelOf(el) { return (el.getAttribute("aria-label") || el.getAttribute("title") || el.getAttribute("placeholder") || el.innerText || el.value || "").trim().replace(/\s+/g, " ").slice(0, 80); }
+const nameOf = (el) => el.dataset.cm || labelOf(el);
 function findTarget(t) {
   if (!t) return null;
   const q = String(t);
@@ -813,111 +848,151 @@ function findTarget(t) {
   const cands = $$("button, a, input, select, textarea, [role=button], [data-cm]").filter(visible);
   return cands.find((c) => labelOf(c).toLowerCase() === want) || cands.find((c) => (c.dataset.cm || "").toLowerCase().endsWith(want)) || cands.find((c) => labelOf(c).toLowerCase().includes(want)) || el;
 }
+function mustFind(t) { const el = findTarget(t); if (!el) throw new Error(`no control '${t}' on screen. Call ui_snapshot for ids.`); return el; }
 function revealFor(el) {
-  const panel = el.closest("[data-panel]"); if (panel && panel.dataset.panel !== "welcome") setFrame(panel.dataset.panel);
+  const panel = el.closest("[data-panel]"); if (panel && panel.dataset.panel !== "welcome" && S.frame !== panel.dataset.panel) setFrame(panel.dataset.panel);
   if (el.closest(".director") && matchMedia("(max-width: 640px)").matches) setFrame("agent");
   el.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r }; };
 
-function snapshot() {
-  const controls = $$("[data-cm]").filter(visible).slice(0, 220).map((el) => {
-    const r = el.getBoundingClientRect();
-    const o = { id: el.dataset.cm, role: el.getAttribute("role") || el.tagName.toLowerCase(), label: labelOf(el) };
-    if ("value" in el && el.tagName !== "BUTTON" && el.type !== "password") o.value = el.type === "checkbox" ? el.checked : String(el.value).slice(0, 120);
-    if (el.disabled) o.disabled = true;
-    if (el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-pressed") === "true") o.active = true;
-    o.box = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
-    return o;
-  });
-  return { frame: S.frame, viewport: [innerWidth, innerHeight], project: S.sum?.name || null, playhead: +S.t.toFixed(3), duration: dur(), selection: [...S.sel], agent_busy: S.agentBusy, controls, summary: `${S.frame} frame, ${controls.length} controls visible` };
+function describe(el, box = true) {
+  const o = { id: el.dataset.cm, role: el.getAttribute("role") || el.tagName.toLowerCase(), label: labelOf(el) };
+  if ("value" in el && el.tagName !== "BUTTON" && el.type !== "password") o.value = el.type === "checkbox" ? el.checked : String(el.value).slice(0, 120);
+  if (el.disabled) o.disabled = true;
+  if (el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-pressed") === "true") o.active = true;
+  if (box) { const r = el.getBoundingClientRect(); o.box = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }
+  return o;
 }
+/** What the agent needs to know after acting, without a second look. */
+function uiState() {
+  const sel = [...S.sel].slice(0, 20).map((id) => { const f = findClip(id); return f ? { id, name: clipName(f.clip), track: f.track.id, start: f.clip.start, end: f.clip.end } : { id }; });
+  return {
+    frame: S.frame, project: S.sum?.name || null, playhead: +S.t.toFixed(3), duration: +dur().toFixed(3), playing: S.playing,
+    selection: sel, undo: S.undo || null, redo: S.redo || null, agent_busy: S.agentBusy,
+    tracks: (S.sum?.tracks || []).map((t) => ({ id: t.id, name: t.name, kind: t.kind, clips: t.clips.length, ...(t.muted && { muted: true }), ...(t.locked && { locked: true }), ...(t.hidden && { hidden: true }) })),
+  };
+}
+/** Optional narrowing: `within` a control id, `match` text in id or label,
+    `ids` exact ids, `limit`, `boxes: false` to leave out coordinates. */
+function snapshot({ within, match, ids, limit = 220, boxes = true } = {}) {
+  const root = within ? mustFind(within) : document;
+  const want = match && String(match).toLowerCase(), set = Array.isArray(ids) && new Set(ids);
+  const all = $$("[data-cm]", root).filter((el) => (!set || set.has(el.dataset.cm)) && (!want || (el.dataset.cm + " " + labelOf(el)).toLowerCase().includes(want)) && visible(el));
+  const controls = all.slice(0, limit).map((el) => describe(el, boxes));
+  const more = all.length - controls.length;
+  return { viewport: [innerWidth, innerHeight], ...uiState(), controls, ...(more > 0 && { more }), summary: `${S.frame} frame, ${controls.length} controls${more > 0 ? ` (${more} more; narrow with within or match)` : " visible"}` };
+}
+/** Wait for the edits this command started, so the reply shows their result.
+    Bounded: a render or an import must not hold the agent. */
+async function settle(before, cap = 1200) {
+  const end = performance.now() + cap;
+  while (performance.now() < end) {
+    const waitingForEvent = flight.made > before.made && flight.events === before.events && performance.now() < before.at + 60;
+    if (!flight.n && !loading && !waitingForEvent) return true;
+    await sleep(4);
+  }
+  return false;
+}
+const circled = (el) => { const c = center(el); trace(c.x, c.y, () => drawCircle(c.r)); return c; };
 
 const UI = {
-  async navigate({ frame }) {
-    const tabs = $$(`[data-frame="${frame}"]`).filter(visible);
-    const tab = tabs[0];
-    if (tab) { const c = center(tab); await moveNib(c.x, c.y); drawCircle(c.r); press(); }
+  navigate({ frame }) {
+    const tab = $$(`[data-frame="${CSS.escape(String(frame))}"]`).find((b) => b.tagName === "BUTTON" && visible(b));
+    if (tab) circled(tab);
     setFrame(frame);
-    return { frame, summary: `opened ${frame}` };
+    const panel = $(`[data-panel="${CSS.escape(S.frame)}"]`);
+    return { frame: S.frame, ...(panel && visible(panel) && { controls: $$("[data-cm]", panel).filter(visible).slice(0, 80).map((el) => describe(el, false)) }), summary: `opened ${S.frame}` };
   },
-  async snapshot() { return snapshot(); },
-  async click({ target }) {
-    const el = findTarget(target); if (!el) throw new Error(`no control '${target}' on screen. Call ui_snapshot for ids.`);
-    revealFor(el); await sleep(30);
-    const c = center(el); await moveNib(c.x, c.y); drawCircle(c.r); press();
-    el.focus?.({ preventScroll: true });
-    if (el.matches("input[type=checkbox]")) { el.click(); } else el.click();
-    return { clicked: el.dataset.cm || labelOf(el), summary: `clicked ${el.dataset.cm || labelOf(el)}` };
+  snapshot(args) { return snapshot(args); },
+  click({ target }) {
+    const el = mustFind(target); revealFor(el);
+    const c = circled(el); el.focus?.({ preventScroll: true });
+    if (el.disabled) throw new Error(`'${nameOf(el)}' is disabled right now${el.title ? `: ${el.title}` : "."}`);
+    // Real pointer events first: the timeline selects on press, not on click.
+    const opts = { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y, pointerId: 7, pointerType: "mouse", button: 0, isPrimary: true };
+    el.dispatchEvent(new PointerEvent("pointerdown", { ...opts, buttons: 1 })); el.dispatchEvent(new PointerEvent("pointerup", opts));
+    el.click();
+    return { clicked: nameOf(el), summary: `clicked ${nameOf(el)}` };
   },
-  async type({ target, text, submit }) {
-    const el = findTarget(target); if (!el || !("value" in el)) throw new Error(`no text field '${target}'. Call ui_snapshot for ids.`);
-    revealFor(el); const c = center(el); await moveNib(c.x, c.y); press(); el.focus();
-    el.value = "";
+  type({ target, text, submit }) {
+    const el = mustFind(target); if (!("value" in el) || el.tagName === "BUTTON") throw new Error(`'${target}' is not a text field. Call ui_snapshot for ids.`);
+    revealFor(el); circled(el); el.focus({ preventScroll: true });
     const str = String(text ?? "");
-    const per = reduced ? 0 : clamp(900 / Math.max(1, str.length), 4, 28);
-    for (const ch of str) { el.value += ch; el.dispatchEvent(new Event("input", { bubbles: true })); if (per) await sleep(per); }
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (el.tagName === "SELECT") {
+      const o = [...el.options].find((o) => o.value === str) || [...el.options].find((o) => o.text.toLowerCase() === str.toLowerCase());
+      if (!o) throw new Error(`'${target}' has no option '${str}'. Options: ${[...el.options].map((o) => o.value || o.text).join(", ")}`);
+      el.value = o.value;
+    } else el.value = str;
+    el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
     if (submit) { const form = el.closest("form"); if (form) form.requestSubmit(); else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }
-    return { typed: str.length, summary: `typed into ${el.dataset.cm || labelOf(el)}` };
+    return { typed: str.length, value: el.value, summary: `typed into ${nameOf(el)}` };
   },
-  async drag({ target, dx = 0, dy = 0 }) {
-    const el = findTarget(target); if (!el) throw new Error(`no control '${target}'.`);
-    revealFor(el); const c = center(el); await moveNib(c.x, c.y); press();
-    const opts = (x, y) => ({ bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, pointerType: "mouse", button: 0, buttons: 1, isPrimary: true });
-    el.dispatchEvent(new PointerEvent("pointerdown", opts(c.x, c.y)));
-    const steps = reduced ? 1 : 18;
-    for (let i = 1; i <= steps; i++) {
-      const x = c.x + (dx * i) / steps, y = c.y + (dy * i) / steps;
-      placeNib(x, y);
-      el.dispatchEvent(new PointerEvent("pointermove", opts(x, y)));
-      if (steps > 1) await sleep(16);
+  drag({ target, dx = 0, dy = 0 }) {
+    const el = mustFind(target); revealFor(el); const c = center(el);
+    trace(c.x, c.y);
+    trace(c.x + dx, c.y + dy, () => drawArrow(c.x, c.y, c.x + dx, c.y + dy));
+    if (el.matches("input[type=range]")) {
+      // Synthetic pointers don't move a native slider: set the value they would reach.
+      const min = +el.min || 0, max = el.max === "" ? 100 : +el.max, step = +el.step || 1;
+      const v = clamp(+el.value + (dx / Math.max(1, c.r.width)) * (max - min), min, max);
+      el.value = min + Math.round((v - min) / step) * step;
+      el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+      return { value: +el.value, summary: `set ${nameOf(el)} to ${el.value}` };
     }
-    el.dispatchEvent(new PointerEvent("pointerup", opts(c.x + dx, c.y + dy)));
-    drawArrow(c.x, c.y, c.x + dx, c.y + dy);
-    return { summary: `dragged ${el.dataset.cm || labelOf(el)} by ${dx},${dy}` };
+    const opts = (x, y, buttons = 1) => ({ bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, pointerType: "mouse", button: 0, buttons, isPrimary: true });
+    el.dispatchEvent(new PointerEvent("pointerdown", opts(c.x, c.y)));
+    for (const k of [0.3, 0.7, 1]) el.dispatchEvent(new PointerEvent("pointermove", opts(c.x + dx * k, c.y + dy * k)));
+    el.dispatchEvent(new PointerEvent("pointerup", opts(c.x + dx, c.y + dy, 0)));
+    return { summary: `dragged ${nameOf(el)} by ${dx},${dy}` };
   },
-  async scroll({ target, dy = 300 }) {
-    const el = target ? findTarget(target) : $("#work");
-    const box = el?.closest(".work, .log, .tl-scroll, .panel") || el || document.scrollingElement;
-    const c = center(box); await moveNib(c.x, c.y, 250);
-    box.scrollBy({ top: dy, behavior: reduced ? "auto" : "smooth" });
-    return { summary: `scrolled ${dy}px` };
+  scroll({ target, dy = 300 }) {
+    const el = target ? mustFind(target) : $("#work");
+    const box = el.closest(".work, .log, .tl-scroll, .panel") || el;
+    const c = center(box); trace(c.x, c.y);
+    box.scrollBy({ top: dy, behavior: "instant" });
+    return { scroll: Math.round(box.scrollTop), summary: `scrolled ${dy}px` };
   },
-  async key({ key }) {
-    const parts = String(key).toLowerCase().split("+"); const k = parts.pop();
-    const map = { space: " ", del: "Delete", delete: "Delete", backspace: "Backspace", left: "ArrowLeft", right: "ArrowRight", home: "Home", end: "End", esc: "Escape", escape: "Escape", enter: "Enter" };
-    const ev = new KeyboardEvent("keydown", { key: map[k] || k, ctrlKey: parts.includes("ctrl"), metaKey: parts.includes("cmd") || parts.includes("meta"), shiftKey: parts.includes("shift"), altKey: parts.includes("alt"), bubbles: true });
-    (document.activeElement && document.activeElement !== document.body ? document.activeElement : document).dispatchEvent(ev);
-    say(key.toUpperCase(), 1200);
+  key({ key }) {
+    const parts = String(key).toLowerCase().split("+"); const k = parts.pop() || "+";
+    const map = { space: " ", del: "Delete", delete: "Delete", backspace: "Backspace", left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown", home: "Home", end: "End", esc: "Escape", escape: "Escape", enter: "Enter", tab: "Tab" };
+    const shift = parts.includes("shift");
+    const ev = new KeyboardEvent("keydown", { key: map[k] || (shift ? k.toUpperCase() : k), ctrlKey: parts.includes("ctrl"), metaKey: parts.includes("cmd") || parts.includes("meta"), shiftKey: shift, altKey: parts.includes("alt"), bubbles: true, cancelable: true });
+    (document.activeElement || document.body).dispatchEvent(ev);
+    say(String(key).toUpperCase(), 1200);
     return { summary: `pressed ${key}` };
   },
-  async point({ target, note }) {
-    const el = findTarget(target); if (!el) throw new Error(`no control '${target}'.`);
-    revealFor(el); const c = center(el); await moveNib(c.x, c.y); drawCircle(c.r);
+  point({ target, note }) {
+    const el = mustFind(target); revealFor(el); circled(el);
     el.classList.add("agent-focus"); setTimeout(() => el.classList.remove("agent-focus"), 2600);
     if (note) say(note);
-    return { summary: `pointed at ${el.dataset.cm || labelOf(el)}` };
+    return { summary: `pointed at ${nameOf(el)}` };
   },
-  async seek({ time }) {
+  seek({ time }) {
     const t = typeof time === "string" && time.includes("/") ? parseRat(time) : +time;
-    const sc = $("#tlScroll");
-    if (visible(sc)) { const r = sc.getBoundingClientRect(); const x = r.left + t * S.pps - sc.scrollLeft; if (x < r.left || x > r.right) sc.scrollLeft = t * S.pps - r.width / 2; await moveNib(r.left + t * S.pps - sc.scrollLeft, r.top + 14); press(); }
+    if (!Number.isFinite(t)) throw new Error("give 'time' in seconds, e.g. 2.5");
     seek(t);
-    return { playhead: S.t, summary: `playhead at ${tc(S.t)}` };
+    const sc = $("#tlScroll");
+    if (visible(sc)) { const r = sc.getBoundingClientRect(); let x = S.t * S.pps - sc.scrollLeft; if (x < 0 || x > r.width) { sc.scrollLeft = S.t * S.pps - r.width / 2; x = S.t * S.pps - sc.scrollLeft; } trace(r.left + x, r.top + 14); }
+    return { summary: `playhead at ${tc(S.t)}` };
   },
-  async say({ text }) { say(text, clamp(String(text).length * 70, 2500, 9000)); return { summary: "said" }; },
+  say({ text }) { say(text, clamp(String(text).length * 70, 2500, 9000)); return { summary: "said" }; },
 };
-function press() { nib.classList.add("press"); setTimeout(() => nib.classList.remove("press"), 160); }
 
 async function execUi(ev) {
   const fn = UI[ev.action];
+  const before = { made: flight.made, events: flight.events, at: performance.now() };
+  flight.error = null;
   let result;
   try {
     if (!fn) throw new Error(`unknown ui action '${ev.action}'`);
-    result = await fn(ev.args || {});
+    result = fn(ev.args || {});
+    if (ev.action !== "snapshot") {
+      const done = flight.made > before.made || loading ? await settle(before) : true;
+      if (flight.error) throw new Error(flight.error);
+      result = { ...result, state: uiState(), ...(!done && { pending: "still working; the editor will update when it finishes" }) };
+    }
   } catch (e) { result = { error: e.message }; }
-  hideNib(S.agentBusy ? 6000 : 2500);
   api("/api/ui/result", { id: ev.id, result }).catch(() => {});
 }
 
