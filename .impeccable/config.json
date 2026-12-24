@@ -19,6 +19,24 @@
         ],
         "createdAt": "2026-12-24T14:17:01.380Z",
         "reason": "Claude: #marquee is the timeline's drag-to-select box (app.js marquee()), hidden until dragging; nothing auto-scrolls"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-12-24T14:34:30.791Z",
+        "reason": "Claude: the one match is the demo's drop shadow, 30px down and darker than the teal hero it falls on; not a glow"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "site/404.html"
+        ],
+        "createdAt": "2026-12-24T14:34:31.273Z",
+        "reason": "Claude: the one match is the demo's drop shadow, 30px down and darker than the teal hero it falls on; not a glow"
       }
     ]
   }
