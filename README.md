@@ -161,7 +161,7 @@ flowchart LR
 
 <img src="docs/media/editor.jpg" width="100%" alt="The RustCut editor: media on the left, a breaking wave in the player, the Director chat on the right, and a surf-trip edit on the timeline.">
 
-Media on the left, player in the middle, Director on the right, timeline along the bottom. If you've edited video before, your hands already know it. It fits tablets and phones too.
+Media on the left, player in the middle, Director on the right, timeline along the bottom. If you've edited video before, your hands already know it. The layout also adapts to small windows. For now RustCut runs on your computer only: there's no phone app or online version yet.
 
 | Key | Does | Key | Does |
 | :---: | --- | :---: | --- |
