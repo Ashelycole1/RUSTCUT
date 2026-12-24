@@ -6,7 +6,7 @@
 - **A new editor:** media, player, inspector and Director chat around a full-width timeline, with a command palette, trim-to-playhead, a blade, ripple and in/out marks. It works on phones and tablets.
 - **Undo a whole Director turn** with one click. It stops exactly where the turn began, and never touches your earlier edits.
 - **"Not saved" shows in the top bar** while saving fails, and clears once it works again.
-- **Faster pictures:** previews, contact sheets and exports reuse what has already been rendered, and long exports render in pieces side by side.
+- **Faster pictures:** previews, contact sheets and exports reuse what has already been rendered, and long exports render in pieces side by side. On a 2016 laptop a new frame takes 131 ms (was 905), a 36-shot contact sheet 1.5 s (was 8.1), and anything already rendered about 1 ms.
 - Timeline clips show filmstrips and waveforms.
 - A new website, in `site/`.
 - **Agent edits no longer wait:** adding, changing or undoing a clip over MCP takes under 1 ms. It took about 420 ms with no editor open, and 6 to 9 ms with one.
@@ -17,6 +17,8 @@
 - `rustcut bench` times the calls an agent makes.
 - Proxies are made for footage without a single cut. Before, that failed and editing used the full-size file.
 - Photos get thumbnails again.
+- Cutting to the beat no longer fails when the last beat runs past the end of the song.
+- Building filmstrips no longer holds up the preview.
 - Edits are saved in the background. If saving fails, every tool answer says so, and it keeps trying.
 
 ## 1.0.0 (2026-12-16)

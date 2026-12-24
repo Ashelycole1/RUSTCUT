@@ -12,9 +12,9 @@ then reviews its own edit and fixes what fails, while you watch its marker move 
 ![rust](https://img.shields.io/badge/rust-stable-3b3a38)
 ![MCP](https://img.shields.io/badge/MCP-87%20tools-f2552c)
 
-<img src="docs/media/agent-drives-editor.gif" width="860" alt="The AI agent driving the RustCut editor: it opens the storyboard, circles shot 3 with a note, drags the zoom slider, moves the playhead, types into the director box and opens the critic.">
+<img src="docs/media/editor.jpg" width="860" alt="The RustCut editor: media on the left, a breaking wave in the player, the Director chat on the right, and a surf-trip edit on the timeline.">
 
-<sub>Recorded in Chrome: an agent calling <code>ui_navigate</code>, <code>ui_point</code>, <code>ui_drag</code>, <code>ui_seek</code>, <code>ui_type</code> and <code>ui_click</code>. Red marks are always the AI; teal is you.</sub>
+<sub>A real edit made through the Director chat. Red marks are always the AI; teal is you. Footage: <a href="site/media/SOURCES.md">Pexels</a>.</sub>
 
 </div>
 
@@ -89,8 +89,6 @@ The key is optional. Everything except the in-app director works without it.
 | **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
 | **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
 | **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |
-
-<img src="docs/media/editor.jpg" width="100%" alt="The RustCut editor on desktop: frame rail, storyboard with numbered shots, program monitor, timeline with titles, numbered main-track shots and music, and the director console.">
 
 ## The editor
 

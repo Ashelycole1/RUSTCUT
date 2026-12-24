@@ -168,8 +168,7 @@
         <div><dt>Attach a half-formed idea</dt><dd>“Something funny for the shop’s opening, 20 seconds.” It writes a plan and a shot list first, so you can change its mind before it touches a clip.</dd></div>
         <div><dt>Use the model you like</dt><dd>Claude, OpenAI, Gemini, OpenRouter and others with your own key, or a local Ollama model with no key at all.</dd></div>
       </dl>
-      <!-- Screenshot: replace the div with <img src="media/chat.jpg" width="640" height="960" alt="..." loading="lazy" decoding="async"> -->
-      <figure class="shot shot-chat" data-shot="chat"><div class="ph-shot"><svg aria-hidden="true"><use href="#mark"/></svg></div></figure>
+      <figure class="shot shot-chat" data-shot="chat"><img src="media/shot-chat.0a02a176.webp" width="900" height="1726" alt="The Director chat in RustCut: a message with two clips and a song attached and the Director’s replies as it works." loading="lazy" decoding="async"><figcaption>The real editor, with an example conversation.</figcaption></figure>
     </div>
   </div>
 </section>
@@ -249,8 +248,7 @@
     <h2 id="h-pro">Then take the wheel</h2>
     <p class="pro-lede">Asking is quick. Some cuts you want to feel. Underneath the Director is a full multi-track editor, with the shortcuts your hands already know.</p>
   </div>
-  <!-- Screenshot: replace the div with <img src="media/editor.jpg" width="1440" height="900" alt="..." loading="lazy" decoding="async"> -->
-  <figure class="shot shot-editor" data-shot="editor"><div class="ph-shot"><svg aria-hidden="true"><use href="#mark"/></svg></div></figure>
+  <figure class="shot shot-editor" data-shot="editor"><img src="media/shot-editor.3d09aa02.webp" width="2160" height="1350" alt="The RustCut editor with a surf-trip edit: media on the left, a breaking wave in the player, the Director chat on the right, and six clips over a music track on the timeline." loading="lazy" decoding="async"></figure>
   <div class="wrap pro-body">
     <ul class="can" aria-label="What the editor can do">
       <li><b>Cut</b> split, trim, ripple, roll, slip, slide</li>
@@ -278,17 +276,14 @@
       </dl>
     </div>
     <div class="pair">
-      <!-- Screenshot: <img src="media/inspector.jpg" width="760" height="950" ...> -->
-      <figure class="shot shot-inspector" data-shot="inspector"><div class="ph-shot"><svg aria-hidden="true"><use href="#mark"/></svg></div><figcaption>Set it with a slider, or type the exact number.</figcaption></figure>
-      <!-- Screenshot: <img src="media/phone.jpg" width="390" height="844" ...> -->
-      <figure class="shot shot-phone" data-shot="phone"><div class="ph-shot"><svg aria-hidden="true"><use href="#mark"/></svg></div><figcaption>The editor also fits narrow windows and small screens.</figcaption></figure>
+      <figure class="shot shot-inspector" data-shot="inspector"><img src="media/shot-inspector.d9e9179e.webp" width="900" height="1144" alt="The inspector for one clip, with scale, position, rotation, alignment and opacity controls." loading="lazy" decoding="async"><figcaption>Set it with a slider, or type the exact number.</figcaption></figure>
+      <figure class="shot shot-phone" data-shot="phone"><img src="media/shot-phone.dba2289d.webp" width="860" height="1862" alt="RustCut on a phone-sized screen, with the player above the timeline." loading="lazy" decoding="async"><figcaption>The editor also fits narrow windows and small screens.</figcaption></figure>
     </div>
   </div>
 </section>
 
 <!-- ============ measured speed: hidden until real results are filled in ============ -->
-<!-- To publish: fill the cells between the BENCH markers with measured results, then delete the hidden attribute. -->
-<section class="bench" id="speed" aria-labelledby="h-bench" hidden>
+<section class="bench" id="speed" aria-labelledby="h-bench">
   <div class="wrap">
     <h2 id="h-bench">Faster where you wait</h2>
     <table>
@@ -296,11 +291,18 @@
       <thead><tr><th scope="col">Action</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
       <tbody>
         <!-- BENCH -->
-        <tr><th scope="row"></th><td></td><td></td></tr>
+        <tr><th scope="row">An agent adds a clip</th><td>421</td><td>0.25</td></tr>
+        <tr><th scope="row">An agent undoes a step</th><td>422</td><td>0.22</td></tr>
+        <tr><th scope="row">Look at a frame again</th><td>714</td><td>0.8</td></tr>
+        <tr><th scope="row">Look at a new frame</th><td>905</td><td>131</td></tr>
+        <tr><th scope="row">Import four clips</th><td>10,525</td><td>1,609</td></tr>
+        <tr><th scope="row">Contact sheet of 36 shots</th><td>8,131</td><td>1,493</td></tr>
+        <tr><th scope="row">First 10-second preview</th><td>7,245</td><td>5,050</td></tr>
+        <tr><th scope="row">The same preview again</th><td>6,698</td><td>1.4</td></tr>
         <!-- /BENCH -->
       </tbody>
     </table>
-    <p><!-- BENCH: machine, footage and method --></p>
+    <p>Median times on a 2016 laptop (Intel Core i5-6300U, 8 GB, built-in graphics), for an agent working over MCP with four 1080p clips and a 200-cut timeline. Before is version 1.0; after is this version. New pictures still have to be rendered, so they gain the least. Run <code>rustcut bench</code> to time your own machine.</p>
   </div>
 </section>
 
