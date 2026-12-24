@@ -177,6 +177,112 @@ fn batch_rolls_back_on_failure() {
     assert_eq!(p, before);
 }
 
+/// Every kind of operation in one failing batch, with nested batches that
+/// succeed and that fail: the project must come back exactly, order included.
+#[test]
+fn a_failed_batch_restores_everything_it_touched() {
+    let mut p = base_project();
+    let mk = |id: &str| Marker {
+        id: id.into(),
+        time: Rational::from_secs(1),
+        label: id.into(),
+        color: None,
+    };
+    for id in ["m1", "m2", "m3"] {
+        Operation::AddMarker { marker: mk(id) }
+            .apply(&mut p)
+            .unwrap();
+    }
+    let cap = |id: &str| CaptionTrack {
+        id: id.into(),
+        name: id.into(),
+        words: vec![],
+        style: CaptionStyle::default(),
+        hidden: false,
+    };
+    for id in ["c1", "c2"] {
+        Operation::SetCaptions { captions: cap(id) }
+            .apply(&mut p)
+            .unwrap();
+    }
+    let before = p.clone();
+    let mut renamed = p.assets["a0"].clone();
+    renamed.name = "renamed".into();
+    let mut extra = renamed.clone();
+    extra.id = "extra".into();
+    let clip = p.tracks[0].clips[0].id.clone();
+    let settings = Settings::preset(Aspect::Vertical);
+    let bad = Operation::RemoveClip {
+        clip_id: "nope".into(),
+    };
+    let work = vec![
+        Operation::UpdateAsset { asset: renamed },
+        Operation::AddAsset { asset: extra },
+        Operation::RemoveMarker {
+            marker_id: "m1".into(),
+        },
+        Operation::RemoveCaptions {
+            captions_id: "c1".into(),
+        },
+        Operation::SetSettings { settings },
+        Operation::SetPlan {
+            plan: Some("x".into()),
+        },
+        Operation::SetName { name: "x".into() },
+        Operation::SetMetadata {
+            key: "k".into(),
+            value: Some("v".into()),
+        },
+        Operation::RemoveClip { clip_id: clip },
+        Operation::RemoveTrack {
+            track_id: p.tracks[1].id.clone(),
+        },
+    ];
+    let batch = |ops: Vec<Operation>| Operation::Batch {
+        label: "b".into(),
+        ops,
+    };
+    let fail_flat = batch([work.clone(), vec![bad.clone()]].concat());
+    let fail_after = batch(vec![batch(work.clone()), bad.clone()]);
+    let fail_inside = batch(vec![batch([work.clone(), vec![bad]].concat())]);
+    for op in [fail_flat, fail_after, fail_inside] {
+        assert!(op.apply(&mut p).is_err());
+        assert_eq!(p, before);
+    }
+    let inv = batch(work).apply(&mut p).unwrap();
+    assert_ne!(p, before);
+    inv.apply(&mut p).unwrap();
+    assert_eq!(p.assets, before.assets);
+    assert_eq!(p.tracks, before.tracks);
+}
+
+#[test]
+fn ripple_insert_inside_a_clip_splits_it_and_pushes_the_rest() {
+    let p = base_project();
+    let main = p.tracks[0].id.clone();
+    for at in [1.0, 2.5, 5.5] {
+        let c = Clip::media("a1", Rational::ZERO, r(at), Rational::from_secs(2));
+        let id = c.id.clone();
+        let mut q = p.clone();
+        let inv = edit::ripple_insert(&p, &main, c)
+            .and_then(|op| op.apply(&mut q))
+            .unwrap();
+        assert!(no_overlaps(&q));
+        assert_eq!(q.tracks[0].clips.len(), 5);
+        assert_eq!(q.tracks[0].end(), Rational::from_secs(14), "insert at {at}");
+        assert!(q.clip(&id).is_some());
+        inv.apply(&mut q).unwrap();
+        assert_eq!(q, p);
+    }
+    let mut locked = p.clone();
+    locked.tracks[0].locked = true;
+    let c = Clip::media("a1", Rational::ZERO, r(1.0), Rational::from_secs(2));
+    assert_eq!(
+        edit::ripple_insert(&locked, &main, c).unwrap_err(),
+        OpError::Locked(main)
+    );
+}
+
 #[test]
 fn save_load_roundtrip_identical_hash() {
     let p = base_project();
@@ -186,6 +292,42 @@ fn save_load_roundtrip_identical_hash() {
     save(&p, &f).unwrap();
     let q = load(&f).unwrap();
     assert_eq!(p.content_hash(), q.content_hash());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn hash_ignores_map_insertion_order_and_sees_every_change() {
+    let mut a = base_project();
+    let mut b = a.clone();
+    for (k, v) in [("x", "1"), ("y", "2"), ("z", "3")] {
+        a.metadata.insert(k.into(), v.into());
+    }
+    for (k, v) in [("z", "3"), ("x", "1"), ("y", "2")] {
+        b.metadata.insert(k.into(), v.into());
+    }
+    let an = |p: &mut Project, s: &str| {
+        let v = serde_json::from_str(s).unwrap();
+        p.assets
+            .get_mut("a0")
+            .unwrap()
+            .analysis
+            .insert("k".into(), v);
+    };
+    an(&mut a, r#"{"one":1,"two":[2.5]}"#);
+    an(&mut b, r#"{"two":[2.5],"one":1}"#);
+    assert_eq!(a.content_hash(), b.content_hash());
+    b.tracks[0].clips[0].opacity = 0.5;
+    assert_ne!(a.content_hash(), b.content_hash());
+}
+
+#[test]
+fn loads_the_indented_files_older_versions_wrote() {
+    let p = base_project();
+    let dir = std::env::temp_dir().join(format!("cm-test-old-{}", p.id));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("p.cinemind.json");
+    std::fs::write(&f, serde_json::to_string_pretty(&p).unwrap()).unwrap();
+    assert_eq!(load(&f).unwrap(), p);
     let _ = std::fs::remove_dir_all(dir);
 }
 

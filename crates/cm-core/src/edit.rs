@@ -3,14 +3,14 @@
 //! here mutates state directly.
 
 use crate::model::*;
-use crate::ops::{OpError, OpResult, Operation};
+use crate::ops::{validate_clip, OpError, OpResult, Operation};
 use crate::time::Rational;
 
-fn clip_and_track(p: &Project, clip_id: &str) -> OpResult<(Track, Clip)> {
+fn clip_and_track<'a>(p: &'a Project, clip_id: &str) -> OpResult<(&'a Track, &'a Clip)> {
     let (ti, ci) = p
         .find_clip(clip_id)
         .ok_or_else(|| OpError::NoClip(clip_id.into()))?;
-    Ok((p.tracks[ti].clone(), p.tracks[ti].clips[ci].clone()))
+    Ok((&p.tracks[ti], &p.tracks[ti].clips[ci]))
 }
 
 /// Split a clip at timeline time `at` into two adjacent clips. Returns the op
@@ -74,10 +74,9 @@ pub fn split(p: &Project, clip_id: &str, at: Rational) -> OpResult<(Operation, I
     ))
 }
 
-/// Shift every clip on `track` starting at or after `from` by `delta`.
-fn shift_after(track: &Track, from: Rational, delta: Rational, skip: &str) -> Vec<Operation> {
-    let mut clips: Vec<&Clip> = track
-        .clips
+/// Shift every clip of a track starting at or after `from` by `delta`.
+fn shift_after(clips: &[Clip], from: Rational, delta: Rational, skip: &str) -> Vec<Operation> {
+    let mut clips: Vec<&Clip> = clips
         .iter()
         .filter(|c| c.id != skip && c.start >= from)
         .collect();
@@ -103,7 +102,7 @@ pub fn ripple_delete(p: &Project, clip_id: &str) -> OpResult<Operation> {
     let mut ops = vec![Operation::RemoveClip {
         clip_id: c.id.clone(),
     }];
-    ops.extend(shift_after(&t, c.end(), -c.duration, &c.id));
+    ops.extend(shift_after(&t.clips, c.end(), -c.duration, &c.id));
     Ok(Operation::Batch {
         label: "ripple delete".into(),
         ops,
@@ -114,8 +113,7 @@ pub fn ripple_delete(p: &Project, clip_id: &str) -> OpResult<Operation> {
 pub fn ripple_insert(p: &Project, track_id: &str, clip: Clip) -> OpResult<Operation> {
     let t = p
         .track(track_id)
-        .ok_or_else(|| OpError::NoTrack(track_id.into()))?
-        .clone();
+        .ok_or_else(|| OpError::NoTrack(track_id.into()))?;
     let mut ops = vec![];
     let mut clip = clip;
     // If inserting inside an existing clip, split it first.
@@ -124,14 +122,34 @@ pub fn ripple_insert(p: &Project, track_id: &str, clip: Clip) -> OpResult<Operat
         .iter()
         .find(|c| c.start < clip.start && c.end() > clip.start)
     {
-        let (split_op, _) = split(p, &inside.id, clip.start)?;
-        let mut p2 = p.clone();
-        split_op.apply(&mut p2)?;
-        let t2 = p2.track(track_id).unwrap().clone();
-        ops.push(split_op);
-        ops.extend(shift_after(&t2, clip.start, clip.duration, &clip.id));
+        let (split_op, right_id) = split(p, &inside.id, clip.start)?;
+        // Only the new right half can move: the left one starts before the cut.
+        if let Operation::Batch { ops: halves, .. } = &split_op {
+            for half in halves {
+                if let Operation::UpdateClip { clip: h } | Operation::InsertClip { clip: h, .. } =
+                    half
+                {
+                    validate_clip(p, h)?;
+                    if t.locked {
+                        return Err(OpError::Locked(t.id.clone()));
+                    }
+                }
+            }
+            let mut after: Vec<Clip> = t
+                .clips
+                .iter()
+                .filter(|c| c.start >= clip.start)
+                .cloned()
+                .collect();
+            after.extend(halves.iter().filter_map(|o| match o {
+                Operation::InsertClip { clip, .. } if clip.id == right_id => Some(clip.clone()),
+                _ => None,
+            }));
+            ops.extend(shift_after(&after, clip.start, clip.duration, &clip.id));
+        }
+        ops.insert(0, split_op);
     } else {
-        ops.extend(shift_after(&t, clip.start, clip.duration, &clip.id));
+        ops.extend(shift_after(&t.clips, clip.start, clip.duration, &clip.id));
     }
     clip.start = clip.start.max(Rational::ZERO);
     ops.push(Operation::InsertClip {
@@ -197,7 +215,7 @@ pub fn trim_start(
     if ripple {
         n.start = c.start;
         ops.push(Operation::UpdateClip { clip: n });
-        ops.extend(shift_after(&t, c.end(), -delta, &c.id));
+        ops.extend(shift_after(&t.clips, c.end(), -delta, &c.id));
     } else {
         n.start = c.start + delta;
         ops.push(Operation::UpdateClip { clip: n });
@@ -222,12 +240,12 @@ pub fn trim_end(p: &Project, clip_id: &str, delta: Rational, ripple: bool) -> Op
     let mut ops = vec![];
     if ripple && delta.is_negative() {
         // Extending: push later clips first.
-        ops.extend(shift_after(&t, c.end(), -delta, &c.id));
+        ops.extend(shift_after(&t.clips, c.end(), -delta, &c.id));
         ops.push(Operation::UpdateClip { clip: n });
     } else {
         ops.push(Operation::UpdateClip { clip: n });
         if ripple {
-            ops.extend(shift_after(&t, c.end(), -delta, &c.id));
+            ops.extend(shift_after(&t.clips, c.end(), -delta, &c.id));
         }
     }
     Ok(Operation::Batch {
@@ -244,8 +262,7 @@ pub fn roll(p: &Project, left_id: &str, delta: Rational) -> OpResult<Operation> 
         .clips
         .iter()
         .find(|c| c.start == l.end())
-        .ok_or_else(|| OpError::Invalid("roll needs a clip directly after this one".into()))?
-        .clone();
+        .ok_or_else(|| OpError::Invalid("roll needs a clip directly after this one".into()))?;
     let delta = delta.snap_to_frame(p.settings.fps);
     let mut nl = l.clone();
     nl.duration = l.duration + delta;
@@ -302,8 +319,8 @@ pub fn slip(p: &Project, clip_id: &str, delta: Rational) -> OpResult<Operation> 
 pub fn slide(p: &Project, clip_id: &str, delta: Rational) -> OpResult<Operation> {
     let (t, c) = clip_and_track(p, clip_id)?;
     let delta = delta.snap_to_frame(p.settings.fps);
-    let prev = t.clips.iter().find(|x| x.end() == c.start).cloned();
-    let next = t.clips.iter().find(|x| x.start == c.end()).cloned();
+    let prev = t.clips.iter().find(|x| x.end() == c.start);
+    let next = t.clips.iter().find(|x| x.start == c.end());
     let prev_op = prev.map(|prev| {
         let mut np = prev.clone();
         np.duration = prev.duration + delta;
@@ -365,11 +382,11 @@ pub fn set_speed(p: &Project, clip_id: &str, speed: f64, ripple: bool) -> OpResu
     let mut ops = vec![];
     if ripple {
         if delta.is_positive() {
-            ops.extend(shift_after(&t, c.end(), delta, &c.id));
+            ops.extend(shift_after(&t.clips, c.end(), delta, &c.id));
             ops.push(Operation::UpdateClip { clip: n });
         } else {
             ops.push(Operation::UpdateClip { clip: n });
-            ops.extend(shift_after(&t, c.end(), delta, &c.id));
+            ops.extend(shift_after(&t.clips, c.end(), delta, &c.id));
         }
     } else {
         ops.push(Operation::UpdateClip { clip: n });
@@ -401,10 +418,46 @@ pub fn close_gaps(p: &Project, track_id: &str) -> OpResult<Operation> {
     })
 }
 
+fn without_analysis(a: &Asset) -> Asset {
+    Asset {
+        id: a.id.clone(),
+        name: a.name.clone(),
+        kind: a.kind,
+        path: a.path.clone(),
+        duration: a.duration,
+        width: a.width,
+        height: a.height,
+        fps: a.fps,
+        has_audio: a.has_audio,
+        has_video: a.has_video,
+        proxy: None,
+        license: None,
+        analysis: Default::default(),
+    }
+}
+
 /// Remove time ranges (timeline times) from every unlocked track, rippling
 /// later material left. Used for silence and filler-word removal.
 pub fn remove_ranges(p: &Project, ranges: &[(Rational, Rational)]) -> OpResult<Operation> {
-    let mut work = p.clone();
+    // A scratch copy to plan on, without the assets' analysis (transcripts and
+    // shot scores), which can be far larger than the timeline.
+    let mut work = Project {
+        schema_version: p.schema_version,
+        id: p.id.clone(),
+        name: p.name.clone(),
+        settings: p.settings.clone(),
+        assets: p
+            .assets
+            .iter()
+            .map(|(k, a)| (k.clone(), without_analysis(a)))
+            .collect(),
+        tracks: p.tracks.clone(),
+        markers: vec![],
+        captions: p.captions.clone(),
+        plan: None,
+        brief: None,
+        metadata: Default::default(),
+    };
     let mut all = vec![];
     // Process from the end so earlier times stay valid.
     let mut rs: Vec<(Rational, Rational)> = ranges.iter().copied().filter(|(a, b)| b > a).collect();
@@ -421,29 +474,28 @@ pub fn remove_ranges(p: &Project, ranges: &[(Rational, Rational)]) -> OpResult<O
             }
             // Split clips that straddle a or b.
             for cut in [b, a] {
-                let tr = work.tracks[ti].clone();
-                if let Some(c) = tr.clips.iter().find(|c| c.start < cut && c.end() > cut) {
+                let inside = work.tracks[ti]
+                    .clips
+                    .iter()
+                    .find(|c| c.start < cut && c.end() > cut);
+                if let Some(c) = inside {
                     let (op, _) = split(&work, &c.id, cut)?;
                     op.apply(&mut work)?;
                     all.push(op);
                 }
             }
-            let tr = work.tracks[ti].clone();
-            let inside: Vec<Clip> = tr
+            let inside: Vec<Id> = work.tracks[ti]
                 .clips
                 .iter()
                 .filter(|c| c.start >= a && c.end() <= b)
-                .cloned()
+                .map(|c| c.id.clone())
                 .collect();
-            for c in inside {
-                let op = Operation::RemoveClip {
-                    clip_id: c.id.clone(),
-                };
+            for clip_id in inside {
+                let op = Operation::RemoveClip { clip_id };
                 op.apply(&mut work)?;
                 all.push(op);
             }
-            let tr = work.tracks[ti].clone();
-            for op in shift_after(&tr, b, a - b, "") {
+            for op in shift_after(&work.tracks[ti].clips, b, a - b, "") {
                 op.apply(&mut work)?;
                 all.push(op);
             }

@@ -149,7 +149,7 @@ fn check_compat(project: &Project, track: &Track, clip: &Clip) -> OpResult<()> {
     }
 }
 
-fn validate_clip(project: &Project, clip: &Clip) -> OpResult<()> {
+pub(crate) fn validate_clip(project: &Project, clip: &Clip) -> OpResult<()> {
     if !clip.duration.is_positive() {
         return Err(OpError::Invalid(format!(
             "clip '{}' duration must be > 0 (got {})",
@@ -227,10 +227,116 @@ fn check_overlap(track: &Track, clip: &Clip) -> OpResult<()> {
     Ok(())
 }
 
+/// What a batch can change, copied before it runs so a failure restores it
+/// exactly. Assets carry transcripts and shot scores, far more data than the
+/// edit itself, so they are put back from the inverse operations instead.
+#[derive(Default)]
+struct Before {
+    tracks: Option<Vec<Track>>,
+    captions: Option<Vec<CaptionTrack>>,
+    rest: Option<Rest>,
+}
+
+struct Rest {
+    settings: Settings,
+    markers: Vec<Marker>,
+    plan: Option<String>,
+    brief: Option<Brief>,
+    name: String,
+    metadata: std::collections::BTreeMap<String, String>,
+}
+
+impl Before {
+    fn of(p: &Project, ops: &[Operation], nested: bool) -> Self {
+        let mut b = Before::default();
+        if !nested {
+            b.copy(p, ops);
+        }
+        b
+    }
+
+    fn copy(&mut self, p: &Project, ops: &[Operation]) {
+        use Operation::*;
+        for op in ops {
+            match op {
+                AddAsset { .. } | RemoveAsset { .. } | UpdateAsset { .. } => {}
+                AddTrack { .. }
+                | RemoveTrack { .. }
+                | UpdateTrack { .. }
+                | InsertClip { .. }
+                | RemoveClip { .. }
+                | UpdateClip { .. }
+                | MoveClip { .. } => {
+                    self.tracks.get_or_insert_with(|| p.tracks.clone());
+                }
+                SetCaptions { .. } | RemoveCaptions { .. } => {
+                    self.captions.get_or_insert_with(|| p.captions.clone());
+                }
+                SetSettings { .. }
+                | SetPlan { .. }
+                | SetBrief { .. }
+                | SetName { .. }
+                | AddMarker { .. }
+                | RemoveMarker { .. }
+                | SetMetadata { .. } => {
+                    self.rest.get_or_insert_with(|| Rest {
+                        settings: p.settings.clone(),
+                        markers: p.markers.clone(),
+                        plan: p.plan.clone(),
+                        brief: p.brief.clone(),
+                        name: p.name.clone(),
+                        metadata: p.metadata.clone(),
+                    });
+                }
+                Batch { ops, .. } => self.copy(p, ops),
+            }
+        }
+    }
+
+    fn restore(self, p: &mut Project) {
+        if let Some(t) = self.tracks {
+            p.tracks = t;
+        }
+        if let Some(c) = self.captions {
+            p.captions = c;
+        }
+        if let Some(r) = self.rest {
+            p.settings = r.settings;
+            p.markers = r.markers;
+            p.plan = r.plan;
+            p.brief = r.brief;
+            p.name = r.name;
+            p.metadata = r.metadata;
+        }
+    }
+}
+
+/// Put assets back from the inverse of an operation that was applied. Always
+/// possible: the asset map has no order and no other state depends on it here.
+fn undo_assets(p: &mut Project, inverse: &Operation) {
+    match inverse {
+        Operation::RemoveAsset { asset_id } => {
+            p.assets.remove(asset_id);
+        }
+        Operation::AddAsset { asset } | Operation::UpdateAsset { asset } => {
+            p.assets.insert(asset.id.clone(), asset.clone());
+        }
+        // Inverses inside a batch are already in undo order.
+        Operation::Batch { ops, .. } => ops.iter().for_each(|o| undo_assets(p, o)),
+        _ => {}
+    }
+}
+
 impl Operation {
     /// Apply to `project`. On success returns the inverse operation. On error
     /// the project is unchanged (batches roll back).
     pub fn apply(&self, p: &mut Project) -> OpResult<Operation> {
+        self.apply_in(p, false)
+    }
+
+    /// `nested`: an enclosing batch puts everything but the assets back when
+    /// this fails, so an inner batch keeps no copy of its own.
+    fn apply_in(&self, p: &mut Project, nested: bool) -> OpResult<Operation> {
         use Operation::*;
         Ok(match self {
             AddAsset { asset } => {
@@ -310,15 +416,17 @@ impl Operation {
                         clip.id
                     )));
                 }
-                let pc = p.clone();
-                let t = p
-                    .track_mut(track_id)
+                let ti = p
+                    .tracks
+                    .iter()
+                    .position(|t| &t.id == track_id)
                     .ok_or_else(|| OpError::NoTrack(track_id.clone()))?;
-                if t.locked {
+                if p.tracks[ti].locked {
                     return Err(OpError::Locked(track_id.clone()));
                 }
-                check_compat(&pc, t, clip)?;
-                check_overlap(t, clip)?;
+                check_compat(p, &p.tracks[ti], clip)?;
+                check_overlap(&p.tracks[ti], clip)?;
+                let t = &mut p.tracks[ti];
                 t.clips.push(clip.clone());
                 t.sort();
                 RemoveClip {
@@ -346,8 +454,7 @@ impl Operation {
                 if p.tracks[ti].locked {
                     return Err(OpError::Locked(p.tracks[ti].id.clone()));
                 }
-                let pc = p.clone();
-                check_compat(&pc, &p.tracks[ti], clip)?;
+                check_compat(p, &p.tracks[ti], clip)?;
                 check_overlap(&p.tracks[ti], clip)?;
                 let prev = std::mem::replace(&mut p.tracks[ti].clips[ci], clip.clone());
                 p.tracks[ti].sort();
@@ -374,8 +481,7 @@ impl Operation {
                     return Err(OpError::Locked(track_id.clone()));
                 }
                 validate_clip(p, &clip)?;
-                let pc = p.clone();
-                check_compat(&pc, &p.tracks[dest], &clip)?;
+                check_compat(p, &p.tracks[dest], &clip)?;
                 check_overlap(&p.tracks[dest], &clip)?;
                 p.tracks[ti].clips.remove(ci);
                 p.tracks[dest].clips.push(clip);
@@ -462,13 +568,14 @@ impl Operation {
                 }
             }
             Batch { label, ops } => {
-                let snapshot = p.clone();
+                let before = Before::of(p, ops, nested);
                 let mut inverses = Vec::with_capacity(ops.len());
                 for op in ops {
-                    match op.apply(p) {
+                    match op.apply_in(p, true) {
                         Ok(inv) => inverses.push(inv),
                         Err(e) => {
-                            *p = snapshot;
+                            inverses.iter().rev().for_each(|i| undo_assets(p, i));
+                            before.restore(p);
                             return Err(e);
                         }
                     }
@@ -515,11 +622,15 @@ pub struct History {
 
 impl History {
     pub fn apply(&mut self, p: &mut Project, op: Operation) -> OpResult<()> {
-        let label = op.label();
         let inverse = op.apply(p)?;
+        self.record(op, inverse);
+        Ok(())
+    }
+    /// Add an operation that was already applied, as one undo step.
+    pub fn record(&mut self, forward: Operation, inverse: Operation) {
         self.undo.push(HistoryEntry {
-            label,
-            forward: op,
+            label: forward.label(),
+            forward,
             inverse,
             at: chrono::Utc::now().to_rfc3339(),
         });
@@ -527,7 +638,6 @@ impl History {
         if self.undo.len() > 500 {
             self.undo.remove(0);
         }
-        Ok(())
     }
     pub fn undo(&mut self, p: &mut Project) -> OpResult<Option<String>> {
         let Some(e) = self.undo.pop() else {

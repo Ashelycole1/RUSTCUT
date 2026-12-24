@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Agent edits no longer wait:** adding, changing or undoing a clip over MCP takes under 1 ms. It took about 420 ms with no editor open, and 6 to 9 ms with one.
+- `project_batch` runs many tool calls in one go, as one undo step, all or nothing. Later calls can use the results of earlier ones.
+- **Attach things to a message to the director:** images, videos, audio, text files and links, plus what you have selected. The conversation is kept with the project.
+- `POST /api/upload` takes a media file straight into the project.
+- `project_inspect` can show just part of an edit, and leaves out fields at their default.
+- `cinemind bench` times the calls an agent makes.
+- Edits are saved in the background. If saving fails, every tool answer says so, and it keeps trying.
+
 ## 1.0.0 (2026-12-16)
 
 The first release: a Windows download and a website.

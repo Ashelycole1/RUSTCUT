@@ -13,10 +13,13 @@
 //! open project folder.
 #![forbid(unsafe_code)]
 
+pub mod discovery;
 pub mod http;
 pub mod mcp;
+pub mod upload;
 
 use cm_director::agent::{self, Agent};
+use cm_director::chat::{self, Turn};
 use cm_director::Shared;
 use http::{json, respond, Request};
 use serde_json::{json, Value};
@@ -72,33 +75,66 @@ impl Server {
             let me = self.clone();
             std::thread::spawn(move || me.handle(s));
         }
+        if let Err(e) = self.studio.flush() {
+            eprintln!("the last edits were not saved: {e}");
+        }
     }
 
+    /// Serve one connection until the client is done with it.
     fn handle(&self, mut s: TcpStream) {
-        s.set_read_timeout(Some(Duration::from_secs(30))).ok();
-        let req = match http::read_request(&mut s) {
-            Ok(r) => r,
-            Err(e) => return json(&mut s, 400, &json!({"error": e})),
+        s.set_nodelay(true).ok();
+        let Ok(mut conn) = http::Conn::new(&s) else {
+            return;
         };
-        if let Err(e) = self.guard(&req) {
-            return json(&mut s, 403, &json!({"error": e}));
-        }
-        let p = req.path.clone();
-        match (req.method.as_str(), p.as_str()) {
-            ("GET", "/api/events") => self.events(s, &req),
-            ("GET", "/api/frame") => self.frame(&mut s, &req),
-            ("GET", "/api/thumb") => self.thumb(&mut s, &req),
-            ("GET", "/api/chunk") => self.chunk(&mut s, &req),
-            ("GET" | "HEAD", f) if f.starts_with("/files/") => {
-                self.file(&mut s, &req, &f["/files/".len()..])
+        loop {
+            let mut req = match conn.next_head() {
+                Ok(Some(r)) => r,
+                Ok(None) => return,
+                Err(e) => return refuse(s, conn, 400, e),
+            };
+            if let Err(e) = self.guard(&req) {
+                return refuse(s, conn, 403, e);
             }
-            ("GET", f) if !f.starts_with("/api/") => self.web(&mut s, f),
+            match (req.method.as_str(), req.path.as_str()) {
+                // Streamed to disk, not read into the request.
+                ("POST", "/api/upload") => {
+                    let name = req.query.get("name").map(String::as_str).unwrap_or("");
+                    let purpose = req.query.get("purpose").map(String::as_str);
+                    match upload::receive(&self.studio, &mut conn, name, purpose) {
+                        Ok(v) => json(&mut s, 200, &v),
+                        Err((c, e)) if conn.body_len() > 0 => return refuse(s, conn, c, e),
+                        Err((c, e)) => json(&mut s, c, &json!({"error": e})),
+                    }
+                }
+                ("GET", "/api/events") => return self.events(s, &req),
+                _ => {
+                    if let Err(e) = conn.read_body(&mut req) {
+                        return refuse(s, conn, 400, e);
+                    }
+                    self.route(&mut s, &req);
+                }
+            }
+            if !http::stays_open() {
+                return conn.finish();
+            }
+        }
+    }
+
+    fn route(&self, s: &mut TcpStream, req: &Request) {
+        match (req.method.as_str(), req.path.as_str()) {
+            ("GET", "/api/frame") => self.frame(s, req),
+            ("GET", "/api/thumb") => self.thumb(s, req),
+            ("GET", "/api/chunk") => self.chunk(s, req),
+            ("GET" | "HEAD", f) if f.starts_with("/files/") => {
+                self.file(s, req, &f["/files/".len()..])
+            }
+            ("GET", f) if !f.starts_with("/api/") => self.web(s, f),
             _ => {
-                let (code, v) = match self.api(&req) {
+                let (code, v) = match self.api(req) {
                     Ok(v) => (200, v),
                     Err((c, e)) => (c, json!({"error": e})),
                 };
-                json(&mut s, code, &v)
+                json(s, code, &v)
             }
         }
     }
@@ -511,12 +547,7 @@ impl Server {
             }
             ("POST", "/api/agent") => {
                 let v = req.json().map_err(bad)?;
-                let msg = v["message"]
-                    .as_str()
-                    .filter(|m| !m.trim().is_empty())
-                    .ok_or_else(|| bad("message required".into()))?
-                    .to_string();
-                self.start_agent(msg)
+                self.start_agent(Turn::parse(st, &v).map_err(bad)?)
             }
             ("POST", "/api/agent/stop") => {
                 self.agent_cancel.store(true, Ordering::Relaxed);
@@ -529,6 +560,7 @@ impl Server {
                 if let Some(a) = self.agent.lock().unwrap().as_mut() {
                     a.reset();
                 }
+                chat::clear_history(st).map_err(|e| (500, e))?;
                 Ok(json!({"ok": true}))
             }
             ("POST", "/api/demo") => {
@@ -541,6 +573,7 @@ impl Server {
                 });
                 Ok(json!({"ok": true, "started": true}))
             }
+            ("GET", "/api/agent/history") => chat::history(st).map_err(|e| (409, e)),
             ("GET", "/api/agent") => Ok(
                 json!({"busy": self.agent_busy.load(Ordering::Relaxed), "key": agent::key_status(&st.root)}),
             ),
@@ -548,7 +581,7 @@ impl Server {
         }
     }
 
-    fn start_agent(&self, msg: String) -> Result<Value, (u16, String)> {
+    fn start_agent(&self, turn: Turn) -> Result<Value, (u16, String)> {
         if self.agent_busy.swap(true, Ordering::SeqCst) {
             return Err((409, "the agent is already working; stop it or wait".into()));
         }
@@ -574,8 +607,8 @@ impl Server {
             let mut a = agent;
             studio
                 .bus
-                .emit(json!({"type": "agent", "kind": "user", "text": msg}));
-            let _ = a.run(&studio, &msg, &cancel);
+                .emit(json!({"type": "agent", "kind": "user", "text": turn.text, "attachments": turn.attachments}));
+            let _ = a.run_turn(&studio, &turn, &cancel);
             let mut g = slot.lock().unwrap();
             if g.is_none() {
                 *g = Some(a); // unless settings replaced it meanwhile
@@ -584,6 +617,13 @@ impl Server {
         });
         Ok(json!({"ok": true, "started": true}))
     }
+}
+
+/// Answer a request whose body was not read, and close.
+fn refuse(mut s: TcpStream, mut conn: http::Conn, code: u16, error: String) {
+    http::close_after();
+    json(&mut s, code, &json!({"error": error}));
+    conn.finish();
 }
 
 /// Resolve `rel` inside `dir`, refusing anything that escapes it.
