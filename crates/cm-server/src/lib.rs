@@ -433,7 +433,7 @@ impl Server {
                 let g = st.ws.lock().unwrap();
                 Ok(match g.as_ref() {
                     Some(ws) => {
-                        json!({"open": true, "file": ws.file, "dir": ws.dir, "project": ws.project, "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())})
+                        json!({"open": true, "file": ws.file, "dir": ws.dir, "project": ws.project, "undo_depth": ws.history.undo.len(), "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())})
                     }
                     None => json!({"open": false}),
                 })

@@ -58,6 +58,8 @@ fn api_tools_project_files_and_guards() {
     let p = call(port, "GET", "/api/project", None).1;
     assert_eq!(p["open"], true);
     assert_eq!(p["can_undo"], true);
+    // The chat counts a turn's edits from this, so it must be right on load.
+    assert_eq!(p["undo_depth"], 1);
     let (c, v) = call(port, "POST", "/api/tools/timeline_nope", Some(json!({})));
     assert_eq!(c, 400);
     assert!(v["error"].as_str().unwrap().contains("unknown tool"));
