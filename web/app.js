@@ -2069,6 +2069,14 @@ $("#connectAll").onclick = (e) => busy(e.currentTarget, async () => {
   await Agents.load();
 });
 $("#usageBtn").onclick = () => setFrame("settings");
+/** The person's own playbooks, from ~/.rustcut/skills. */
+async function ownSkills() {
+  let r; try { r = await api("/api/skills"); } catch { return; }
+  const own = r.skills.filter((s) => s.own);
+  fill($("#ownSkills"), ...(own.length ? own.map((s) => h("li", { class: "own-skill", title: s.description }, h("b", {}, s.name), h("span", {}, s.description))) : [h("li", { class: "own-skill" }, h("span", {}, "None yet."))]));
+}
+$("#openSkills").onclick = (e) => busy(e.currentTarget, async () => { try { await api("/api/skills/open", {}); } catch (err) { toast(err.message, true); } });
+addEventListener("focus", () => { if (S.frame === "settings") ownSkills(); });
 document.querySelectorAll("[data-copy-from]").forEach((b) => b.addEventListener("click", async () => {
   const from = document.getElementById(b.dataset.copyFrom);
   try { await navigator.clipboard.writeText(from.textContent); toast("Copied"); }
@@ -2076,7 +2084,7 @@ document.querySelectorAll("[data-copy-from]").forEach((b) => b.addEventListener(
 }));
 async function renderSettings() {
   try { const r = await api("/api/settings"); S.key = r.agent; } catch { return; }
-  Agents.load();
+  Agents.load(); ownSkills();
   const k = S.key, sel = $("#providerSelect"), prov = (k.providers || []).find((p) => p.id === k.provider) || {}, where = k.source === "config" ? "this machine's settings" : k.source;
   if (sel.options.length !== (k.providers || []).length) sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
   if (document.activeElement !== sel) sel.value = k.provider;
