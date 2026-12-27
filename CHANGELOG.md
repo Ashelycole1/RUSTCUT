@@ -25,6 +25,7 @@ Better at videos of people talking, and a Director you can watch at work.
 
 ### Fixed
 
+- With FFmpeg 6, cutaways and cards no longer vanish one frame early.
 - The connect command in Settings did not work with the Windows download.
 - Codex no longer gives up on exports that take longer than a minute.
 - Clips with a transparent background keep it in the fast preview copies too.

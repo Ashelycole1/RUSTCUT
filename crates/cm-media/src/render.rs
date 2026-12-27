@@ -591,10 +591,13 @@ impl Ctx<'_> {
                 (from - half / 2.0).max(0.0)
             ));
             let on = self.place(c, &format!("(t+{:.6})", (r0 - c.start).as_f64()));
+            // It ends between that held frame and the next one below. FFmpeg 6
+            // asks this of the newest frame read from either side, so an earlier
+            // end would hide the last frame that should show.
             g.chain(format!(
                 "{under}[{pic}]{on}:enable='between(t,{:.6},{:.6})'[{out}]",
                 from - half,
-                from + len - half
+                from + len - half / 4.0
             ));
             under = format!("[{out}]");
         }
@@ -1196,8 +1199,15 @@ fn picture(
         }
         let s = ctx.track_stream(g, layer, r0, r1, false)?;
         let l = g.lbl("comp");
+        // The track covers the whole range, but rounding where clips join can
+        // end it just before the last frame: hold its last picture a frame longer.
+        let held = g.lbl("held");
         g.chain(format!(
-            "{cur}{s}overlay=format=auto:eof_action=pass:shortest=0[{l}]"
+            "{s}tpad=stop_mode=clone:stop_duration={:.6}[{held}]",
+            1.0 / ctx.fps.as_f64()
+        ));
+        g.chain(format!(
+            "{cur}[{held}]overlay=format=auto:eof_action=pass:shortest=0[{l}]"
         ));
         cur = format!("[{l}]");
     }
@@ -1890,10 +1900,22 @@ mod fast_path_tests {
                 .filter(|(a, b)| a.abs_diff(**b) > 6)
                 .count();
             let off = off as f64 / x.len() as f64;
+            let size = (p.settings.width * p.settings.height * 3 / 2) as usize;
+            let frames: Vec<usize> = x
+                .chunks(size)
+                .zip(y.chunks(size))
+                .enumerate()
+                .filter(|(_, (a, b))| {
+                    let d: u64 = a.iter().zip(*b).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+                    d as f64 / size as f64 > 0.5
+                })
+                .map(|(i, _)| i)
+                .collect();
             assert!(
                 mean < 0.5 && off < 0.002,
-                "{what}: mean difference {mean:.3}, {:.2} % of samples off by more than 6",
-                off * 100.0
+                "{what}: mean difference {mean:.3}, {:.2} % of samples off by more than 6, frames {frames:?} of {}",
+                off * 100.0,
+                x.len() / size
             );
         }
         fn graph(&self, p: &Project, a: f64, b: f64) -> String {
