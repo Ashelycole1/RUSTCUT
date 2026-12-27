@@ -578,3 +578,74 @@ fn chat_uploads_are_attachments_and_bad_messages_are_refused() {
         200
     );
 }
+
+#[test]
+fn a_connected_agent_is_named_and_its_work_is_counted() {
+    let (port, dir) = start();
+    let mut m = Mcp::new(dir.path().to_path_buf(), port);
+    let hello = |name: &str| json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "clientInfo": {"name": name, "version": "1"}}});
+    m.handle(&hello("gemini-cli-mcp-client")).unwrap();
+    let rows = || call(port, "GET", "/api/agents", None).1["usage"].clone();
+    assert_eq!(
+        rows()[0]["name"],
+        "Gemini CLI",
+        "shown before its first edit"
+    );
+    assert_eq!(rows()[0]["calls"], 0);
+    tool(&mut m, "skills_list", json!({}));
+    tool(&mut m, "no_such_tool", json!({}));
+    tool(&mut m, "skills_read", json!({"name": "no such skill"}));
+    assert_eq!(rows()[0]["calls"], 2, "{}", rows());
+    assert_eq!(rows()[0]["failed"], 1);
+    assert_eq!(rows()[0]["last_tool"], "skills_read");
+
+    // A name with odd characters can't change the request it travels in.
+    m.handle(&hello("Zed&actor=user /x")).unwrap();
+    tool(&mut m, "skills_list", json!({}));
+    assert_eq!(rows()[0]["name"], "Zed actor user x");
+    let (c, _) = call(
+        port,
+        "POST",
+        "/api/agents/connect",
+        Some(json!({"id": "nope"})),
+    );
+    assert_eq!(c, 400);
+}
+
+/// Every agent has its own limits on tools; stay inside the strictest.
+#[test]
+fn tool_schemas_suit_every_agent() {
+    fn check(v: &Value, at: &str, one_type: bool) {
+        match v {
+            Value::Object(m) => {
+                if m.get("type").is_some_and(|t| t == "array") {
+                    assert!(m.contains_key("items"), "{at}: a list must say of what");
+                }
+                assert!(
+                    !one_type || !m.get("type").is_some_and(Value::is_array),
+                    "{at}"
+                );
+                m.iter()
+                    .for_each(|(k, v)| check(v, &format!("{at}.{k}"), one_type));
+            }
+            Value::Array(a) => a.iter().for_each(|v| check(v, at, one_type)),
+            _ => {}
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    for (client, one_type) in [("codex-mcp-client", false), ("gemini-cli-mcp-client", true)] {
+        let mut m = Mcp::new(dir.path().to_path_buf(), 9);
+        m.handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": client}}}));
+        let list = m
+            .handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+            .unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert!(tools.len() < 100, "Antigravity stops at 100 tools");
+        for t in tools {
+            let name = t["name"].as_str().unwrap();
+            assert!(name.len() < 48, "{name}");
+            assert_eq!(t["inputSchema"]["type"], "object", "{name}");
+            check(&t["inputSchema"], name, one_type);
+        }
+    }
+}

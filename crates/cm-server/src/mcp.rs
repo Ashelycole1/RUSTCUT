@@ -12,12 +12,28 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// Keep only the first type wherever a schema allows several.
+fn one_type(schema: &mut Value) {
+    match schema {
+        Value::Object(m) => {
+            if let Some(first) = m.get("type").and_then(|t| t.get(0)).cloned() {
+                m.insert("type".into(), first);
+            }
+            m.values_mut().for_each(one_type);
+        }
+        Value::Array(a) => a.iter_mut().for_each(one_type),
+        _ => {}
+    }
+}
+
 pub struct Mcp {
     client: Client,
     root: PathBuf,
     local: Option<Shared>,
     /// Whether an editor server is running, kept fresh in the background.
     server: Discovery,
+    /// What the connected agent calls itself, ready to show; blank if unknown.
+    client_name: String,
     /// The last call ran in the editor server.
     proxied: bool,
 }
@@ -46,6 +62,37 @@ impl Mcp {
             local: None,
             server: Discovery::start(port),
             proxied: false,
+            client_name: String::new(),
+        }
+    }
+
+    /// Who is calling, for the query string.
+    fn who(&self) -> String {
+        self.client_name
+            .bytes()
+            .map(|b| match b {
+                b if b.is_ascii_alphanumeric() => (b as char).to_string(),
+                b => format!("%{b:02X}"),
+            })
+            .collect()
+    }
+
+    /// Learn who connected, and let an open editor show it right away.
+    fn meet(&mut self, info: &Value) {
+        // `title` is meant for people, but few programs send one.
+        let raw = [&info["name"], &info["title"]]
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        self.client_name = cm_director::usage::agent_name(&raw);
+        if !self.client_name.is_empty() && self.server.is_up() {
+            let _ = self.client.request(
+                "POST",
+                &format!("/api/agents/hello?client={}", self.who()),
+                Some(&json!({})),
+                Duration::from_secs(2),
+            );
         }
     }
 
@@ -108,6 +155,9 @@ impl Mcp {
         let id = msg.get("id").cloned()?;
         let method = msg["method"].as_str().unwrap_or("");
         let p = &msg["params"];
+        if method == "initialize" {
+            self.meet(&p["clientInfo"]);
+        }
         let result = match method {
             "initialize" => Ok(json!({
                 "protocolVersion": p["protocolVersion"].as_str().unwrap_or("2025-06-18"),
@@ -116,9 +166,19 @@ impl Mcp {
                 "instructions": INSTRUCTIONS,
             })),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(
-                json!({"tools": cm_director::tool_specs().into_iter().map(|t| json!({"name": t["name"], "description": t["description"], "inputSchema": t["input_schema"]})).collect::<Vec<_>>()}),
-            ),
+            "tools/list" => {
+                // Google's tools have refused a value that may be of two types.
+                let one = matches!(self.client_name.as_str(), "Gemini CLI" | "Antigravity");
+                Ok(
+                    json!({"tools": cm_director::tool_specs().into_iter().map(|mut t| {
+                        let mut schema = t["input_schema"].take();
+                        if one {
+                            one_type(&mut schema);
+                        }
+                        json!({"name": t["name"], "description": t["description"], "inputSchema": schema})
+                    }).collect::<Vec<_>>()}),
+                )
+            }
             "tools/call" => Ok(self.call(
                 p["name"].as_str().unwrap_or(""),
                 p.get("arguments").cloned().unwrap_or_else(|| json!({})),
@@ -144,17 +204,13 @@ impl Mcp {
                     None => Err((-32002, format!("no resource '{uri}'"))),
                 }
             }
-            "prompts/list" => Ok(
-                json!({"prompts": [{"name": "direct", "description": "Edit a video end to end as RustCut's director", "arguments": [{"name": "goal", "description": "What the video should achieve", "required": true}]}]}),
-            ),
-            "prompts/get" => {
-                let goal = p["arguments"]["goal"]
-                    .as_str()
-                    .unwrap_or("Make a great short video from the project's media.");
-                Ok(
-                    json!({"description": "RustCut director", "messages": [{"role": "user", "content": {"type": "text", "text": format!("{}\n\nGoal: {goal}", agent::SYSTEM_PROMPT)}}]}),
-                )
-            }
+            "prompts/list" => Ok(crate::commands::list()),
+            "prompts/get" => crate::commands::get(
+                p["name"].as_str().unwrap_or(""),
+                &p["arguments"],
+                &self.root.join("skills"),
+            )
+            .map_err(|e| (-32602, e)),
             _ => Err((-32601, format!("method not found: {method}"))),
         };
         Some(match result {
@@ -169,7 +225,7 @@ impl Mcp {
     fn proxy(&mut self, name: &str, args: &Value) -> Proxied {
         let r = self.client.request(
             "POST",
-            &format!("/api/tools/{name}?actor=mcp"),
+            &format!("/api/tools/{name}?actor=mcp&client={}", self.who()),
             Some(args),
             Duration::from_secs(3600),
         );
@@ -211,7 +267,11 @@ impl Mcp {
                 self.server.mark_down();
                 self.take_over();
                 let st = self.studio();
-                match cm_director::call(&st, name, &args, "mcp") {
+                let actor = match self.client_name.as_str() {
+                    "" => "mcp".to_string(),
+                    n => format!("mcp:{n}"),
+                };
+                match cm_director::call(&st, name, &args, &actor) {
                     Ok(o) => (true, o.summary, o.data, o.image),
                     Err(e) => (false, e, Value::Null, None),
                 }

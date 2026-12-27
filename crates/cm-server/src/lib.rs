@@ -13,6 +13,8 @@
 //! open project folder.
 #![forbid(unsafe_code)]
 
+mod commands;
+pub mod connect;
 pub mod discovery;
 pub mod http;
 pub mod mcp;
@@ -38,6 +40,15 @@ const WEB: &[(&str, &str)] = &[
     ("app.js", include_str!("../../../web/app.js")),
     ("app.css", include_str!("../../../web/app.css")),
 ];
+
+/// "mcp", with the agent's name when it gave one.
+fn mcp_actor(req: &Request) -> String {
+    let raw = req.query.get("client").map(String::as_str).unwrap_or("");
+    match cm_director::usage::agent_name(raw).as_str() {
+        "" => "mcp".into(),
+        n => format!("mcp:{n}"),
+    }
+}
 
 pub struct Server {
     pub studio: Shared,
@@ -272,14 +283,36 @@ impl Server {
             ("POST", p) if p.starts_with("/api/tools/") => {
                 let name = &p["/api/tools/".len()..];
                 let args = req.json().map_err(bad)?;
-                let actor = req
-                    .query
-                    .get("actor")
-                    .map(|s| s.as_str())
-                    .filter(|a| matches!(*a, "user" | "mcp" | "agent"))
-                    .unwrap_or("user");
-                let o = cm_director::call(st, name, &args, actor).map_err(bad)?;
+                let actor = match req.query.get("actor").map(|s| s.as_str()) {
+                    Some("mcp") => mcp_actor(req),
+                    Some("agent") => "agent".into(),
+                    _ => "user".into(),
+                };
+                let o = cm_director::call(st, name, &args, &actor).map_err(bad)?;
                 Ok(json!({"ok": true, "summary": o.summary, "data": o.data, "image_path": o.image}))
+            }
+            // Who has edited, how much, and the programs that could.
+            ("GET", "/api/agents") => {
+                let program = connect::program();
+                let home = cm_core::home::home().ok_or_else(|| bad("no home folder".into()))?;
+                Ok(
+                    json!({"usage": st.usage.list(), "clients": connect::list(&home, &program), "snippet": connect::snippet(&program), "ask": connect::ask(&program)}),
+                )
+            }
+            ("GET", "/api/models") => Ok(json!({"models": agent::offered_models()})),
+            ("POST", "/api/agents/hello") => {
+                let actor = mcp_actor(req);
+                st.usage.joined(&actor);
+                st.bus.emit(json!({"type": "agent_joined", "actor": actor}));
+                Ok(json!({"ok": true}))
+            }
+            ("POST", "/api/agents/connect") => {
+                let v = req.json().map_err(bad)?;
+                let c = connect::find(v["id"].as_str().unwrap_or(""))
+                    .ok_or_else(|| bad("unknown program".into()))?;
+                let home = cm_core::home::home().ok_or_else(|| bad("no home folder".into()))?;
+                let done = connect::connect(c, &home, &connect::program()).map_err(bad)?;
+                Ok(json!({"ok": true, "summary": done}))
             }
             ("POST", "/api/ui/result") => {
                 let v = req.json().map_err(bad)?;

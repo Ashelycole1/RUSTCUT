@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use cm_director::{agent, Studio};
-use cm_server::{mcp::Mcp, Server, DEFAULT_PORT};
+use cm_server::{connect, mcp::Mcp, Server, DEFAULT_PORT};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 mod app;
@@ -16,7 +16,8 @@ const HELP: &str = "rustcut — the AI-native video editor
 USAGE
   rustcut serve [--port 7878] [--open] [--project <path>]   Editor UI + API + live agent
   rustcut app [--project <path>] [--install]                The editor as a desktop app (--install adds shortcuts)
-  rustcut mcp [--port 7878]                                 MCP server on stdio (Claude Code, Codex...)
+  rustcut connect [agent | all]                             Add RustCut to Claude Code, Codex, Gemini, Kiro, OpenCode...
+  rustcut mcp [--port 7878]                                 MCP server on stdio, for any agent
   rustcut agent \"<what you want>\" [--project <path>]        Let the AI director edit from the terminal
   rustcut demo [--dir rustcut-demo] [--no-export]          Zero-config demo: builds, critiques, exports
   rustcut init <name> [--aspect 9:16] [--dir <path>]        New project
@@ -158,6 +159,54 @@ fn print_out(o: &cm_director::Out) {
     }
 }
 
+/// `rustcut connect`: list the agents, or add RustCut to one, or to all found.
+fn connect_agents(which: Option<&str>) -> Result<(), String> {
+    let home = cm_core::home::home().ok_or("no home folder")?;
+    let program = connect::program();
+    let list = connect::list(&home, &program);
+    let rows = list.as_array().unwrap();
+    let Some(which) = which else {
+        for r in rows {
+            let state = match (&r["connected"], &r["found"]) {
+                (Value::Bool(true), _) => "connected",
+                (_, Value::Bool(true)) => "found, not connected",
+                _ => "not found",
+            };
+            println!(
+                "{:<16} {:<16} {state}",
+                r["id"].as_str().unwrap(),
+                r["name"].as_str().unwrap()
+            );
+        }
+        println!("\nConnect one with `rustcut connect <name>`, or everything found with `rustcut connect all`.\nAny other agent: paste this message into it, and it connects itself.\n{}\n\nOr add this to its MCP settings.\n{}", connect::ask(&program), serde_json::to_string_pretty(&connect::snippet(&program)).unwrap());
+        return Ok(());
+    };
+    let mut failed = 0;
+    for r in rows {
+        if which == "all" && r["found"] != true || which != "all" && r["id"] != which {
+            continue;
+        }
+        let c = connect::find(r["id"].as_str().unwrap()).unwrap();
+        match connect::connect(c, &home, &program) {
+            Ok(m) => println!("{m}"),
+            Err(e) if which == "all" => {
+                failed += 1;
+                eprintln!("{}: {e}", c.name);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if which != "all" && connect::find(which).is_none() {
+        return Err(format!(
+            "no agent called '{which}'. Run `rustcut connect` to see the names."
+        ));
+    }
+    if failed > 0 {
+        return Err(format!("{failed} could not be connected"));
+    }
+    Ok(())
+}
+
 fn run(cmd: &str, a: &Args) -> Result<(), String> {
     match cmd {
         "serve" => {
@@ -172,7 +221,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                     "  In-app agent: add a key in Settings (Anthropic, OpenAI, OpenRouter, Gemini…) or run `rustcut key set <provider>`."
                 );
             }
-            eprintln!("  Agents: `rustcut mcp` connects Claude Code to this editor.");
+            eprintln!("  Agents: `rustcut connect` lets Claude Code, Codex, Gemini, Kiro and others edit here.");
             if a.has("open") {
                 open_browser(&url);
             }
@@ -189,6 +238,7 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             Mcp::new(root(), a.port()).run();
             Ok(())
         }
+        "connect" => connect_agents(a.pos.first().map(String::as_str)),
         "agent" => {
             let msg = a.pos.join(" ");
             if msg.trim().is_empty() {
