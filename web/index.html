@@ -203,7 +203,7 @@
 
       <div class="panel lib" data-panel="audio" data-cm="panel.audio">
         <div class="cats" id="audioCats" role="tablist" aria-label="Audio" aria-orientation="vertical"></div>
-        <div class="lib-main"><div data-cat="mixer"><div id="mixer" class="mixer" data-cm="audio.mixer"></div></div><div data-cat="sounds"><ul class="tiles" id="soundGrid" data-cm="audio.sounds"></ul></div></div>
+        <div class="lib-main"><div data-cat="mixer"><div id="mixer" class="mixer" data-cm="audio.mixer"></div></div><div data-cat="effects"><div class="row" id="sfxBar"></div><ul class="tiles" id="sfxGrid" data-cm="audio.sfx"></ul></div><div data-cat="sounds"><ul class="tiles" id="soundGrid" data-cm="audio.sounds"></ul></div></div>
       </div>
 
       <div class="panel lib" data-panel="text" data-cm="panel.text">
@@ -276,18 +276,21 @@
             <button class="btn btn-quiet" type="button" id="keyClear" data-cm="settings.key_clear">Remove</button>
           </form>
           <p class="fine" id="keyFine">Stored only on this machine in ~/.rustcut/config.json. Never shown again, never sent anywhere but the provider you choose.</p>
-          <label class="field">Model<input id="modelInput" data-cm="settings.model" spellcheck="false"></label>
+          <label class="field">Model<input id="modelInput" data-cm="settings.model" list="modelList" spellcheck="false"></label><datalist id="modelList"></datalist><p class="fine" id="modelNote" hidden></p>
           <label class="field" id="baseField" hidden>Server address<input id="baseInput" data-cm="settings.base_url" placeholder="http://127.0.0.1:11434/v1" spellcheck="false"></label>
         </section>
         <section class="setting">
-          <h3>Connect Claude Code or another agent</h3>
-          <p class="fine">Claude Code: paste this into a terminal.</p>
-          <div class="copy-row"><pre class="code" id="mcpCommand" data-cm="settings.mcp">claude mcp add --scope user rustcut -- rustcut mcp</pre><button class="btn" type="button" data-copy-from="mcpCommand" data-cm="settings.mcp_copy">Copy</button></div>
-          <p class="fine">Codex: paste this into a terminal.</p>
-          <div class="copy-row"><pre class="code" id="mcpCodex" data-cm="settings.mcp_codex">codex mcp add rustcut -- rustcut mcp</pre><button class="btn" type="button" data-copy-from="mcpCodex" data-cm="settings.mcp_codex_copy">Copy</button></div>
-          <p class="fine">Claude Desktop, Cursor and others: add this to the app's MCP settings file, then restart the app.</p>
-          <div class="copy-row"><pre class="code" id="mcpJson" data-cm="settings.mcp_json"></pre><button class="btn" type="button" data-copy-from="mcpJson" data-cm="settings.mcp_json_copy">Copy</button></div>
-          <p class="fine">Start a new chat with your agent. Its edits appear here live, driven by the same cursor.</p>
+          <h3>Agents</h3>
+          <p class="fine">Any AI agent can edit here, with the plan you already have. Connect one, then start a new chat in it and ask it to edit with RustCut. Its work shows up here live.</p>
+          <ul class="agents" id="agentList" data-cm="settings.agents"></ul>
+          <button class="btn" id="connectAll" type="button" data-cm="settings.agents_connect_all" hidden>Connect all</button>
+          <p class="fine" id="agentsAway" hidden></p>
+          <details class="agent-other"><summary data-cm="settings.agents_other">Connect a different program</summary>
+            <p class="fine">Easiest: paste this message into your agent, and it connects itself.</p>
+            <div class="copy-row"><pre class="code" id="mcpAsk" data-cm="settings.mcp_ask"></pre><button class="btn" type="button" data-copy-from="mcpAsk" data-cm="settings.mcp_ask_copy">Copy</button></div>
+            <p class="fine">Or add this to its MCP settings file yourself, then restart it.</p>
+            <div class="copy-row"><pre class="code" id="mcpJson" data-cm="settings.mcp_json"></pre><button class="btn" type="button" data-copy-from="mcpJson" data-cm="settings.mcp_json_copy">Copy</button></div>
+          </details>
         </section>
       </div>
 
@@ -363,6 +366,8 @@
       <div class="dock-body director" id="director" data-cm="agent.panel" aria-label="Director">
         <div class="director-head">
           <span class="status" id="agentStatus" data-cm="agent.status" role="status">Ready</span><span class="spacer"></span>
+          <button class="usage" id="usageBtn" type="button" data-cm="agent.usage" title="Who has been editing, and how much" hidden></button>
+          <button class="icon-btn tg" id="followBtn" type="button" data-cm="agent.follow" aria-label="Show me the work" title="Show me the work: the marker and the playhead go where the director is editing" aria-pressed="true"><svg><use href="#i-eye"/></svg></button>
           <button class="icon-btn tg wide-only" id="chatWide" type="button" data-cm="agent.expand" aria-label="Wider chat" title="Wider chat" aria-pressed="false"><svg><use href="#i-widen"/></svg></button>
           <button class="icon-btn" id="agentReset" type="button" data-cm="agent.reset" title="New conversation" aria-label="New conversation"><svg><use href="#i-plus"/></svg></button>
         </div>

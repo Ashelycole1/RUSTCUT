@@ -291,7 +291,7 @@ function render() {
   $("#durationTc").textContent = "/ " + tc(dur());
   setFrame(S.frame);
   drawTimeline();
-  fitFrame(); Frames.refresh();
+  fitFrame(); Frames.refresh(); Ahead.soon();
 }
 
 // ================================================================= edits
@@ -684,6 +684,8 @@ function clipKids(n, c, shot, lod) {
   } else kids.push(shot ? h("div", { class: "clip-label" }, h("span", { class: "n" }, shot)) : "", h("div", { class: "edge l", "data-edge": "start" }), h("div", { class: "edge r", "data-edge": "end" }));
   el.replaceChildren(...kids.filter(Boolean));
 }
+/** A caption word as shown: *stars* only mark it as the key word. */
+const said = (w) => w.text.replace(/^\*(.+)\*([.,!?]*)$/, "$1$2");
 /** Parts inside a clip placed by time: fades, transition, keyframes. */
 function timeKids(n, c, fi = parseRat(c.raw.fade_in || 0), fo = parseRat(c.raw.fade_out || 0)) {
   if (n.xf) n.xf.style.width = parseRat(c.raw.transition_in.duration) * S.pps + "px";
@@ -698,7 +700,7 @@ function phrasesOf(cap) {
   const out = [], max = (cap.style?.max_chars || 22) * (cap.style?.max_lines || 2); let cur = null;
   for (const w of cap.words) {
     const s = parseRat(w.start), e = parseRat(w.end);
-    if (cur && s - cur.end < 0.6 && cur.text.length + w.text.length < max) { cur.end = e; cur.text += " " + w.text; } else out.push(cur = { start: s, end: e, text: w.text });
+    if (cur && s - cur.end < 0.6 && cur.text.length + said(w).length < max) { cur.end = e; cur.text += " " + said(w); } else out.push(cur = { start: s, end: e, text: said(w) });
   }
   return (cap._ph = out);
 }
@@ -1237,6 +1239,21 @@ const P = { gen: 0, i: 0, cur: null, next: null, rate: 1 };
 const chunkUrl = (i) => `/api/chunk?i=${i}&len=${CHUNK}&scale=0.5&h=${S.hash}`;
 const chunkCount = () => Math.ceil(dur() / CHUNK - 1e-6);
 function warm(i) { if (i >= 0 && i < chunkCount()) fetch(chunkUrl(i)).catch(() => {}); }
+/** Prepare the whole edit while the hands are off it, from the playhead on, one
+    piece at a time: by the time someone presses play it is there. Pieces an
+    edit left alone are still prepared, so they come back at once. */
+const Ahead = {
+  gen: 0, timer: 0,
+  soon(wait = 900) { clearTimeout(Ahead.timer); Ahead.gen++; Ahead.timer = setTimeout(Ahead.run, wait); },
+  async run() {
+    const gen = Ahead.gen, n = S.open ? chunkCount() : 0, from = Math.floor(S.t / CHUNK);
+    for (let k = 0; k < n; k++) {
+      if (gen !== Ahead.gen || !S.open) return;
+      if (document.hidden) return void (Ahead.timer = setTimeout(Ahead.run, 2000));
+      try { await (await fetch(chunkUrl((from + k) % n))).body?.cancel(); } catch { return; }
+    }
+  },
+};
 function loadChunk(v, i) {
   return new Promise((res, rej) => {
     const ok = () => { off(); res(v); }, bad = () => { off(); rej(new Error("This part of the edit could not be rendered.")); };
@@ -1825,8 +1842,19 @@ addEventListener("drop", (e) => {
 
 // ---------------------------------------------------------------- audio
 function renderAudio() {
-  const sounds = [...S.assets.values()].filter((a) => a.kind === "audio"), cat = cats("audio", [["mixer", "Mixer"], ["sounds", "Your audio", sounds.length]]), used = usedAssets();
+  const sounds = [...S.assets.values()].filter((a) => a.kind === "audio"), cat = cats("audio", [["mixer", "Mixer"], ["effects", "Sound effects"], ["sounds", "Your audio", sounds.length]]), used = usedAssets();
+  if (cat === "effects") return renderSfx();
   if (cat === "mixer") renderMixer(); else fill($("#soundGrid"), ...(sounds.length ? sounds.map((a) => assetTile(a, used)) : [h("li", { class: "whole" }, emptyState("No music or sound yet.", h("button", { class: "btn", type: "button", "data-cm": "audio.find", onclick: () => { chosen.assets = "stock"; $("#searchForm").kind.value = "audio"; setFrame("assets"); } }, "Find free music")))]));
+}
+/** One-shot sounds: click to add at the playhead. */
+function renderSfx() {
+  loadFx(); const list = S.fx?.sounds || [], missing = list.reduce((n, s) => n + s.of - s.real, 0);
+  const need = () => { if (S.open && dur() > 0) return true; toast("Add a clip to the timeline first.", true); };
+  const add = (s, at) => need() && quiet(run("audio_add_sfx", { sound: s.name, at }, `${words(s.name)} added at ${tc(at)}`));
+  fill($("#sfxBar"),
+    h("button", { class: "btn", type: "button", "data-cm": "audio.sfx.auto", title: "Put sounds on titles, transitions, punch-ins and pictures. Running it again replaces them.", onclick: (e) => need() && busy(e.currentTarget, () => run("audio_add_sfx", { auto: true })) }, "Add to the whole edit"),
+    missing ? h("button", { class: "btn btn-quiet", type: "button", "data-cm": "audio.sfx.get", title: "Free recordings (CC0), about 5 MB, kept on this computer", onclick: (e) => busy(e.currentTarget, async () => { const r = await run("audio_get_sounds", {}); S.fx.sounds = r.data.sounds; renderPanel(); }) }, `Get ${missing} real recordings`) : null);
+  fill($("#sfxGrid"), ...list.map((s) => tile({ cm: `audio.sfx.${s.name}`, name: words(s.name), title: s.use, art: h("div", { class: "tile-ph" }, icon("speaker")), add: () => add(s, S.t), addLabel: "Add at the playhead", drop: (o) => add(s, o.t ?? o.time ?? S.t) })));
 }
 function renderMixer() {
   const tracks = S.tracks.filter((t) => t.kind === "audio" || t.kind === "video"), box = $("#mixer");
@@ -1859,9 +1887,22 @@ $("#textDraft").addEventListener("input", perFrame(() => renderText()));
 function sampleUrl(list) { const a = list[0]?.asset || [...S.assets.values()].find((x) => x.analysis?.thumbnail); return a?.analysis?.thumbnail ? `/files/${a.analysis.thumbnail}` : null; }
 const sample = (url, cls, style) => h("div", { class: `tile-fx ${cls}`, style }, url ? h("img", { src: url, alt: "", draggable: "false" }) : h("i", {}));
 const FX_GROUPS = { picture: ["blur", "sharpen", "vignette", "film_grain", "letterbox", "chroma_key"], motion: ["zoom", "shake", "glitch"], sound: ["audio_eq", "denoise"] };
+const punchIn = () => quiet(run("fx_punch_in", { at: S.t }));
+const hideJumpCuts = () => quiet(run("timeline_hide_jump_cuts", {}));
+function splitScreen() {
+  const used = usedAssets(), list = [...S.assets.values()].filter((a) => a.kind !== "audio" && a.license?.id !== "Reference"), a = list.find((x) => !used.has(x.id)) || list.at(-1);
+  if (list.length < 2) return toast("Import the picture or video to show next to the speaker first.", true);
+  return quiet(run("timeline_split_screen", { asset_id: a.id, at: S.t }));
+}
+const REEL = [
+  ["punch_in", "Punch in", "A fast zoom that lands at the playhead, holds, and eases back", punchIn],
+  ["split_screen", "Split screen", "Show a picture or video that is not in the edit yet; the speaker moves to the other half", splitScreen],
+  ["hide_jump_cuts", "Hide jump cuts", "Frame every other piece of a cut-up recording tighter, so the cuts look meant", hideJumpCuts],
+];
 function renderEffects() {
-  loadFx(); const cat = cats("effects", [["picture", "Picture"], ["motion", "Motion"], ["sound", "Sound"]]), list = targets(cat !== "sound"), url = sampleUrl(list);
+  loadFx(); const cat = cats("effects", [["picture", "Picture"], ["motion", "Motion"], ["reel", "Reel"], ["sound", "Sound"]]), list = targets(cat !== "sound"), url = sampleUrl(list);
   $("#fxTarget").textContent = targetLine(list);
+  if (cat === "reel") { $("#fxTarget").textContent = "Moves for talking to camera"; return void fill($("#fxGrid"), ...REEL.map(([k, name, title, run]) => tile({ cm: `effects.${k}`, name, title, art: h("div", { class: "tile-ph" }, icon({ punch_in: "full", split_screen: "panel", hide_jump_cuts: "clip" }[k])), add: run, addLabel: name, drop: run }))); }
   const apply = (t, l) => applyTo(l, (ids) => run("fx_apply", { clip_ids: ids, effect: { ...defaults(t), type: t } }, `${BANDS[t].label} added`));
   fill($("#fxGrid"), ...FX_GROUPS[cat].filter((t) => !S.fx || t in S.fx.effects).map((t) => tile({ cm: `effects.${t}`, name: BANDS[t].label, title: S.fx?.effects[t], on: list.some((c) => effectOf(c, t)), art: cat === "sound" ? h("div", { class: "tile-ph" }, icon("speaker")) : sample(url, `fx-${t}`), add: () => apply(t, targets(cat !== "sound")), drop: (o) => (o.clip ? apply(t, [o.clip]) : toast("Drop an effect onto a clip.", true)) })));
 }
@@ -1981,18 +2022,61 @@ $("#exportForm").addEventListener("submit", (e) => {
 });
 function addExports(files) { const have = new Set(S.exports.map((f) => f.path)); S.exports = [...(files || []).filter((f) => !have.has(f.path)), ...S.exports]; if (S.lib === "export") renderExports(); }
 
-function showConnect(program) {
-  $("#mcpCommand").textContent = `claude mcp add --scope user rustcut -- "${program}" mcp`;
-  $("#mcpCodex").textContent = `codex mcp add rustcut -- "${program}" mcp`;
-  $("#mcpJson").textContent = JSON.stringify({ mcpServers: { rustcut: { command: program, args: ["mcp"] } } }, null, 2);
+/** A model on this computer: offer the ones that are installed. */
+async function localModels(k) {
+  const note = $("#modelNote"), here = ["ollama", "custom"].includes(k.provider); note.hidden = !here; if (!here) return $("#modelList").replaceChildren();
+  let m = []; try { m = (await api("/api/models")).models; } catch { /* shown as not running */ }
+  fill($("#modelList"), ...m.map((v) => h("option", { value: v }))); const want = k.model || $("#modelInput").placeholder;
+  note.textContent = !m.length ? "No models found at that address. Start the server, and install a model that can use tools." : m.some((v) => v === want || v === `${want}:latest`) ? "The model must be able to use tools, with room for a long conversation (32k or more)." : `Installed: ${m.join(", ")}. Choose one that can use tools.`;
 }
+/** Who an edit came from: "mcp:Codex" is Codex, "agent" the built-in director. */
+const whoIs = (actor) => (actor === "agent" ? "Director" : String(actor || "").startsWith("mcp:") ? actor.slice(4) : "Connected agent");
+const short = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}k` : `${(n / 1e6).toFixed(1)}M`);
+function ago(ms) { const s = Math.max(0, (Date.now() - ms) / 1000); return s < 60 ? "just now" : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; }
+/** The agents: which ones can edit here, and what each has done. */
+const Agents = {
+  usage: [], clients: [], timer: 0,
+  soon() { clearTimeout(Agents.timer); Agents.timer = setTimeout(Agents.load, 500); },
+  async load() {
+    let r; try { r = await api("/api/agents"); } catch { return; }
+    Agents.usage = r.usage || []; Agents.clients = r.clients || []; $("#mcpJson").textContent = JSON.stringify(r.snippet, null, 2); $("#mcpAsk").textContent = r.ask;
+    const u = Agents.usage[0], b = $("#usageBtn"); b.hidden = !u; if (u) b.textContent = u.calls ? `${u.name}: ${plural(u.calls, "step")}${u.tokens_in ? `, ${short(u.tokens_in + u.tokens_out)} tokens` : ""}` : `${u.name} is here`;
+    if (S.frame === "settings") Agents.draw();
+  },
+  did(u) {
+    if (!u.calls && !u.tokens_in) return `Joined ${ago(u.first)}, no edits yet`;
+    return [plural(u.calls, "step") + (u.failed ? ` (${u.failed} failed)` : ""), u.tokens_in ? `${short(u.tokens_in)} tokens read, ${short(u.tokens_out)} written` : null, ago(u.last)].filter(Boolean).join(" · ");
+  },
+  row(name, note, c) {
+    const label = c?.other ? "Update" : "Connect", b = c && !c.connected && c.found ? h("button", { class: "btn", type: "button", "data-cm": `settings.agent.${c.id}.connect`, "aria-label": `${label} ${name}`, title: `Adds RustCut to ${c.file}`, onclick: (e) => busy(e.currentTarget, async () => { try { toast((await api("/api/agents/connect", { id: c.id })).summary); } catch (err) { toast(err.message, true); } await Agents.load(); }) }, label) : null;
+    return h("li", { class: "agent-row" + (c?.connected ? " on" : ""), "data-cm": `settings.agent.${c?.id || name}` }, h("i", { class: "led" }), h("div", {}, h("b", {}, name), h("span", {}, note)), b);
+  },
+  draw() {
+    const seen = new Map(Agents.usage.map((u) => [u.name, u])), rows = [];
+    for (const c of Agents.clients) {
+      const u = seen.get(c.name); seen.delete(c.name); if (!c.found && !u) continue;
+      rows.push(Agents.row(c.name, u ? Agents.did(u) : c.connected ? "Connected, not used yet" : c.other ? "Connected to another copy of RustCut" : "Not connected", c));
+    }
+    for (const u of seen.values()) rows.unshift(Agents.row(u.name, Agents.did(u)));
+    fill($("#agentList"), ...rows); $("#connectAll").hidden = Agents.clients.filter((c) => c.found && !c.connected).length < 2;
+    const away = Agents.clients.filter((c) => !c.found).map((c) => c.name); $("#agentsAway").hidden = !away.length; $("#agentsAway").textContent = `Also works with ${away.join(", ")}, once installed.`;
+  },
+};
+$("#connectAll").onclick = (e) => busy(e.currentTarget, async () => {
+  const bad = []; let n = 0;
+  for (const c of Agents.clients.filter((c) => c.found && !c.connected)) { try { await api("/api/agents/connect", { id: c.id }); n++; } catch (err) { bad.push(`${c.name}: ${err.message}`); } }
+  if (n) toast(`${plural(n, "agent")} connected. Restart them, or start a new chat, and ask them to edit with RustCut.`); if (bad.length) toast(bad.join("\n"), true);
+  await Agents.load();
+});
+$("#usageBtn").onclick = () => setFrame("settings");
 document.querySelectorAll("[data-copy-from]").forEach((b) => b.addEventListener("click", async () => {
   const from = document.getElementById(b.dataset.copyFrom);
   try { await navigator.clipboard.writeText(from.textContent); toast("Copied"); }
   catch { getSelection().selectAllChildren(from); toast("Selected. Press Ctrl+C to copy.", true); }
 }));
 async function renderSettings() {
-  try { const r = await api("/api/settings"); S.key = r.agent; showConnect(r.program || "rustcut"); } catch { return; }
+  try { const r = await api("/api/settings"); S.key = r.agent; } catch { return; }
+  Agents.load();
   const k = S.key, sel = $("#providerSelect"), prov = (k.providers || []).find((p) => p.id === k.provider) || {}, where = k.source === "config" ? "this machine's settings" : k.source;
   if (sel.options.length !== (k.providers || []).length) sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
   if (document.activeElement !== sel) sel.value = k.provider;
@@ -2000,7 +2084,7 @@ async function renderSettings() {
   $("#keyForm").hidden = !prov.needs_key && prov.id !== "custom"; $("#keyForm").key.placeholder = prov.needs_key ? `${prov.name} API key${prov.has_key ? " (set)" : ""}` : "API key (optional)";
   $("#keyFine").textContent = `Stored only on this machine in ~/.rustcut/config.json, never shown again and sent only to ${prov.name || "the provider"}.${prov.key_url ? " Get a key at " + prov.key_url.replace(/^https?:\/\//, "") + "." : ""}`;
   $("#modelInput").placeholder = prov.default_model || "model id"; if (document.activeElement !== $("#modelInput")) $("#modelInput").value = k.model || "";
-  $("#baseField").hidden = !["ollama", "custom"].includes(k.provider); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
+  $("#baseField").hidden = !["ollama", "custom"].includes(k.provider); localModels(k); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
   Chat.keyNote();
 }
 const saveSetting = async (body, msg) => { try { await api("/api/settings", body); if (msg) toast(msg); renderSettings(); } catch (err) { toast(err.message, true); } };
@@ -2044,13 +2128,13 @@ const Chat = {
   group(actor) {
     if (Chat.steps && Chat.steps.actor === actor) return Chat.steps;
     Chat.close(); const sum = h("span", { class: "steps-now" }), n = h("span", { class: "steps-n" }), list = h("ol", {}), d = h("details", { class: "steps" }, h("summary", {}, icon("chev"), sum, n), list);
-    Chat.steps = { actor, sum, n, list, count: 0, bad: 0, box: d }; Chat.append(h("li", { class: `steps-row ${actor}` }, d)); return Chat.steps;
+    Chat.steps = { actor, sum, n, list, count: 0, bad: 0, box: d }; Chat.append(h("li", { class: `steps-row ${actor.split(":")[0]}` }, d)); return Chat.steps;
   },
-  close() { const g = Chat.steps; Chat.steps = null; if (g) { g.sum.textContent = g.count ? `${g.actor === "mcp" ? "Connected agent: " : ""}${plural(g.count, "step")}${g.bad ? `, ${g.bad} failed` : ""}` : "Thought about it"; g.n.textContent = ""; } },
+  close() { const g = Chat.steps; Chat.steps = null; if (g) { g.sum.textContent = g.count ? `${g.actor === "agent" ? "" : `${whoIs(g.actor)}: `}${plural(g.count, "step")}${g.bad ? `, ${g.bad} failed` : ""}` : "Thought about it"; g.n.textContent = ""; } },
   step(name, input, actor) {
     const g = Chat.group(actor), brief = name === "project_batch" ? plural((input?.calls || []).length, "change") : input && typeof input === "object" ? Object.entries(input).filter(([, v]) => v != null && typeof v !== "object").map(([k, v]) => `${words(k)} ${String(v).slice(0, 40)}`).slice(0, 3).join(", ") : "";
-    const el = h("li", { class: `act ${actor}` }, h("i", { class: "dot" }), h("div", {}, h("b", {}, stepName(name, input)), brief ? h("span", {}, " " + brief) : null, h("p", {}, "Working…")));
-    g.count++; g.sum.textContent = `${actor === "mcp" ? "Connected agent: " : ""}${stepName(name, input)}`; g.n.textContent = plural(g.count, "step"); g.list.append(el); Chat.pill(stepName(name, input)); return el;
+    const el = h("li", { class: `act ${actor.split(":")[0]}` }, h("i", { class: "dot" }), h("div", {}, h("b", {}, stepName(name, input)), brief ? h("span", {}, " " + brief) : null, h("p", {}, "Working…")));
+    g.count++; g.sum.textContent = `${actor === "agent" ? "" : `${whoIs(actor)}: `}${stepName(name, input)}`; g.n.textContent = plural(g.count, "step"); g.list.append(el); Chat.pill(stepName(name, input)); return el;
   },
   done(el, ok, summary) { el.classList.add(ok ? "ok" : "fail"); el.querySelector("p").textContent = summary || ""; if (!ok && Chat.steps) Chat.steps.bad++; },
   think(text) { const g = Chat.group("agent"); g.list.append(h("li", { class: "think" }, text.length > 400 ? text.slice(0, 400) + "…" : text)); if (!g.count) g.sum.textContent = "Thinking"; },
@@ -2175,7 +2259,7 @@ const Chat = {
   activity(ev) {
     if (ev.actor === "user") { if (Chat.turn && !/^(ui_|review_|project_inspect|project_history|project_save_version|assets_list|fx_list|reference_list|skills_|export_|stock_search|assets_search)/.test(ev.tool)) Chat.turn.foreign = true; return; }
     markTouched(ev); if (ev.actor === "agent" || ev.tool.startsWith("ui_")) return;
-    if (Chat.turn) Chat.turn.foreign = true; Chat.done(Chat.step(ev.tool, ev.args, "mcp"), ev.ok, ev.summary);
+    if (Chat.turn) Chat.turn.foreign = true; Chat.done(Chat.step(ev.tool, ev.args, ev.actor), ev.ok, ev.summary);
   },
 };
 const MAX_ATT = 10, hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
@@ -2252,7 +2336,7 @@ const ACTIONS = [
   ["Edit", "Undo", "Ctrl+Z", undo], ["Edit", "Redo", "Ctrl+Shift+Z", redo], ["Edit", "Split at the playhead", "S", splitAtPlayhead], ["Edit", "Trim the start to the playhead", "Q", () => trimToPlayhead("start")], ["Edit", "Trim the end to the playhead", "W", () => trimToPlayhead("end")],
   ["Edit", "Delete", "Delete", deleteSelection], ["Edit", "Delete, opposite ripple", "Shift+Delete", () => removeClips(selected(), !S.ripple)],
   ["Edit", "Copy", "Ctrl+C", copySelection], ["Edit", "Cut", "Ctrl+X", cutSelection], ["Edit", "Paste at the playhead", "Ctrl+V", paste], ["Edit", "Duplicate", "Ctrl+D", duplicate],
-  ["Edit", "Nudge left one frame", "Alt+ArrowLeft", () => nudge(-1)], ["Edit", "Nudge right one frame", "Alt+ArrowRight", () => nudge(1)], ["Edit", "Close gaps on this track", "G", () => closeGaps()],
+  ["Edit", "Nudge left one frame", "Alt+ArrowLeft", () => nudge(-1)], ["Edit", "Nudge right one frame", "Alt+ArrowRight", () => nudge(1)], ["Edit", "Close gaps on this track", "G", () => closeGaps()], ["Edit", "Punch in at the playhead", "", punchIn], ["Edit", "Hide jump cuts", "", hideJumpCuts], ["Edit", "Add sound effects to the whole edit", "", () => quiet(run("audio_add_sfx", { auto: true }))],
   ["Select", "Select all clips", "Ctrl+A", () => selectMany(S.clips.keys())], ["Select", "Previous clip", "[", () => selectNext(-1)], ["Select", "Next clip", "]", () => selectNext(1)], ["Select", "Clear the selection", "Escape", () => { select(null); setTool("select"); }],
   ["Mark", "Add a marker", "M", () => addMarker()], ["Mark", "Set the in point", "I", () => setRange(S.t, S.out)], ["Mark", "Set the out point", "O", () => setRange(S.in, S.t)], ["Mark", "Clear in and out", "Shift+X", () => setRange(null, null)], ["Mark", "Cut the in/out range from every track", "Shift+C", extractRange],
   ["View", "Zoom in", "=", () => zoomTo(S.pps * 1.4)], ["View", "Zoom out", "-", () => zoomTo(S.pps / 1.4)], ["View", "Zoom to fit", "Shift+Z", () => zoomFit()], ["View", "Tall timeline", "Shift+T", () => setFrame(S.frame === "timeline" ? "preview" : "timeline")],
@@ -2395,12 +2479,14 @@ function connect() {
     let ev; try { ev = JSON.parse(m.data); } catch { return; }
     switch (ev.type) {
       case "save_failed": Save.fail(ev.error); break;
-      case "hello": Save.check(); S.key = ev.agent; Chat.keyNote(); refresh(); break;
+      case "hello": Save.check(); S.key = ev.agent; Chat.keyNote(); refresh(); Agents.soon(); break;
+      case "agent_joined": toast(`${whoIs(ev.actor)} connected`); Agents.soon(); break;
       case "project_changed":
         flight.events++; S.hash = ev.info?.hash || String(Date.now()); Chat.depth = ev.info?.undo ?? Chat.depth;
         if (S.hash !== lastHash) { if (lastHash) Save.done(); lastHash = S.hash; refresh(); }
         break;
-      case "activity": ev.summary = Save.read(ev.summary); Chat.activity(ev); if (/^project_(create|open)/.test(ev.tool) && ev.ok) { if (Chat.turn) Chat.turn.foreign = true; log.replaceChildren(); Chat.steps = null; Chat.empty(); refresh().then(() => Chat.history()); if (S.frame === "settings" || !S.open) setFrame("preview"); } break;
+      case "tool_started": Follow.start(ev); break;
+      case "activity": if (ev.actor !== "user") Agents.soon(); ev.summary = Save.read(ev.summary); Chat.activity(ev); Follow.done(ev); if (/^project_(create|open)/.test(ev.tool) && ev.ok) { if (Chat.turn) Chat.turn.foreign = true; log.replaceChildren(); Chat.steps = null; Chat.empty(); refresh().then(() => Chat.history()); if (S.frame === "settings" || !S.open) setFrame("preview"); } break;
       case "agent": Chat.event(ev); break;
       case "critic": setCritic(ev.report); break;
       case "export_done": addExports(ev.files); break;
@@ -2414,55 +2500,59 @@ function connect() {
 
 // ================================================================= the director's marker
 // The agent operates this screen through ui_* tools. A command acts and
-// answers at once; the marker nib is a trail that plays behind it: it travels
-// to each place the agent touched and leaves a storyboard mark there (a circle
-// for a click, an arrow for a drag). When commands arrive faster than it can
-// draw, it hurries, then skips ahead, so the agent never waits for the picture.
-const nib = $("#nib"), marks = $("#marks");
+// answers at once; the marker plays behind it. It does one thing at a time, so
+// a person can follow: glide to a place, outline it, say what happens, rest a
+// moment, then go on. When edits come faster than that it skips to the newest
+// ones rather than rushing, and the agent never waits for the picture.
+const nib = $("#nib"), marks = $("#marks"), KEEP = 3, REST = 520;
 const trail = [];
-let nibPos = { x: innerWidth - 120, y: innerHeight - 120 }, nibHide, nibBusy = false, nibFrame = 0;
+let nibPos = { x: innerWidth - 120, y: innerHeight - 120 }, nibHide, nibBusy = false, nibFrame = 0, nibRest = 0;
 function showNib() { clearTimeout(nibHide); nib.classList.add("on"); }
 function hideNib(ms = 2500) { clearTimeout(nibHide); nibHide = setTimeout(() => { nib.classList.remove("on"); $("#nibSay").classList.remove("on"); }, ms); }
-function placeNib(x, y) { nibPos = { x, y }; nib.style.transform = `translate(${x}px, ${y}px)`; }
-/** Queue one place the agent worked. `mark` draws when the nib gets there. */
-function trace(x, y, mark, ms) {
-  trail.push({ x, y, mark, ms });
-  // Hidden tab or a burst: keep only the newest few, the older marks are stale.
-  if (document.hidden) { const last = trail.at(-1); trail.length = 0; placeNib(last.x, last.y); return; }
-  while (trail.length > 4) { const old = trail.shift(); placeNib(old.x, old.y); old.mark?.(); }
+function placeNib(x, y) {
+  nibPos = { x, y }; nib.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  // The label stays on the screen: it changes sides near an edge.
+  nib.classList.toggle("flip", x > innerWidth - 340); nib.classList.toggle("lift", y > innerHeight - 60);
+}
+/** Queue a stop: {x, y} or `at`, which finds the place when the marker sets
+    off (the timeline may scroll first) and returns nothing to skip it. */
+function visit(stop) {
+  if (document.hidden) { if (stop.x != null) placeNib(stop.x, stop.y); return; }
+  trail.push(stop); while (trail.length > KEEP) trail.shift();
   if (!nibBusy) walk();
 }
+const trace = (x, y, mark, text) => visit({ x, y, mark, text });
 function walk() {
   const stop = trail.shift();
   if (!stop) { nibBusy = false; hideNib(S.agentBusy ? 6000 : 2500); return; }
-  nibBusy = true; showNib();
-  const { x, y } = stop, from = { ...nibPos };
-  const d = reduced ? 0 : (stop.ms ?? clamp(Math.hypot(x - from.x, y - from.y) * 0.7, 120, 420)) / (1 + trail.length);
-  const arrive = () => { placeNib(x, y); press(); stop.mark?.(); walk(); };
-  if (d < 20) return arrive();
-  // a slight arc, like a hand
-  const cx = (from.x + x) / 2 + (y - from.y) * 0.12, cy = (from.y + y) / 2 - (x - from.x) * 0.12;
-  const t0 = performance.now();
+  if (stop.at) { const p = stop.at(); if (!p) return walk(); Object.assign(stop, p); }
+  nibBusy = true; showNib(); if (stop.text) say(stop.text, 6000);
+  const { x, y } = stop, from = { ...nibPos }, dx = x - from.x, dy = y - from.y, dist = Math.hypot(dx, dy), hurry = trail.length > 1;
+  const d = reduced || dist < 6 ? 0 : clamp(260 + dist * 0.45, 300, 780) * (hurry ? 0.7 : 1);
+  const arrive = () => { placeNib(x, y); press(); stop.mark?.(); nibRest = setTimeout(walk, hurry ? 200 : REST); };
+  if (!d) return arrive();
+  // Nearly straight, with the least bend: slow away, slow in.
+  const cx = (from.x + x) / 2 + dy * 0.05, cy = (from.y + y) / 2 - dx * 0.05, t0 = performance.now();
   const f = (now) => {
-    const k = clamp((now - t0) / (trail.length ? d / 2 : d), 0, 1), e = 1 - Math.pow(1 - k, 3), u = 1 - e;
+    const k = clamp((now - t0) / d, 0, 1), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2, u = 1 - e;
     placeNib(u * u * from.x + 2 * u * e * cx + e * e * x, u * u * from.y + 2 * u * e * cy + e * e * y);
     if (k < 1) nibFrame = requestAnimationFrame(f); else arrive();
   };
   nibFrame = requestAnimationFrame(f);
 }
 // A tab hidden mid-stroke gets no animation frames: drop the trail, don't hang it.
-document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelAnimationFrame(nibFrame); trail.length = 0; nibBusy = false; } });
-function press() { nib.classList.add("press"); setTimeout(() => nib.classList.remove("press"), 160); }
+document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelAnimationFrame(nibFrame); clearTimeout(nibRest); trail.length = 0; nibBusy = false; marks.replaceChildren(); } });
+function press() { nib.classList.remove("press"); void nib.offsetWidth; nib.classList.add("press"); }
 function svgEl(tag, attrs) { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; }
-function fadeMark(el, after = 1100) {
-  while (marks.children.length > 6) marks.firstChild.remove();
-  marks.append(el); setTimeout(() => el.classList.add("fade"), after); setTimeout(() => el.remove(), after + 1000);
+/** Show one mark. The one before it bows out, so only one place is ever lit. */
+function fadeMark(el, after = 1300) {
+  for (const old of marks.children) old.classList.add("fade");
+  marks.append(el); setTimeout(() => el.classList.add("fade"), after); setTimeout(() => el.remove(), after + 400);
 }
-function drawCircle(r) {
-  // hand-drawn loop: slightly oversized, overshooting its start
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2, rx = r.width / 2 + 9, ry = r.height / 2 + 7;
-  let d = ""; for (let i = 0; i <= 34; i++) { const a = -0.6 + (i / 32) * Math.PI * 2.08; const j = 1 + Math.sin(i * 1.7) * 0.025; d += `${i ? "L" : "M"}${(cx + Math.cos(a) * rx * j).toFixed(1)} ${(cy + Math.sin(a) * ry * j).toFixed(1)}`; }
-  const p = svgEl("path", { d }); stroke(p); fadeMark(p);
+/** A clean outline around the thing being worked on, kept inside the window. */
+function drawFrame(r) {
+  const x = Math.max(2, r.left - 4), y = Math.max(2, r.top - 4), w = Math.min(innerWidth - 2, r.right + 4) - x, hh = Math.min(innerHeight - 2, r.bottom + 4) - y;
+  if (w > 0 && hh > 0) fadeMark(svgEl("rect", { x, y, width: w, height: hh, rx: 7 }));
 }
 function drawArrow(x1, y1, x2, y2) {
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - Math.min(40, Math.hypot(x2 - x1, y2 - y1) * 0.2);
@@ -2476,6 +2566,73 @@ function stroke(p) {
   if (reduced || !p.getTotalLength) return;
   requestAnimationFrame(() => { const L = p.getTotalLength(); p.style.strokeDasharray = L; p.style.strokeDashoffset = L; p.getBoundingClientRect(); p.style.transition = "stroke-dashoffset 360ms cubic-bezier(.16,1,.3,1)"; p.style.strokeDashoffset = 0; });
 }
+
+// ---- the director at work
+// An agent's edits go straight to the engine, so by themselves they would just
+// appear. This acts them out: the marker goes to each clip that changed, takes
+// the playhead there so the player shows the result, and says what it did.
+// It never holds the agent up, and it leaves the view alone while a person is
+// using the editor.
+const Follow = {
+  on: saved.follow !== false, human: 0, before: null,
+  // Work that changes no clip still happens somewhere: point at its tab.
+  PLACES: [[/^review_|^export_/, null], [/caption/, "captions"], [/^audio_/, "audio"], [/^(assets|stock|analyze|reference)_/, "assets"], [/^transition/, "transitions"], [/look|color/, "looks"], [/^text_/, "text"], [/^fx_/, "effects"]],
+  watching() { return Follow.on && S.open && performance.now() - Follow.human > 4000; },
+  set(on) { Follow.on = on; remember({ follow: on }); $("#followBtn").setAttribute("aria-pressed", String(on)); },
+  start(ev) {
+    if (ev.actor === "user" || !S.open) return;
+    // Every load makes a new map, so this one stays as it is now.
+    Follow.before ||= S.clips;
+    const quick = /^(project_|skills_|fx_list|assets_list|timeline_inspect|reference_list)/.test(ev.tool);
+    if (Follow.on && !quick) Follow.point(ev.tool, `${whoIs(ev.actor)} · ${stepName(ev.tool)}`);
+  },
+  async done(ev) {
+    if (ev.actor === "user" || ev.tool.startsWith("ui_")) return;
+    const old = Follow.before; Follow.before = null;
+    if (!ev.ok || !old || !Follow.on) { if (Follow.on && !ev.ok) say(`${whoIs(ev.actor)} · That didn't work, trying another way`, 2500); return; }
+    try { await loading; } catch { return; }
+    const text = `${whoIs(ev.actor)} · ${stepName(ev.tool, ev.args)}`, stops = Follow.changed(old);
+    const at = Number.isFinite(+ev.args?.at) && ev.args?.at != null ? +ev.args.at : null;
+    if (!stops.length) return;
+    // The edit itself is the thing to see: skip a tab not yet visited.
+    for (let i = trail.length; i--; ) if (trail[i].tab) trail.splice(i, 1);
+    for (const id of stops) visit({ text, at: () => Follow.goTo(id, at), mark: () => { const el = T.nodes.get(id)?.el; if (el && visible(el)) drawFrame(Follow.inView(el)); } });
+  },
+  /** The part of a clip that shows: a long one runs past the timeline's edges. */
+  inView(el) {
+    const r = el.getBoundingClientRect(), box = T.scroll.getBoundingClientRect();
+    return { left: Math.max(r.left, box.left + T.headW), right: Math.min(r.right, box.right), top: Math.max(r.top, box.top), bottom: Math.min(r.bottom, box.bottom) };
+  },
+  /** Clips that are new or different, at most three. One edit often pushes
+      every later clip along; those only moved, so they come last. */
+  changed(old) {
+    const plain = (c) => JSON.stringify({ ...c.raw, start: 0 }), hit = [], moved = [];
+    for (const [id, c] of S.clips) {
+      const was = old.get(id); if (was === c) continue;
+      if (!was || was.track.id !== c.track.id || plain(was) !== plain(c)) hit.push(c); else if (was.start !== c.start) moved.push(c);
+    }
+    const list = (hit.length ? hit : moved.slice(0, 1)).sort((a, b) => a.start - b.start);
+    // Spread over a long list, so a pass over the whole edit looks like one.
+    return (list.length > 3 ? [list[0], list[list.length >> 1], list.at(-1)] : list).map((c) => c.id);
+  },
+  goTo(id, at) {
+    const c = S.clips.get(id); if (!c || !visible(T.scroll)) return;
+    const t = at != null && at >= c.start && at < c.end ? at : c.start + Math.min(0.5, (c.end - c.start) / 2);
+    if (Follow.watching()) { reveal(c.start, c.end); drawWindow(true); if (!S.playing) seek(t); T.nodes.get(id)?.el.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    const el = T.nodes.get(id)?.el; if (!el || !visible(el)) return;
+    const r = el.getBoundingClientRect(), box = T.scroll.getBoundingClientRect();
+    return { x: clamp(box.left + T.headW + t * S.pps - T.scroll.scrollLeft, Math.max(r.left, box.left + T.headW) + 4, Math.min(r.right, box.right) - 4), y: r.top + r.height / 2 };
+  },
+  point(tool, text) {
+    const place = /^review_/.test(tool) ? "critic" : /^export_/.test(tool) ? "export" : Follow.PLACES.find(([re]) => re.test(tool))?.[1];
+    const tab = place && $$(`[data-frame="${place}"]`).find((b) => b.tagName === "BUTTON" && visible(b));
+    if (tab) visit({ tab: true, text, at: () => { const { x, y } = center(tab); return { x, y }; }, mark: () => drawFrame(tab.getBoundingClientRect()) });
+    else say(text, 4000);
+  },
+};
+for (const type of ["pointerdown", "keydown", "wheel"]) addEventListener(type, (e) => { if (e.isTrusted) Follow.human = performance.now(); }, { capture: true, passive: true });
+$("#followBtn").onclick = () => { Follow.set(!Follow.on); Follow.human = 0; }; Follow.set(Follow.on);
+
 let sayTimer;
 function say(text, ms = 3800) {
   const b = $("#nibSay"); showNib(); b.textContent = text; b.classList.add("on"); b.title = text;
@@ -2555,7 +2712,7 @@ async function settle(before, cap = 1200) {
   }
   return false;
 }
-const circled = (el) => { const c = center(el); trace(c.x, c.y, () => drawCircle(c.r)); return c; };
+const circled = (el) => { const c = center(el); trace(c.x, c.y, () => drawFrame(c.r)); return c; };
 
 const UI = {
   navigate({ frame }) {
