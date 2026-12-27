@@ -38,6 +38,10 @@ What the critic or a human should verify before export.
 Test it: `rustcut call skills_recommend '{"brief":"a 30s cooking reel"}'` should pick it up.
 Write the guidance yourself. Never paste text from courses, books or another product's help pages.
 
+To keep a guide to yourself, put it in `~/.rustcut/skills` instead: a `.md` file, or a folder with a
+`SKILL.md` as Claude Code uses. RustCut reads that folder each time, and nothing in it is published.
+Use it for guides whose licence lets you use them but not pass them on.
+
 ## 2. Improve the editor UI (HTML/CSS/JS)
 
 `web/` is plain HTML, CSS and JavaScript with no build step. Run it with live reload of files:

@@ -18,7 +18,7 @@ edits appear live in the open editor, and its `ui_*` tools act on the person's s
 The tools are ordered so that a model follows a director's process:
 
 1. `project_create` or `project_open`, then `project_set_brief` (it returns the recommended skills).
-2. `skills_read` for each recommended skill, then `project_write_plan` before assembling, so the intent of the edit can be read and reviewed.
+2. `skills_read` for each recommended skill, then `project_write_plan` before assembling, so the intent of the edit can be read and reviewed. The person's own guides in `~/.rustcut/skills` are listed too.
 3. `assets_import` (then `assets_set_license` for anything you didn't make) or `assets_search` + `assets_fetch`, then `analyze_*` (beats, scenes, transcript, loudness).
 4. Assemble: `timeline_cut_to_beats`, `timeline_add_clip`, `timeline_add_text`, `text_add_captions`, `audio_add_music`.
 5. Look: `review_contact_sheet` and `review_render_frame` return images. Look at them.

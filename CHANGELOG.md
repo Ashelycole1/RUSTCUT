@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New
+
+- **Your own playbooks:** put a Markdown guide, or a skill folder made for Claude, in `~/.rustcut/skills` and the Director and your agents can read it straight away. They stay on your computer. Settings lists them and opens the folder.
+
 ## 1.0.2
 
 ### Better
