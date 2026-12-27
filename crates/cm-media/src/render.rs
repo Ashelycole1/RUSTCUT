@@ -1911,8 +1911,10 @@ mod fast_path_tests {
                 })
                 .map(|(i, _)| i)
                 .collect();
+            // No frame may differ as a whole. A growing card may round the colour of
+            // one edge row the other way (0.2 % of a frame this small).
             assert!(
-                mean < 0.5 && off < 0.002,
+                frames.is_empty() && off < 0.004,
                 "{what}: mean difference {mean:.3}, {:.2} % of samples off by more than 6, frames {frames:?} of {}",
                 off * 100.0,
                 x.len() / size

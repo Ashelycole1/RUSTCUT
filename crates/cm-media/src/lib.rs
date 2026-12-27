@@ -731,7 +731,8 @@ pub fn generate_test_clip(
     let src = match pattern {
         "mandelbrot" => format!("mandelbrot=s={w}x{h}:r=30"),
         "life" => format!("life=s={w}x{h}:r=30:mold=10:ratio=0.1:death_color=#1a1030:life_color=#ff9a3c,scale={w}:{h}:flags=neighbor"),
-        "gradient" => format!("gradients=s={w}x{h}:r=30:speed=0.02:c0=0x1d2b64:c1=0xf8cdda:c2=0xff6a3d:nb_colors=3"),
+        // Its direction is random unless given, and a test clip has to repeat.
+        "gradient" => format!("gradients=s={w}x{h}:r=30:speed=0.02:c0=0x1d2b64:c1=0xf8cdda:c2=0xff6a3d:nb_colors=3:x0=0:y0=0:x1={w}:y1={h}:seed=1"),
         "cells" => format!("cellauto=s={w}x{h}:r=30:rule=110,negate,colorize=hue=200:saturation=0.6"),
         _ => format!("testsrc2=s={w}x{h}:r=30"),
     };
