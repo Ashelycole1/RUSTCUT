@@ -293,7 +293,7 @@ fn caption_presets_are_checked_and_bring_their_case() {
 #[test]
 fn skills_only_name_tools_that_exist() {
     let known: Vec<&str> = cm_director::tools::tools().iter().map(|t| t.name).collect();
-    for s in cm_skills::load(None) {
+    for s in cm_skills::load(&[]) {
         // Some carry a note in brackets, as in "fx_apply (denoise, zoom)".
         let mut in_note = false;
         for t in &s.tools {

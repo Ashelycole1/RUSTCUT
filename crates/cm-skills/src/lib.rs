@@ -1,12 +1,12 @@
 //! # cm-skills
 //!
 //! Craft knowledge (editing, pacing, color, sound, captions...) as Markdown
-//! skills embedded in the binary, plus any `*.md` skill packs found in a
-//! user folder. `recommend` picks the skills that fit a brief.
+//! skills embedded in the binary, plus any skill packs found in a person's own
+//! folders: `*.md` files, or folders with a `SKILL.md` as Claude Code uses. `recommend` picks the skills that fit a brief.
 #![forbid(unsafe_code)]
 
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 macro_rules! embed {
     ($($name:literal),* $(,)?) => {
@@ -64,10 +64,7 @@ pub fn parse(text: &str, source: &str) -> Option<Skill> {
     let (fm, body) = (&rest[..end], &rest[end + 4..]);
     let get = |k: &str| {
         fm.lines()
-            .find_map(|l| {
-                l.strip_prefix(&format!("{k}:"))
-                    .map(|v| v.trim().to_string())
-            })
+            .find_map(|l| l.strip_prefix(&format!("{k}:")).map(|v| unquote(v.trim())))
             .unwrap_or_default()
     };
     let list = |k: &str| {
@@ -96,29 +93,64 @@ pub fn parse(text: &str, source: &str) -> Option<Skill> {
     })
 }
 
-/// All skills: built-in plus any in `extra_dir` (skill packs). Later ones with
+/// A value without the quotes YAML allows around it.
+fn unquote(v: &str) -> String {
+    for q in ['"', '\''] {
+        if let Some(x) = v.strip_prefix(q).and_then(|x| x.strip_suffix(q)) {
+            return x.to_string();
+        }
+    }
+    v.to_string()
+}
+
+/// Longer than any guide: whatever it is, an agent should not be handed it.
+const MAX_BYTES: u64 = 256 * 1024;
+
+/// The guides in a person's folder, by file name: `name.md`, or `name/SKILL.md`.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter_map(|p| {
+            if p.is_dir() {
+                Some(p.join("SKILL.md")).filter(|p| p.is_file())
+            } else {
+                Some(p).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("md")))
+            }
+        })
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.len() <= MAX_BYTES))
+        .collect();
+    v.sort();
+    v
+}
+
+/// All skills: built-in plus any in `dirs` (skill packs). Later ones with
 /// the same name override built-ins, so packs can refine core skills.
-pub fn load(extra_dir: Option<&Path>) -> Vec<Skill> {
+pub fn load(dirs: &[PathBuf]) -> Vec<Skill> {
     let mut v: Vec<Skill> = BUILTIN
         .iter()
         .filter_map(|(n, t)| parse(t, &format!("builtin:{n}")))
         .collect();
-    if let Some(dir) = extra_dir {
-        if let Ok(rd) = std::fs::read_dir(dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.extension().map(|x| x == "md").unwrap_or(false) {
-                    if let Ok(t) = std::fs::read_to_string(&p) {
-                        if let Some(s) = parse(&t, &p.display().to_string()) {
-                            v.retain(|x| x.name != s.name);
-                            v.push(s);
-                        }
-                    }
-                }
-            }
+    for p in dirs.iter().flat_map(|d| files_in(d)) {
+        // One that is not text, or not a skill, never stops the others.
+        let Ok(t) = std::fs::read_to_string(&p) else {
+            continue;
+        };
+        if let Some(s) = parse(&t.replace("\r\n", "\n"), &p.display().to_string()) {
+            v.retain(|x| x.name != s.name);
+            v.push(s);
         }
     }
     v
+}
+
+impl Skill {
+    /// From a person's own folder, not part of RustCut.
+    pub fn is_own(&self) -> bool {
+        !self.source.starts_with("builtin:")
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -149,11 +181,12 @@ pub fn recommend(skills: &[Skill], brief: &str) -> Recommendation {
                     score += 2.0 + tw.len() as f64;
                 }
             }
-            for w in words(&s.description) {
-                if w.len() > 3 && bw.contains(&w) {
-                    score += 0.5;
-                }
-            }
+            let mut said: Vec<String> = words(&s.description);
+            said.sort();
+            said.dedup();
+            said.retain(|w| w.len() > 3 && bw.contains(w));
+            // A long description must not win by its length alone.
+            score += (said.len() as f64 * 0.5).min(2.5);
             if s.name == "editing-fundamentals" || s.name == "critique-and-revision" {
                 score += 1.5;
             }
@@ -199,14 +232,14 @@ mod tests {
 
     #[test]
     fn all_builtin_skills_parse() {
-        let s = load(None);
+        let s = load(&[]);
         assert_eq!(s.len(), BUILTIN.len());
         assert!(s.iter().all(|x| !x.body.is_empty() && !x.tags.is_empty()));
     }
 
     #[test]
     fn recommends_short_form_for_tiktok() {
-        let s = load(None);
+        let s = load(&[]);
         let r = recommend(
             &s,
             "30 second TikTok about my coffee shop with music and captions",
@@ -218,7 +251,7 @@ mod tests {
 
     #[test]
     fn recommends_the_skill_that_fits_the_job() {
-        let s = load(None);
+        let s = load(&[]);
         for (brief, want) in [
             (
                 "Turn my filmed classroom talk into an explainer",
@@ -269,5 +302,35 @@ mod tests {
             let r = recommend(&s, brief);
             assert_eq!(r.skills[0].0, want, "{brief}: {:?}", r.skills);
         }
+    }
+
+    #[test]
+    fn a_persons_own_folder_adds_files_and_skill_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::write(
+            d.join("mine.md"),
+            "---\r\nname: mine\r\ndescription: \"My: style\"\r\n---\r\n# Mine\r\n",
+        )
+        .unwrap();
+        std::fs::create_dir(d.join("orbit")).unwrap();
+        std::fs::write(
+            d.join("orbit/SKILL.md"),
+            "---\nname: orbit\ndescription: Orbit a card around the speaker\n---\nbody",
+        )
+        .unwrap();
+        std::fs::write(d.join("orbit/README.md"), "---\nname: no\n---\nx").unwrap();
+        std::fs::write(d.join("notes.md"), "no header").unwrap();
+        std::fs::write(d.join("broken.md"), [0xff, 0xfe, 0x00]).unwrap();
+        std::fs::write(d.join("huge.md"), vec![b'x'; 300 * 1024]).unwrap();
+
+        let all = load(&[d.join("missing"), d.to_path_buf()]);
+        let own: Vec<_> = all.iter().filter(|s| s.is_own()).collect();
+        assert_eq!(own.len(), 2, "{own:?}");
+        assert_eq!(own[0].name, "mine");
+        assert_eq!(own[0].description, "My: style");
+        assert_eq!(own[0].body, "# Mine");
+        let r = recommend(&all, "orbit a card around the speaker");
+        assert!(r.skills.iter().any(|s| s.0 == "orbit"), "{:?}", r.skills);
     }
 }

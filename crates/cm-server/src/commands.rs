@@ -105,7 +105,7 @@ pub fn list() -> Value {
     json!({"prompts": all})
 }
 
-pub fn get(name: &str, args: &Value, skills: &Path) -> Result<Value, String> {
+pub fn get(name: &str, args: &Value, root: &Path) -> Result<Value, String> {
     let c = COMMANDS
         .iter()
         .find(|c| c.name == name)
@@ -120,7 +120,7 @@ pub fn get(name: &str, args: &Value, skills: &Path) -> Result<Value, String> {
         (None, Some((n, d, true))) => return Err(format!("'{n}' is needed: {d}")),
         _ => c.without.to_string(),
     };
-    let playbook = cm_skills::load(Some(skills))
+    let playbook = cm_director::studio::skills(root)
         .into_iter()
         .find(|s| s.name == c.skill)
         .map(|s| s.body)

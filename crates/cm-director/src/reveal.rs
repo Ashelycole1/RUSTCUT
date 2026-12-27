@@ -62,6 +62,20 @@ pub fn reveal(path: &str) -> Result<PathBuf, String> {
     Ok(p)
 }
 
+/// Open a folder of RustCut's own in the file manager.
+pub fn open_folder(dir: &Path) -> Result<(), String> {
+    let prog = match std::env::consts::OS {
+        "windows" => "explorer",
+        "macos" => "open",
+        _ => "xdg-open",
+    };
+    Command::new(prog)
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not start {prog}: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

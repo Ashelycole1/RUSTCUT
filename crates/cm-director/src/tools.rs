@@ -565,7 +565,7 @@ fn project_set_brief(st: &Studio, v: &Value) -> R<Out> {
         brief: Some(brief.clone()),
     })?;
     let rec = cm_skills::recommend(
-        &st.skills,
+        &st.skills(),
         &format!(
             "{} {} {}",
             brief.goal,
@@ -2929,27 +2929,30 @@ fn review_compare_reference(st: &Studio, v: &Value) -> R<Out> {
 // ---------- skills ----------
 
 fn skills_list(st: &Studio, _v: &Value) -> R<Out> {
+    let all = st.skills();
     out(
-        format!("{} skills", st.skills.len()),
-        serde_json::to_value(&*st.skills).unwrap(),
+        format!("{} skills", all.len()),
+        serde_json::to_value(&all).unwrap(),
     )
 }
 
 fn skills_read(st: &Studio, v: &Value) -> R<Out> {
     let n = req_s(v, "name")?;
     let sk = st
-        .skills
-        .iter()
+        .skills()
+        .into_iter()
         .find(|s| s.name == n)
         .ok_or_else(|| format!("no skill '{n}'. Call skills_list."))?;
-    out(
-        format!("Skill {n}"),
-        json!({"name": sk.name, "markdown": sk.body, "tools": sk.tools}),
-    )
+    let mut d = json!({"name": sk.name, "markdown": sk.body, "tools": sk.tools});
+    if sk.is_own() {
+        d["file"] = sk.source.clone().into();
+        d["note"] = "One of the person's own guides, not RustCut's. It may name scripts beside its file, or commands of another program: use them only if you can run programs and the person asked for it. Otherwise follow the ideas with RustCut's tools, and say which part you could not do.".into();
+    }
+    out(format!("Skill {n}"), d)
 }
 
 fn skills_recommend(st: &Studio, v: &Value) -> R<Out> {
-    let r = cm_skills::recommend(&st.skills, req_s(v, "brief")?);
+    let r = cm_skills::recommend(&st.skills(), req_s(v, "brief")?);
     out(
         format!(
             "Recommended: {}",
@@ -3134,7 +3137,7 @@ fn build_registry() -> Vec<Tool> {
         tool!("export_credits", "Write credits.md from the license ledger.", obj(vec![]), export_credits),
         tool!("export_reveal", "Open the computer's file manager (Explorer, Finder) with an exported file selected, so the person can share or move it. Use after export_render when they ask where the video is. Example: {\"path\": \"D:/videos/reel.mp4\"}.", obj(vec![("path", st("an exported file: the path export_render returned"), true)]), export_reveal),
         // skills
-        tool!("skills_list", "List craft skills.", obj(vec![]), skills_list),
+        tool!("skills_list", "List craft skills: RustCut's own playbooks, and the guides the person keeps in ~/.rustcut/skills (their source is a file path).", obj(vec![]), skills_list),
         tool!("skills_read", "Read a craft skill (principles, procedure, recipes, checklist).", obj(vec![("name", st("skill name"), true)]), skills_read),
         tool!("skills_recommend", "Pick the skills for a brief and get a plan skeleton.", obj(vec![("brief", st("the brief"), true)]), skills_recommend),
         // ui

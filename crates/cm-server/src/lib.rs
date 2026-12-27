@@ -279,8 +279,16 @@ impl Server {
                 })
             }
             ("GET", "/api/skills") => Ok(
-                json!({"skills": st.skills.iter().map(|s| json!({"name": s.name, "description": s.description})).collect::<Vec<_>>()}),
+                json!({"skills": st.skills().iter().map(|s| json!({"name": s.name, "description": s.description, "own": s.is_own()})).collect::<Vec<_>>(),
+                    "folder": cm_director::studio::own_skills_dir()}),
             ),
+            ("POST", "/api/skills/open") => {
+                let dir = cm_director::studio::own_skills_dir()
+                    .ok_or_else(|| bad("no home folder".into()))?;
+                std::fs::create_dir_all(&dir).map_err(|e| bad(e.to_string()))?;
+                cm_director::reveal::open_folder(&dir).map_err(bad)?;
+                Ok(json!({"ok": true, "folder": dir}))
+            }
             ("POST", p) if p.starts_with("/api/tools/") => {
                 let name = &p["/api/tools/".len()..];
                 let args = req.json().map_err(bad)?;

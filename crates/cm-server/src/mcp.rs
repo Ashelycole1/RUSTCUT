@@ -184,7 +184,7 @@ impl Mcp {
                 p.get("arguments").cloned().unwrap_or_else(|| json!({})),
             )),
             "resources/list" => Ok(
-                json!({"resources": cm_skills::load(Some(&self.root.join("skills"))).iter().map(|s| json!({
+                json!({"resources": cm_director::studio::skills(&self.root).iter().map(|s| json!({
                 "uri": format!("rustcut://skills/{}", s.name), "name": s.name, "description": s.description, "mimeType": "text/markdown"
             })).collect::<Vec<_>>()}),
             ),
@@ -194,7 +194,7 @@ impl Mcp {
                     .strip_prefix("rustcut://skills/")
                     .or_else(|| uri.strip_prefix("cinemind://skills/"))
                     .unwrap_or("");
-                match cm_skills::load(Some(&self.root.join("skills")))
+                match cm_director::studio::skills(&self.root)
                     .into_iter()
                     .find(|s| s.name == name)
                 {
@@ -208,7 +208,7 @@ impl Mcp {
             "prompts/get" => crate::commands::get(
                 p["name"].as_str().unwrap_or(""),
                 &p["arguments"],
-                &self.root.join("skills"),
+                &self.root,
             )
             .map_err(|e| (-32602, e)),
             _ => Err((-32601, format!("method not found: {method}"))),

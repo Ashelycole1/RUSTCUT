@@ -237,7 +237,6 @@ pub struct Studio {
     pub ws: Arc<Mutex<Option<Workspace>>>,
     pub bus: Arc<Bus>,
     pub ui: Arc<UiBridge>,
-    pub skills: Arc<Vec<cm_skills::Skill>>,
     /// Where new projects are created.
     pub root: PathBuf,
     pub fonts_dir: Option<PathBuf>,
@@ -264,9 +263,21 @@ struct BatchView {
 
 pub type Shared = Arc<Studio>;
 
+/// The person's own playbooks. They stay on this computer.
+pub fn own_skills_dir() -> Option<PathBuf> {
+    cm_core::home::user_file("skills")
+}
+
+/// Every playbook: RustCut's, those in `root/skills`, and the person's own.
+/// Read each time, so a guide dropped into the folder is there at once.
+pub fn skills(root: &std::path::Path) -> Vec<cm_skills::Skill> {
+    let mut dirs = vec![root.join("skills")];
+    dirs.extend(own_skills_dir());
+    cm_skills::load(&dirs)
+}
+
 impl Studio {
     pub fn new(root: PathBuf) -> Shared {
-        let skills_dir = root.join("skills");
         let fonts = [
             root.join("assets").join("fonts"),
             PathBuf::from("assets/fonts"),
@@ -285,11 +296,14 @@ impl Studio {
             ws,
             bus,
             ui: Arc::default(),
-            skills: Arc::new(cm_skills::load(Some(&skills_dir))),
             root,
             fonts_dir: fonts,
             hits: Arc::default(),
         })
+    }
+
+    pub fn skills(&self) -> Vec<cm_skills::Skill> {
+        skills(&self.root)
     }
 
     /// Run `job` on a background thread tied to `asset_id`; inline when the
@@ -495,7 +509,6 @@ impl Studio {
                 ws: self.ws.clone(),
                 bus: self.bus.clone(),
                 ui: self.ui.clone(),
-                skills: self.skills.clone(),
                 root: self.root.clone(),
                 fonts_dir: self.fonts_dir.clone(),
                 hits: self.hits.clone(),
