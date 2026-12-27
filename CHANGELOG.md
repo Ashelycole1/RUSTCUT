@@ -2,7 +2,32 @@
 
 ## Unreleased
 
-- **Connect your agent from Settings:** ready-made commands for Claude Code and Codex, and the settings for Claude Desktop, Cursor and others, each with a copy button. They use the full path of the program, so they work with the Windows download. The command shown in 1.0.0 did not.
+## 1.0.1 (2026-12-27)
+
+Better at videos of people talking, and a Director you can watch at work.
+
+### New
+
+- **Any agent can edit, in one click:** Settings has a Connect button for Claude Code, Codex, Gemini CLI, Antigravity, Kiro, Cursor, OpenCode, GitHub Copilot, Windsurf and Claude Desktop, or run `rustcut connect all`. Anything else that speaks MCP can use the settings shown there. Your other servers are kept, with a copy of the original file.
+- **Ready-made commands in your agent:** `reel`, `talking`, `captions`, `sounds`, `tighten`, `teaser`, `ideas`, `check` and `direct`, each with its playbook. Many agents show them when you type `/`.
+- **Any other agent connects itself:** copy the message in Settings and paste it into the agent.
+- **See who did what:** each agent is shown by name, with its steps, failures and when it was last active. The built-in Director also shows its tokens.
+- **Watch the Director work:** its marker glides to each clip it changes, outlines it, takes the player there and says who did what, one thing at a time. It never slows the agent down, and leaves the view alone while you are using the editor. There is a button to turn it off.
+- **Sound effects:** 34 real recordings (clicks, shutters, whooshes, impacts, a cash register), all CC0, downloaded once with `audio_get_sounds`. `audio_add_sfx` puts one on a spoken word or a time, or goes over the whole edit by itself. In the editor: Audio, then Sound effects.
+- **Punch in on a word** with `fx_punch_in`, **split the screen** with `timeline_split_screen`, and **hide jump cuts** with `timeline_hide_jump_cuts`. In the editor: Effects, then Reel.
+- **Five caption styles:** keyword, layered, typewriter, flip and burst. Wrap a word in `*stars*` to choose the one that is coloured.
+- **Twelve new playbooks:** talking-head reels, filmed talks as explainers, torn paper words, words that move, graphics inside the room, props that tell the story, globes and maps, motion graphics with code, subtitles and languages, research before editing, teasers and thumbnails, and publishing.
+
+### Better
+
+- **Playback:** the edit is prepared while your hands are off it, so it is ready when you press play.
+- **Ollama:** Settings lists the models you have installed, and the Director says right away when Ollama is not running or the model is missing.
+
+### Fixed
+
+- The connect command in Settings did not work with the Windows download.
+- Codex no longer gives up on exports that take longer than a minute.
+- Clips with a transparent background keep it in the fast preview copies too.
 
 ## 1.0.0 (2026-12-24)
 

@@ -45,6 +45,9 @@ product's menus, names, presets or assets.
 | Wipes, slides, zoom, circle, radial | ✅ | 17 kinds; `fx_list` explains when to use each |
 | Whip pans, glitch, pixelate, squeeze, blur | ✅ | |
 | J and L cuts | ⏳ | Audio offset helpers |
+| Punch-in on a spoken word | ✅ | `fx_punch_in` |
+| Split screen with the speaker | ✅ | `timeline_split_screen` |
+| Hiding jump cuts (B-roll or tighter framing) | ✅ | `timeline_hide_jump_cuts` |
 
 ## Color
 
@@ -62,7 +65,7 @@ product's menus, names, presets or assets.
 | --- | --- | --- |
 | Titles with entrance animations | ✅ | `timeline_add_text` (fade, pop, slide up, typewriter, blur) |
 | Speech-to-text with word timings | ✅ | `analyze_transcribe` (local Whisper) |
-| Word-timed animated captions | ✅ | `text_add_captions` (karaoke, pop, phrase, boxed) |
+| Word-timed animated captions | ✅ | `text_add_captions` (karaoke, pop, phrase, boxed, keyword, layered, typewriter, flip, burst) |
 | Caption editing | ✅ | `text_set_words`, Captions frame |
 | Safe-area aware placement | ✅ | Critic flags text outside platform safe zones |
 | Editing by transcript (delete words to cut) | 🟡 | `timeline_remove_fillers`, `timeline_remove_ranges` |
@@ -74,6 +77,7 @@ product's menus, names, presets or assets.
 | --- | --- | --- |
 | Track and clip gain, mute, fades | ✅ | `audio_set_gain`, `timeline_set_track`, `timeline_update_clip` |
 | Music bed with fades | ✅ | `audio_add_music` |
+| Sound effects on a word or over the whole edit | ✅ | `audio_get_sounds` (34 CC0 recordings), `audio_add_sfx` |
 | Automatic ducking under speech | ✅ | `audio_duck` (sidechain compression) |
 | Loudness normalization to a delivery target | ✅ | `audio_normalize`; export runs two-pass loudnorm |
 | Silence removal | ✅ | `timeline_remove_silence` |

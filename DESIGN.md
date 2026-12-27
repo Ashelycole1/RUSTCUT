@@ -235,6 +235,18 @@ Stored as Markdown files in `skills/`, each with frontmatter (`name`, `descripti
 | `pacing-and-structure` | Three-act, hook-build-payoff, tension/release, shot-length curves per genre (trailer, vlog, doc, ad, short) |
 | `shot-language` | Shot sizes, angles, camera moves, rule of thirds, headroom, lead room, 180 rule, 30-degree rule, establishing shots |
 | `color-grading` | Primary correction order, scopes basics, skin-tone line, teal-orange and other looks, LUT usage, matching shots, mood palettes |
+| `talking-head-reel` | What to do on which spoken word: punch-ins, split screen, key-word captions, sounds, pace |
+| `filmed-talk-explainer` | A filmed talk or class as a bright, sharp explainer: the real room, graphics on its screen, sound levels |
+| `torn-paper-words` | Key words on crumpled, torn paper scraps: layout, timing, transparent overlays |
+| `research-before-editing` | Finding the angle: what works on a topic, what people ask, sources for facts |
+| `motion-graphics-with-code` | Graphics drawn in code (Remotion), rendered with transparency and laid over the edit |
+| `globe-and-map-moves` | A globe that travels between real places, and map moves |
+| `words-that-move` | Rotating words, dropping letters, sliding digits: which, when and how fast |
+| `graphics-inside-the-room` | Words behind the speaker and graphics on a screen in the shot |
+| `props-that-tell-the-story` | Price tags, calendars, forms and tickets that carry one fact |
+| `subtitles-and-languages` | Correct subtitle files and translations |
+| `publish-and-grow` | Titles, descriptions, chapters and links that help a video get seen |
+| `teaser-and-thumbnail` | Thumbnail, short teaser with an end card, and the text around the link |
 | `sound-design` | Dialogue first, room tone, foley, risers/hits/whooshes, music selection, ducking, mix levels, loudness targets |
 | `typography-and-captions` | Readable type, safe areas, caption timing (chars per second, max lines), emphasis, brand consistency |
 | `short-form-playbook` | 9:16 framing, hook patterns, retention edits, pattern interrupts every 2-4s, loopable endings, CTA |

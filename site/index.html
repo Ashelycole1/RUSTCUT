@@ -317,12 +317,12 @@
 <section class="agents" id="agents" aria-labelledby="h-agents">
   <div class="wrap">
     <h2 id="h-agents">Already have an agent? Hand it the editor.</h2>
-    <div class="cmd cmd-big"><code>claude mcp add --scope user rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="claude mcp add --scope user rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div>
-    <p class="cmd-note">Using the Windows download, Codex, Claude Desktop or Cursor? <a href="#mcp">Follow the steps for yours</a>.</p>
+    <div class="cmd cmd-big"><code>rustcut connect all</code><button class="copy" type="button" data-copy="rustcut connect all"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div>
+    <p class="cmd-note">Works with Claude Code, Codex, Gemini CLI, Antigravity, Kiro, Cursor, OpenCode, GitHub Copilot, Windsurf and Claude Desktop. Using the Windows download? <a href="#mcp">Two clicks do it</a>.</p>
     <div class="agents-body">
       <p>RustCut speaks MCP, so Claude Code and any other MCP client get the same tools as the built-in Director: more than 80, from trimming a clip to looking at a rendered frame.</p>
       <p>Keep the editor open and you see the agent’s edits land live. Its red marker points, clicks and leaves notes, and it can only reach the editor, not the rest of your screen.</p>
-      <p>It also arrives knowing the craft. Fifteen written playbooks cover pacing, music, captions, colour and sound. They are plain Markdown files, so you can add your own.</p>
+      <p>It also arrives knowing the craft. Twenty-seven written playbooks cover pacing, music, captions, colour and sound. They are plain Markdown files, so you can add your own.</p>
     </div>
   </div>
 </section>
@@ -376,18 +376,16 @@
     </ol>
 
     <h3 class="dl-sub" id="mcp">Connect your own AI agent</h3>
-    <p class="dl-lede">Optional. Claude Code, Codex and other apps that speak MCP can edit with RustCut, using the AI plan you already have.</p>
-    <p class="dl-next"><b>Coming in the next version:</b> the right connect command for your computer, with a copy button, inside RustCut’s own Settings. Version 1.0.0 shows an older command there that doesn’t work with the Windows download, so use the steps below for now. <a href="https://github.com/Ashelycole1/RUSTCUT/releases">See all versions</a>.</p>
+    <p class="dl-lede">Optional. Claude Code, Codex, Gemini CLI, Kiro, Cursor and any other app that speaks MCP can edit with RustCut, using the AI plan you already have.</p>
+    <p class="dl-next"><b>Quickest way:</b> press the gear in RustCut and choose Connect next to your agent. This needs version 1.0.1 or newer (<a href="https://github.com/Ashelycole1/RUSTCUT/releases">see all versions</a>). Prefer a terminal? Do this instead:</p>
     <ol class="steps steps-more">
       <li><h4>Open a terminal</h4><p class="for-win">Open the folder that has rustcut.exe in it. Right-click an empty space and choose Open in Terminal. On Windows 10, hold Shift while you right-click and choose PowerShell.</p><p class="for-nix">Any folder will do.</p></li>
-      <li><h4>Connect it, once</h4><p>For Claude Code:</p>
-        <div class="for-win"><div class="cmd"><code>claude mcp add --scope user rustcut -- "$PWD/rustcut.exe" mcp</code><button class="copy" type="button" data-copy="claude mcp add --scope user rustcut -- &quot;$PWD/rustcut.exe&quot; mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div><div class="for-nix"><div class="cmd"><code>claude mcp add --scope user rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="claude mcp add --scope user rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div>
-        <p>For Codex:</p>
-        <div class="for-win"><div class="cmd"><code>codex mcp add rustcut -- "$PWD/rustcut.exe" mcp</code><button class="copy" type="button" data-copy="codex mcp add rustcut -- &quot;$PWD/rustcut.exe&quot; mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div><div class="for-nix"><div class="cmd"><code>codex mcp add rustcut -- rustcut mcp</code><button class="copy" type="button" data-copy="codex mcp add rustcut -- rustcut mcp"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div></li>
+      <li><h4>Connect it, once</h4><p>This connects every agent found on your computer. For just one, put its name in place of “all”: claude, codex, gemini, antigravity, kiro, cursor, opencode, copilot, windsurf or claude-desktop.</p>
+        <div class="for-win"><div class="cmd"><code>./rustcut.exe connect all</code><button class="copy" type="button" data-copy="./rustcut.exe connect all"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div><div class="for-nix"><div class="cmd"><code>rustcut connect all</code><button class="copy" type="button" data-copy="rustcut connect all"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></div></li>
       <li><h4>Ask it to edit</h4><p>Start a new chat with your agent and tell it where your clips are:</p><p>“Use RustCut to make a 30 second vertical reel from the clips in my Videos folder, with captions.”</p><p>Keep the editor open to watch the edits land.</p></li>
     </ol>
-    <details class="dl-other"><summary>Claude Desktop, Cursor and other apps</summary>
-      <p>Open the app’s MCP settings file and add this. In Claude Desktop, it’s under Settings, Developer, Edit Config. In Cursor, it’s the file <code>.cursor/mcp.json</code> in your home folder. Then restart the app.</p>
+    <details class="dl-other"><summary>Any other app, or by hand</summary>
+      <p>Open the app’s MCP settings file and add this. Then restart the app.</p>
       <div class="for-win"><div class="cmd cmd-pre"><code>{
   "mcpServers": {
     "rustcut": {

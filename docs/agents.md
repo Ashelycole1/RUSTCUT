@@ -6,7 +6,7 @@ can watch it happen. There are three ways in, and all of them reach the same too
 
 | Way in | Use it when |
 | --- | --- |
-| **MCP over stdio** (`rustcut mcp`) | You are Claude Code, Codex or any MCP client |
+| **MCP over stdio** (`rustcut mcp`) | You are Claude Code, Codex, Gemini CLI, Kiro, Cursor or any MCP client. `rustcut connect` adds it to their settings |
 | **HTTP** (`rustcut serve`, port 7878) | You are a script, a test or another app |
 | **The built-in director** (`rustcut agent`, or the Director panel) | You want RustCut's own agent loop, on Claude or any OpenAI-compatible model |
 
@@ -78,12 +78,12 @@ The `ui_*` tools act on the editor tab the person has open. Each one moves a vis
 | --- | --- |
 | `ui_snapshot` | Returns the current frame, viewport, playhead, selection, and every visible control as `{id, role, label, value?, active?, disabled?, box:[x,y,w,h]}` |
 | `ui_navigate {frame}` | Opens a frame: `brief`, `storyboard`, `preview`, `timeline`, `motion`, `captions`, `audio`, `assets`, `critic`, `export`, `agent`, `settings` |
-| `ui_click {target}` | Clicks a control. The marker circles it |
+| `ui_click {target}` | Clicks a control. The marker outlines it |
 | `ui_type {target, text, submit?}` | Types into a field, character by character |
 | `ui_drag {target, dx, dy}` | Drags with pointer events, e.g. a clip along the timeline. The marker draws an arrow |
 | `ui_scroll {target?, dy}` | Scrolls a panel |
 | `ui_key {key}` | A shortcut: `space`, `s`, `delete`, `ctrl+z`, `left`, `shift+right` |
-| `ui_point {target, note?}` | Circles a control and shows a note, to explain without acting |
+| `ui_point {target, note?}` | Outlines a control and shows a note, to explain without acting |
 | `ui_seek {time}` | Moves the playhead |
 | `ui_say {text}` | Shows a short narration bubble |
 
@@ -115,6 +115,8 @@ writes.
 | --- | --- |
 | `GET /api/health` | `{ok, version, tabs}`, where `tabs` is the number of open editor tabs |
 | `GET /api/tools` | Every tool with its schema |
+| `GET /api/agents` | `{usage: [{name, calls, failed, seconds, tokens_in, tokens_out, last_tool, first, last}], clients, snippet}`: what each agent has done since RustCut started, and the programs that can be connected. Tokens are known only for the built-in director |
+| `POST /api/agents/connect {id}` | Add RustCut to a program's MCP settings (`codex`, `gemini`, `kiro`...) |
 | `POST /api/tools/<name>?actor=user\|mcp\|agent` | Call a tool. Returns `{ok, summary, data, image_path}` |
 | `POST /api/upload?name=<file>` | The raw bytes of a media file as the body, with a `Content-Length`. Stored under `<project>/media/` with a safe, unused name, then imported. Returns the same as the `assets_import` tool |
 | `GET /api/summary` | Compact project, plan, and undo/redo labels |
@@ -136,7 +138,8 @@ writes.
 | --- | --- |
 | `hello` | Key status on connect |
 | `project_changed` | `info.hash`. Refetch `/api/summary` |
-| `activity` | Every tool call: `{actor, tool, args, ok, summary}` |
+| `activity` | Every tool call: `{actor, tool, args, ok, summary}`. `actor` is `user`, `agent` (the built-in director) or `mcp:<name>`, with the name the agent gave when it connected (`mcp` if none) |
+| `agent_joined` | `actor`: an agent connected |
 | `agent` | The director's progress: `kind` is `user`, `status`, `thinking`, `text`, `tool`, `tool_result`, `usage`, `error` or `done` |
 | `critic` | A critic report |
 | `export_started`, `export_done` | Export progress and files |

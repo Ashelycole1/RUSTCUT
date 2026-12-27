@@ -9,7 +9,7 @@ adds titles and captions, grades, mixes, then marks its own work. You watch it h
 
 <a href="https://github.com/Ashelycole1/RUSTCUT/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ashelycole1/RUSTCUT/ci.yml?branch=main&style=for-the-badge&label=tests&labelColor=17191b&logo=githubactions&logoColor=white" alt="Test status"></a> <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/made%20with-Rust-f2552c?style=for-the-badge&labelColor=17191b&logo=rust&logoColor=white" alt="made with: Rust"></a> <a href="#-powered-by-rust"><img src="https://img.shields.io/badge/unsafe-zero%20lines-2fc4c4?style=for-the-badge&labelColor=17191b&logo=rust&logoColor=white" alt="unsafe: zero lines"></a> <a href="#-license"><img src="https://img.shields.io/badge/license-MIT%20or%20Apache%202.0-2fc4c4?style=for-the-badge&labelColor=17191b" alt="license: MIT or Apache 2.0"></a>
 
-<a href="#-hand-it-to-your-agent"><img src="https://img.shields.io/badge/MCP-87%20tools-f2552c?style=for-the-badge&labelColor=17191b&logo=modelcontextprotocol&logoColor=white" alt="MCP: 87 tools"></a> <a href="https://ffmpeg.org"><img src="https://img.shields.io/badge/renders%20with-FFmpeg-2fc4c4?style=for-the-badge&labelColor=17191b&logo=ffmpeg&logoColor=white" alt="renders with: FFmpeg"></a> <img src="https://img.shields.io/badge/runs%20on-Windows%20macOS%20Linux-2fc4c4?style=for-the-badge&labelColor=17191b" alt="runs on: Windows macOS Linux"> <a href="https://github.com/Ashelycole1/RUSTCUT/releases/latest"><img src="https://img.shields.io/github/v/release/Ashelycole1/RUSTCUT?style=for-the-badge&label=download&labelColor=17191b&color=e0a526" alt="Latest release"></a> <a href="https://github.com/Ashelycole1/RUSTCUT/stargazers"><img src="https://img.shields.io/github/stars/Ashelycole1/RUSTCUT?style=for-the-badge&labelColor=17191b&color=e0a526&logo=github" alt="GitHub stars"></a>
+<a href="#-hand-it-to-your-agent"><img src="https://img.shields.io/badge/MCP-92%20tools-f2552c?style=for-the-badge&labelColor=17191b&logo=modelcontextprotocol&logoColor=white" alt="MCP: 92 tools"></a> <a href="https://ffmpeg.org"><img src="https://img.shields.io/badge/renders%20with-FFmpeg-2fc4c4?style=for-the-badge&labelColor=17191b&logo=ffmpeg&logoColor=white" alt="renders with: FFmpeg"></a> <img src="https://img.shields.io/badge/runs%20on-Windows%20macOS%20Linux-2fc4c4?style=for-the-badge&labelColor=17191b" alt="runs on: Windows macOS Linux"> <a href="https://github.com/Ashelycole1/RUSTCUT/releases/latest"><img src="https://img.shields.io/github/v/release/Ashelycole1/RUSTCUT?style=for-the-badge&label=download&labelColor=17191b&color=e0a526" alt="Latest release"></a> <a href="https://github.com/Ashelycole1/RUSTCUT/stargazers"><img src="https://img.shields.io/github/stars/Ashelycole1/RUSTCUT?style=for-the-badge&labelColor=17191b&color=e0a526&logo=github" alt="GitHub stars"></a>
 
 **[🌐 Website](https://rustcut-site.vercel.app)** · **[🚀 Install it](#-install-it-step-by-step)** · **[🤖 Use it with Claude Code](#-hand-it-to-your-agent)** · **[⚡ Speed](#-fast-where-you-wait)** · **[💛 Contribute](#-join-the-crew)**
 
@@ -154,6 +154,8 @@ Bring any model. The director runs on Claude natively and on any service that sp
 OpenAI-style Chat Completions API: OpenAI, OpenRouter (hundreds of models behind one key), Google
 Gemini, Groq, DeepSeek, Mistral and xAI, a local [Ollama](https://ollama.com) with no key at all,
 or any other compatible server (`rustcut key use custom`, then set its address in Settings).
+With Ollama, choose a model that can use tools and give it room: RustCut's tools alone fill a small
+context, so set `OLLAMA_CONTEXT_LENGTH=32768` or more before starting it. Settings lists the models you have.
 Pick the provider and model in Settings, or with `rustcut key use openrouter --model <id>`.
 Keys are also read from the usual variables (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
 `GEMINI_API_KEY`, ...) or `.env.local`, are stored only in `~/.rustcut/config.json`, and go only to
@@ -170,47 +172,57 @@ rustcut agent "Tighten the hook and add whip transitions on the drops" --project
 
 ## 🤖 Hand it to your agent
 
-RustCut speaks MCP, so Claude Code, Codex and other AI apps can edit video with it.
+RustCut speaks MCP, so any AI agent that does can edit video with it: **Claude Code, Codex, Gemini CLI, Antigravity, Kiro, Cursor, OpenCode, GitHub Copilot, Windsurf, Claude Desktop** and more.
 
-> [!IMPORTANT]
-> **Coming in the next version:** the right connect command for your computer, with a copy button, inside RustCut's own Settings. Version 1.0.0 shows an older command there that doesn't work with the Windows download, so use the steps below for now. To hear when it's out, press **Watch → Custom → Releases** at the top of this page.
+**1. Connect it, once.** In RustCut, press the gear and choose **Connect** next to your agent. That's all.
 
-**1. Open a terminal.** On the Windows download, open the folder that has `rustcut.exe`, right-click an empty space and choose **Open in Terminal**. Anywhere else, any terminal will do.
-
-**2. Connect it, once.**
-
-With the **Windows download**, pick the line for your agent:
+Prefer the terminal? With the **Windows download**, open the folder that has `rustcut.exe`, right-click an empty space, choose **Open in Terminal**, and run:
 
 ```powershell
-claude mcp add --scope user rustcut -- "$PWD/rustcut.exe" mcp
-```
-```powershell
-codex mcp add rustcut -- "$PWD/rustcut.exe" mcp
+./rustcut.exe connect all
 ```
 
 If you **built it with `cargo`**:
 
 ```sh
-claude mcp add --scope user rustcut -- rustcut mcp
-```
-```sh
-codex mcp add rustcut -- rustcut mcp
+rustcut connect all
 ```
 
-**3. Start a new chat and ask:**
+`all` means every agent found on your computer. For just one, use its name: `claude`, `codex`, `gemini`, `antigravity`, `kiro`, `cursor`, `opencode`, `copilot`, `windsurf` or `claude-desktop`. `rustcut connect` alone shows which are connected. Your other MCP servers stay as they are, and the first time a settings file is changed, a copy of the original is kept beside it.
+
+> [!NOTE]
+> This needs version 1.0.1 or newer. If you move `rustcut.exe` to another folder, connect again.
+
+**Using a different agent?** Settings has a message to copy. Paste it into any agent that supports MCP, and it connects itself.
+
+**2. Start a new chat and ask:**
 
 ```text
 Use RustCut to make a 30 second vertical reel from the clips in my Videos folder, with captions.
 ```
 
-Keep the editor open and the agent's edits appear live, marker and all.
+**Or pick a ready-made command.** Many agents list these when you type `/`, each with its playbook built in. In Claude Code, for example, type `/mcp__rustcut__reel`.
+
+| Command | Does |
+| --- | --- |
+| `reel` | Turns clips into a vertical reel with captions |
+| `talking` | Polishes a video of someone talking |
+| `captions` | Adds word-by-word captions |
+| `sounds` | Adds sound effects and levels the audio |
+| `tighten` | Makes the edit shorter and faster |
+| `teaser` | Makes a short teaser for the full video |
+| `ideas` | Researches a topic and suggests hooks and a script |
+| `check` | Finds what is wrong and fixes it |
+| `direct` | Edits from start to finish towards your goal |
+
+Keep the editor open and the agent's edits appear live. The marker glides to each change and says who made it, and Settings shows what every agent has done: steps, failures and when it was last active. For the built-in Director it also counts tokens; your own agent shows its tokens itself.
 
 <details>
-<summary><b>Claude Desktop, Cursor and other apps</b></summary>
+<summary><b>Any other app, or by hand</b></summary>
 
 <br>
 
-Open the app's MCP settings file, add this, then restart the app. In Claude Desktop, it's under **Settings → Developer → Edit Config**. In Cursor, it's `.cursor/mcp.json` in your home folder.
+Open the app's MCP settings file, add this, then restart the app.
 
 ```json
 {
@@ -228,17 +240,17 @@ Change the path to where your `rustcut.exe` is, and keep the forward slashes. If
 </details>
 
 <details>
-<summary>All 87 tools</summary>
+<summary>All 92 tools</summary>
 
 Run `rustcut tools` for descriptions. Groups:
 
 - **project**: create, open, inspect, set_settings, set_brief, write_plan, undo, redo, history, save/list/restore/diff versions, apply_ops, batch
 - **assets**: import, list, providers, search, fetch, set_license
 - **analyze**: transcribe, silence, scenes, beats, loudness, reframe
-- **timeline**: add_clip, add_text, add_color, add_track, set_track, split, trim, move, delete, roll, slip, slide, set_speed, update_clip, close_gaps, remove_ranges, remove_silence, remove_fillers, cut_to_beats, add_marker
-- **fx**: list, apply, remove, apply_look, color_grade, set_keyframes, plus transition_apply
+- **timeline**: add_clip, add_text, add_color, add_track, set_track, split, trim, move, delete, roll, slip, slide, set_speed, update_clip, close_gaps, remove_ranges, remove_silence, remove_fillers, cut_to_beats, split_screen, hide_jump_cuts, add_marker
+- **fx**: list, apply, remove, apply_look, color_grade, set_keyframes, punch_in, plus transition_apply
 - **text**: add_captions, style_captions, set_words
-- **audio**: add_music, set_gain, duck, normalize
+- **audio**: add_music, get_sounds, add_sfx, set_gain, duck, normalize
 - **review**: render_frame, contact_sheet, render_preview, run_critic, compare_reference
 - **reference**: add, list
 - **export**: render, presets, credits, reveal (show the file in Explorer/Finder)
@@ -274,12 +286,12 @@ Milliseconds per action for an agent working over MCP. Lower is better.
 flowchart LR
     you(["🧑 You"]) --> server
     agent(["🤖 Claude Code or any MCP client"]) --> server
-    server["cm-server<br>editor + MCP"] --> director["cm-director<br>87 tools"]
+    server["cm-server<br>editor + MCP"] --> director["cm-director<br>92 tools"]
     director --> core["cm-core<br>timeline + undo"]
     director --> media["cm-media<br>FFmpeg renders"]
     director --> analysis["cm-analysis<br>beats, silence, speech"]
     director --> critic["cm-critic<br>marks the work"]
-    director --> skills["cm-skills<br>15 playbooks"]
+    director --> skills["cm-skills<br>27 playbooks"]
     director --> assets["cm-assets<br>free stock + licenses"]
     critic -. "fix this" .-> director
 ```
@@ -300,11 +312,11 @@ Media on the left, player in the middle, Director on the right, timeline along t
 
 | | |
 | --- | --- |
-| **The agent is the primary user** | 87 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
+| **The agent is the primary user** | 92 tools with agent-facing descriptions: project, assets, analysis, timeline, effects, captions, audio, review, export, skills and screen control. One registry serves the CLI, the HTTP API, MCP and the in-app agent. |
 | **It sees what it makes** | `review_render_frame` and `review_contact_sheet` return images the model looks at. The editor's `/api/frame` renders any instant of the composite. |
 | **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
-| **It knows the craft** | 15 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
-| **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker nib circles clicks and draws arrows on drags. |
+| **It knows the craft** | 27 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
+| **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker outlines clicks and draws arrows on drags. |
 | **It follows a reference** | Give it a link (YouTube, TikTok, Instagram, Vimeo... through yt-dlp) or a file. `reference_add` measures its shot lengths, how the pace builds, tempo, cuts on the beat, loudness and look, and shows the model every shot. `review_compare_reference` then says where your edit differs. References are studied, never used: the critic blocks any reference footage in the edit. |
 | **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
 | **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
@@ -350,6 +362,22 @@ RustCut is the same program under a new name. Projects saved as `*.cinemind.json
 Claude Code with the steps in [Hand it to your agent](#-hand-it-to-your-agent).
 
 </details>
+
+## 🙏 Credits
+
+RustCut stands on other people's open work. Thank you.
+
+| Who | What | License |
+| --- | --- | --- |
+| [FFmpeg](https://ffmpeg.org) | Every frame and every export | LGPL / GPL, installed separately |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | Speech to text on your own computer | MIT |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Reading a reference video from a link, if you have it | Unlicense, installed separately |
+| [Agent Reach](https://github.com/Panniantong/Agent-Reach) by Panniantong | The research tool that the `research-before-editing` playbook can use, if you have it | MIT, installed separately |
+| [Freesound](https://freesound.org) recordists | The 34 sound effects; each project's `credits.md` names them | CC0 |
+
+**Studied for inspiration:** [Vibha Ramprakash](https://github.com/Vibha-Ramprakash) ([@vibha.in.progress](https://www.instagram.com/vibha.in.progress/)) shares free guides on editing with Claude:
+[video effects](https://github.com/Vibha-Ramprakash/claude-video-effects), [caption styles](https://github.com/Vibha-Ramprakash/claude-caption-styles), [cinematic Remotion](https://github.com/Vibha-Ramprakash/remotion-cinematic-skill), [reel editing](https://github.com/Vibha-Ramprakash/reel-editing-skills), [carousels](https://github.com/Vibha-Ramprakash/claude-carousel-system), [effect prompts](https://github.com/Vibha-Ramprakash/viral-video-effects-prompts), [motion graphics](https://github.com/Vibha-Ramprakash/motion-graphics-claude) and [video codes](https://github.com/Vibha-Ramprakash/claude-video-codes).
+They are worth reading. Their terms don't allow putting them inside an app, or don't say, so RustCut includes none of their text, code or pictures. Our playbooks are our own.
 
 ## 📜 License
 
