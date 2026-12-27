@@ -587,9 +587,8 @@ pub fn decode(path: &Path) -> crate::MediaResult<Vec<f32>> {
     let _ = std::fs::remove_file(&raw);
     done?;
     let bytes = bytes.map_err(|e| crate::MediaError::Other(format!("{}: {e}", raw.display())))?;
-    Ok(bytes
-        .chunks_exact(2)
-        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0)
+    Ok((0..bytes.len() / 2)
+        .map(|i| i16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]) as f32 / 32_768.0)
         .collect())
 }
 
