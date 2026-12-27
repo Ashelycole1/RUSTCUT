@@ -22,6 +22,13 @@ tags: text, title, captions, subtitles, font, safe area, karaoke, typography, re
 | pop | One word at a time with a pop. High energy, fast speech, hooks. |
 | phrase | Calm, documentary, accessibility-first. |
 | bold_box | Text in a solid box; best over busy or bright footage. |
+| keyword | Words appear as they are said, one key word per line coloured. The calm creator look. |
+| layered | Small lead-in, key word big in serif italic. Statements only. |
+| typewriter | Typed in time with the voice. Tech, prompts, quotes. |
+| flip | Each word flips in. Hooks. |
+| burst | The line flies apart as it ends. Punchlines. |
+
+The key word is picked for you (a number, else the longest word that says something). To choose it, write it as `*word*` with text_set_words; the stars are not shown.
 
 ## Emphasis
 - Uppercase + highlight color on the key word. One highlight color per video.

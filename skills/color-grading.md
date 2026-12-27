@@ -2,7 +2,7 @@
 name: color-grading
 description: Correct first, then grade with intent; matching shots; choosing a look for a mood.
 when_to_use: Every finished edit; whenever shots do not match or the brief names a mood.
-tools: fx_color_grade, fx_apply_look, fx_apply_lut, fx_list, review_render_frame, review_contact_sheet
+tools: fx_color_grade, fx_apply_look, fx_apply (lut), fx_list, review_render_frame, review_contact_sheet
 tags: color, grade, correction, look, lut, teal orange, skin tone, contrast, saturation, mood, match
 ---
 

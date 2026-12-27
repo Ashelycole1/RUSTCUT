@@ -30,6 +30,18 @@ const BUILTIN: &[(&str, &str)] = embed!(
     "asset-sourcing-and-licensing",
     "critique-and-revision",
     "following-a-reference",
+    "talking-head-reel",
+    "filmed-talk-explainer",
+    "torn-paper-words",
+    "teaser-and-thumbnail",
+    "research-before-editing",
+    "motion-graphics-with-code",
+    "globe-and-map-moves",
+    "words-that-move",
+    "graphics-inside-the-room",
+    "props-that-tell-the-story",
+    "subtitles-and-languages",
+    "publish-and-grow",
 );
 
 #[derive(Clone, Debug, Serialize)]
@@ -202,5 +214,60 @@ mod tests {
         let names: Vec<&str> = r.skills.iter().map(|x| x.0.as_str()).collect();
         assert!(names.contains(&"short-form-playbook"), "{names:?}");
         assert!(r.skills.len() >= 3 && r.skills.len() <= 6);
+    }
+
+    #[test]
+    fn recommends_the_skill_that_fits_the_job() {
+        let s = load(None);
+        for (brief, want) in [
+            (
+                "Turn my filmed classroom talk into an explainer",
+                "filmed-talk-explainer",
+            ),
+            (
+                "Put the key words on torn vintage paper",
+                "torn-paper-words",
+            ),
+            (
+                "Make a small teaser to share the YouTube link with",
+                "teaser-and-thumbnail",
+            ),
+            (
+                "Animate a globe travelling from Kampala to Seattle",
+                "globe-and-map-moves",
+            ),
+            ("Kinetic typography with rotating words", "words-that-move"),
+            (
+                "Make a Remotion overlay with a counter",
+                "motion-graphics-with-code",
+            ),
+            (
+                "Put the words behind the speaker, on the projector screen",
+                "graphics-inside-the-room",
+            ),
+            (
+                "Show the price as a price tag and the deadline as a calendar",
+                "props-that-tell-the-story",
+            ),
+            (
+                "Translate the subtitles into French",
+                "subtitles-and-languages",
+            ),
+            (
+                "Write the YouTube title, description and chapters",
+                "publish-and-grow",
+            ),
+            (
+                "Research a topic and give me ideas for a script",
+                "research-before-editing",
+            ),
+            (
+                "A talking head reel with sound effects",
+                "talking-head-reel",
+            ),
+        ] {
+            let r = recommend(&s, brief);
+            assert_eq!(r.skills[0].0, want, "{brief}: {:?}", r.skills);
+        }
     }
 }
