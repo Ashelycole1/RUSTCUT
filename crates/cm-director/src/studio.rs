@@ -245,6 +245,8 @@ pub struct Studio {
     pub hits: Arc<Mutex<HashMap<String, cm_assets::Hit>>>,
     /// Background media jobs (proxies) by asset id.
     pub jobs: Arc<Mutex<HashMap<String, std::thread::JoinHandle<()>>>>,
+    /// How much each agent has done.
+    pub usage: Arc<crate::usage::Usage>,
     saver: Arc<Saver>,
     /// Signalled, with `ws`, when a batch ends.
     batch_over: Arc<Condvar>,
@@ -279,6 +281,7 @@ impl Studio {
             batch_over: Arc::default(),
             batch: None,
             jobs: Arc::default(),
+            usage: Arc::default(),
             ws,
             bus,
             ui: Arc::default(),
@@ -497,6 +500,7 @@ impl Studio {
                 fonts_dir: self.fonts_dir.clone(),
                 hits: self.hits.clone(),
                 jobs: self.jobs.clone(),
+                usage: self.usage.clone(),
                 saver: self.saver.clone(),
                 batch_over: self.batch_over.clone(),
                 batch: Some(BatchView {

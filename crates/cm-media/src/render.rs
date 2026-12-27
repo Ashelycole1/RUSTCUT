@@ -193,6 +193,9 @@ type Sound<'a> = (String, &'a Track, &'a Clip, &'a Asset);
 /// Graph labels to sum, by role.
 type Buses = std::collections::BTreeMap<String, Vec<String>>;
 
+/// Peaks stay under -1.5 dB.
+const LIMIT: &str = "alimiter=limit=0.84:level=false";
+
 struct Ctx<'a> {
     p: &'a Project,
     dir: &'a Path,
@@ -227,9 +230,11 @@ impl Ctx<'_> {
             && t.y.abs() < 1e-4
             && t.rotation.abs() < 1e-3
             && (t.scale - 1.0).abs() < 1e-4
-            && c.keyframes
-                .iter()
-                .all(|k| matches!(k.property.as_str(), "scale" | "gain_db"));
+            && c.keyframes.iter().all(|k| match k.property.as_str() {
+                // Zooming in still covers the frame; shrinking does not.
+                "scale" => k.value >= 0.9999,
+                other => other == "gain_db",
+            });
         let solid = c.opacity >= 0.999
             && !c
                 .effects
@@ -248,8 +253,8 @@ impl Ctx<'_> {
                     return false;
                 };
                 // Containers and formats that cannot carry an alpha channel in
-                // practice. Proxies never do.
-                let (file, proxy) = self.picture_file(asset);
+                // practice. The proxy of a cut-out is a .mov.
+                let (file, _) = self.picture_file(asset);
                 let ext = file.extension().unwrap_or_default().to_string_lossy();
                 let no_alpha = matches!(
                     ext.to_ascii_lowercase().as_str(),
@@ -261,27 +266,29 @@ impl Ctx<'_> {
                         t.crop == [0.0; 4] && sw as u64 * self.h as u64 == sh as u64 * self.w as u64
                     }),
                 };
-                (proxy || no_alpha) && fills
+                no_alpha && fills
             }
         }
     }
 
-    /// Build one clip segment covering timeline `[a, b)` as a W×H stream: with
-    /// an alpha channel, or without when the clip is known to be opaque.
-    fn clip_stream(
+    /// The picture of a clip during `[a, b)`, cropped, treated, scaled and
+    /// turned, but not placed yet. Also: whether it needs placing at all, or
+    /// covers the frame as it is.
+    fn picture(
         &self,
         g: &mut G,
         c: &Clip,
         a: Rational,
         b: Rational,
         opaque: bool,
-    ) -> MediaResult<String> {
+    ) -> MediaResult<(String, bool)> {
         let pix = if opaque { "yuv420p" } else { "yuva420p" };
         let (w, h, fps) = (self.w, self.h, self.fps);
         let len = b - a;
         let lenf = len.as_f64();
         let offset = (a - c.start).as_f64(); // seconds into the clip (may be negative: lead handle)
         let mut pre = String::new();
+        let mut hold: Option<String> = None;
         let src_label: String;
         let src_dims: Option<(u32, u32)>;
         match &c.source {
@@ -294,18 +301,15 @@ impl Ctx<'_> {
                 let (path, _) = self.picture_file(asset);
                 src_dims = asset.width.zip(asset.height);
                 if asset.kind == AssetKind::Image {
-                    let i = g.input(vec![
-                        "-loop".into(),
-                        "1".into(),
-                        "-framerate".into(),
-                        fps.to_string(),
-                        "-t".into(),
-                        format!("{:.6}", lenf + 0.2),
-                        "-i".into(),
-                        path.to_string_lossy().into(),
-                    ]);
+                    let i = g.input(vec!["-i".into(), path.to_string_lossy().into()]);
                     src_label = format!("[{i}:v]");
-                    pre.push_str("setpts=PTS-STARTPTS");
+                    pre.push_str("trim=end_frame=1,setpts=PTS-STARTPTS");
+                    // Read, cropped and scaled once: the finished picture is
+                    // what repeats, from the first step that changes over time.
+                    hold = Some(format!(
+                        "settb=AVTB,loop=loop=-1:size=1:start=0,setpts=N/({fps})/TB,trim=duration={:.6},fps={fps}",
+                        lenf + 0.2
+                    ));
                 } else {
                     let sp = c.speed;
                     let sdur = (len * speed_rational(sp)).as_f64();
@@ -361,10 +365,14 @@ impl Ctx<'_> {
                 g.chain(format!(
                     "color=c=black@0.0:s={w}x{h}:r={fps}:d={lenf:.6},format=yuva420p[{l}]"
                 ));
-                return Ok(format!("[{l}]"));
+                return Ok((format!("[{l}]"), false));
             }
         }
-        let mut f: Vec<String> = vec![pre, format!("fps={fps}"), format!("format={pix}")];
+        let mut f: Vec<String> = vec![pre];
+        if hold.is_none() {
+            f.push(format!("fps={fps}"));
+        }
+        f.push(format!("format={pix}"));
         let t = &c.transform;
         let [cl, ct, cr, cb] = t.crop;
         if cl + ct + cr + cb > 1e-4 {
@@ -411,6 +419,11 @@ impl Ctx<'_> {
         // Effects on the fitted picture.
         let mut cur = fitted;
         let clip_dur = c.duration.as_f64();
+        if let Some(hold) = hold.take_if(|_| !c.effects.is_empty()) {
+            let out = g.lbl("hold");
+            g.chain(format!("[{cur}]{hold}[{out}]"));
+            cur = out;
+        }
         for e in &c.effects {
             if let Effect::Lut { path } = e {
                 g.files.push(PathBuf::from(path));
@@ -446,8 +459,15 @@ impl Ctx<'_> {
         let tvar = format!("(t+{offset:.6})");
         let mut tf: Vec<String> = vec![];
         let scale_kf = kf("scale");
-        if !scale_kf.is_empty() {
-            // Animated scale ≥ 1 via smooth supersampled zoom.
+        // A zoom of a picture that covers the frame stays inside it. Anything
+        // else (a card, a word, a picture that shrinks) grows on the canvas.
+        let grows = !scale_kf.is_empty()
+            && (!full_frame || t.scale < 0.9999 || scale_kf.iter().any(|k| k.value < 0.9999));
+        if grows {
+            // Scaled last, below: a stream that changes size suits no other filter.
+        } else if !scale_kf.is_empty() {
+            // Animated scale ≥ 1 via smooth supersampled zoom, towards the focus
+            // point (where Fill left it: the same fraction of the frame).
             let z = kf_expr(
                 &scale_kf,
                 &format!("(in_time+{:.6})", offset.max(0.0)),
@@ -455,8 +475,9 @@ impl Ctx<'_> {
             );
             let ss = if self.draft { 1 } else { 2 };
             let flags = if self.draft { "bilinear" } else { "lanczos" };
+            tf.extend(hold.take());
             tf.push(format!(
-                "scale={}:{}:flags={flags},zoompan=z='max(1,{z})':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s={w}x{h}:fps={fps}",
+                "scale={}:{}:flags={flags},zoompan=z='max(1,{z})':x='(iw-iw/zoom)*{fx_:.4}':y='(ih-ih/zoom)*{fy_:.4}':d=1:s={w}x{h}:fps={fps}",
                 w * ss,
                 h * ss
             ));
@@ -469,8 +490,13 @@ impl Ctx<'_> {
         let rot_kf = kf("rotation");
         if t.rotation.abs() > 1e-3 || !rot_kf.is_empty() {
             let a = kf_expr(&rot_kf, &tvar, t.rotation);
+            if !rot_kf.is_empty() {
+                tf.extend(hold.take());
+            }
+            // Clear glass around it: with no fill at all, a turning picture
+            // leaves traces of where it was a moment ago.
             tf.push(format!(
-                "format=yuva420p,rotate=a='({a})*PI/180':ow='hypot(iw,ih)':oh=ow:c=none"
+                "format=yuva420p,rotate=a='({a})*PI/180':ow='hypot(iw,ih)':oh=ow:c=black@0"
             ));
         }
         if c.opacity < 0.999 {
@@ -479,39 +505,100 @@ impl Ctx<'_> {
                 c.opacity
             ));
         }
+        tf.extend(hold.take());
         if !opaque {
             tf.extend(self.fades(c, offset));
+        }
+        if grows {
+            let z = kf_expr(&scale_kf, &tvar, t.scale);
+            tf.push(format!(
+                "format=yuva420p,scale=w='max(2,iw*({z}))':h='max(2,ih*({z}))':eval=frame:flags=bicubic"
+            ));
         }
         if !tf.is_empty() {
             let out = g.lbl("tf");
             g.chain(format!("[{cur}]{}[{out}]", tf.join(",")));
             cur = out;
         }
-        let xk = kf("x");
-        let yk = kf("y");
         let needs_canvas = !full_frame
+            || grows
             || (t.scale - 1.0).abs() > 1e-4
             || t.rotation.abs() > 1e-3
             || !rot_kf.is_empty()
             || t.x.abs() > 1e-4
             || t.y.abs() > 1e-4
-            || !xk.is_empty()
-            || !yk.is_empty();
+            || !kf("x").is_empty()
+            || !kf("y").is_empty();
+        Ok((format!("[{cur}]"), needs_canvas))
+    }
+
+    /// Where a clip's picture sits, for `overlay`: `var` is the time on the
+    /// clip's own clock.
+    fn place(&self, c: &Clip, var: &str) -> String {
+        let at = |prop: &str, rest: f64| {
+            let ks: Vec<&Keyframe> = c.keyframes.iter().filter(|k| k.property == prop).collect();
+            kf_expr(&ks, var, rest)
+        };
+        let (xe, ye) = (at("x", c.transform.x), at("y", c.transform.y));
+        format!("overlay=x='(W-w)/2+({xe})*W':y='(H-h)/2+({ye})*H':eval=frame:format=auto:eof_action=pass")
+    }
+
+    /// Build one clip segment covering timeline `[a, b)` as a W×H stream: with
+    /// an alpha channel, or without when the clip is known to be opaque.
+    fn clip_stream(
+        &self,
+        g: &mut G,
+        c: &Clip,
+        a: Rational,
+        b: Rational,
+        opaque: bool,
+    ) -> MediaResult<String> {
+        let (cur, needs_canvas) = self.picture(g, c, a, b, opaque)?;
+        let pix = if opaque { "yuv420p" } else { "yuva420p" };
+        let (w, h, fps) = (self.w, self.h, self.fps);
+        let lenf = (b - a).as_f64();
         let out = g.lbl("clip");
         if needs_canvas {
             let cv = g.lbl("cv");
             g.chain(format!(
                 "color=c=black@0.0:s={w}x{h}:r={fps}:d={lenf:.6},format=yuva420p[{cv}]"
             ));
-            let xe = kf_expr(&xk, &tvar, t.x);
-            let ye = kf_expr(&yk, &tvar, t.y);
+            let on = self.place(c, &format!("(t+{:.6})", (a - c.start).as_f64()));
             g.chain(format!(
-                "[{cv}][{cur}]overlay=x='(W-w)/2+({xe})*W':y='(H-h)/2+({ye})*H':eval=frame:format=auto:eof_action=pass,format=yuva420p,tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB,setsar=1[{out}]"
+                "[{cv}]{cur}{on},format=yuva420p,tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB,setsar=1[{out}]"
             ));
         } else {
-            g.chain(format!("[{cur}]format={pix},tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB,setsar=1[{out}]"));
+            g.chain(format!("{cur}format={pix},tpad=stop_mode=clone:stop_duration={lenf:.6},trim=duration={lenf:.6},setpts=PTS-STARTPTS,settb=AVTB,setsar=1[{out}]"));
         }
         Ok(format!("[{out}]"))
+    }
+
+    /// Lay the clips of one track straight on `under`, each for as long as it
+    /// lasts. A card then costs its own size while it shows and nothing before
+    /// or after, not a see-through full frame all the way.
+    fn lay(&self, g: &mut G, mut under: String, segs: &[Seg], r0: Rational) -> MediaResult<String> {
+        for s in segs {
+            let Some(c) = s.clip else { continue };
+            let (cur, _) = self.picture(g, c, s.a, s.b, false)?;
+            let (from, len) = ((s.a - r0).as_f64(), (s.b - s.a).as_f64());
+            // A little early, so rounding never makes a picture a frame late.
+            // It is held a frame longer than it shows, or the last one goes missing.
+            let half = 0.5 / self.fps.as_f64();
+            let hold = len + 2.0 * half;
+            let (pic, out) = (g.lbl("pic"), g.lbl("comp"));
+            g.chain(format!(
+                "{cur}format=yuva420p,tpad=stop_mode=clone:stop_duration={hold:.6},trim=duration={hold:.6},setpts=PTS-STARTPTS,settb=AVTB,setpts=PTS+{:.6}/TB[{pic}]",
+                (from - half / 2.0).max(0.0)
+            ));
+            let on = self.place(c, &format!("(t+{:.6})", (r0 - c.start).as_f64()));
+            g.chain(format!(
+                "{under}[{pic}]{on}:enable='between(t,{:.6},{:.6})'[{out}]",
+                from - half,
+                from + len - half
+            ));
+            under = format!("[{out}]");
+        }
+        Ok(under)
     }
 
     /// Fades of a clip whose stream starts `offset` seconds into it. A range can
@@ -870,7 +957,7 @@ impl Ctx<'_> {
         }
         let delay = ((a - r0).as_f64() * 1000.0).round() as i64;
         if delay > 0 {
-            f.push(format!("adelay={delay}:all=1"));
+            f.push(delayed(delay));
         }
         let l = g.lbl("a");
         g.chain(format!("{}[{l}]", f.join(",")));
@@ -926,7 +1013,7 @@ impl Ctx<'_> {
         if loudnorm {
             let m = g.lbl("master");
             g.chain(format!(
-                "[{l}]loudnorm=I={:.1}:TP=-1.5:LRA=11,aresample=48000,alimiter=limit=0.84:level=false[{m}]",
+                "[{l}]loudnorm=I={:.1}:TP=-1.5:LRA=11,aresample=48000,{LIMIT}[{m}]",
                 self.p.settings.loudness_target
             ));
             return format!("[{m}]");
@@ -1103,6 +1190,10 @@ fn picture(
         format!("[{base}]")
     };
     for layer in layers {
+        if fast && layer.0.iter().all(|s| s.trans.is_none()) {
+            cur = ctx.lay(g, cur, &layer.0, r0)?;
+            continue;
+        }
         let s = ctx.track_stream(g, layer, r0, r1, false)?;
         let l = g.lbl("comp");
         g.chain(format!(
@@ -1111,7 +1202,9 @@ fn picture(
         cur = format!("[{l}]");
     }
     let vout = g.lbl("vout");
-    let mut tail = format!("{cur}format=yuv420p");
+    // Photos are full range and video is not: one range for the whole file, or
+    // players show a jump in brightness where they meet.
+    let mut tail = format!("{cur}scale=out_range=limited,format=yuv420p");
     if let Some(ass) = ass_script(p, w, h, r0, r1) {
         tail.push_str(&format!(",subtitles=f='{}'", ass_mark(g.ass.len())));
         g.ass.push(ass);
@@ -1467,6 +1560,13 @@ fn pieces(p: &Project, req: &RenderRequest) -> MediaResult<Vec<(Rational, Ration
     Ok(v)
 }
 
+/// Silence in front of a sound. FFmpeg's delay filter doesn't time-stamp the
+/// silence it adds, and a later trim then drops it, which pulls the sound ahead
+/// of the picture; counting samples stamps it again.
+fn delayed(ms: i64) -> String {
+    format!("adelay={ms}:all=1,asetpts=N/SR/TB")
+}
+
 /// A folder for the parts of one render, deleted with everything in it.
 struct Workdir(PathBuf);
 
@@ -1534,19 +1634,29 @@ fn render_apart(
     }
     args.extend(["-i".into(), sound.to_string_lossy().into()]);
     args.extend(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"].map(String::from));
-    // One loudnorm pass undershoots on short, dynamic edits. The mix has been
-    // measured, so land it on the target now, and measure what is written.
-    let off = lufs
+    // One gain for the whole file: the balance someone set between a hook, the
+    // talking and the effects stays as it was. The limiter takes a little off
+    // loud peaks, so hear what it leaves and make up for that.
+    let target = p.settings.loudness_target;
+    let mut off = lufs
         .filter(|l| *l > -60.0)
-        .map(|l| p.settings.loudness_target - l)
+        .map(|l| target - l)
         .filter(|off| off.abs() > 0.1);
+    if let Some(gain) = off.as_mut().filter(|g| **g > 1.0) {
+        let mut a = vec!["-i".to_string(), sound.to_string_lossy().into()];
+        a.extend([
+            "-af".into(),
+            format!("volume={gain:.2}dB,{LIMIT},{}", crate::METER),
+        ]);
+        a.extend(["-f", "null", "-"].map(String::from));
+        if let Some(left) = crate::integrated_loudness(&ffmpeg::run(&a)?) {
+            *gain += (target - left).clamp(-1.0, 4.0);
+        }
+    }
     if let Some(off) = off {
         args.extend([
             "-af".into(),
-            format!(
-                "volume={off:.2}dB,alimiter=limit=0.84:level=false,{}",
-                crate::METER
-            ),
+            format!("volume={off:.2}dB,{LIMIT},{}", crate::METER),
         ]);
     }
     if codec == Codec::H265 {
@@ -1579,7 +1689,7 @@ fn render_sound(
     let mut g = G::default();
     let mut temps = Temps::default();
     let mix = if sounds.len() <= SOUNDS_PER_PROCESS {
-        ctx.audio(&mut g, r0, r1, req.loudnorm)?
+        ctx.audio(&mut g, r0, r1, false)?
     } else {
         let mut buses = Buses::new();
         for (n, group) in sounds.chunks(SOUNDS_PER_PROCESS).enumerate() {
@@ -1608,14 +1718,14 @@ fn render_sound(
                 outs.push(f.to_string_lossy().into_owned());
                 let input = g.input(vec!["-i".into(), f.to_string_lossy().into()]);
                 let l = g.lbl("bus");
-                g.chain(format!("[{input}:a]adelay={ms}:all=1[{l}]"));
+                g.chain(format!("[{input}:a]{}[{l}]", delayed(ms)));
                 buses.entry(role).or_default().push(format!("[{l}]"));
             }
             let mut args = graph_args(&part, dir, &mut temps)?;
             args.extend(outs);
             ffmpeg::run(&args)?;
         }
-        ctx.master(&mut g, buses, d, req.loudnorm)
+        ctx.master(&mut g, buses, d, false)
     };
     let mix = if req.loudnorm {
         let l = g.lbl("metered");
@@ -1857,6 +1967,40 @@ mod fast_path_tests {
         }
     }
 
+    /// Cards laid straight on the picture look exactly like the full composite.
+    #[test]
+    fn moving_cards_match_the_full_composite() {
+        let Some(rig) = rig() else { return };
+        let kf = |property: &str, time: f64, value: f64| Keyframe {
+            property: property.into(),
+            time: r(time),
+            value,
+            easing: Easing::EaseOut,
+        };
+        let p = rig.with(|p| {
+            p.tracks[0].clips = vec![clip("a", 0.0, 0.0, 3.0)];
+            let mut slides = clip("b", 0.0, 0.7, 1.0);
+            slides.transform.scale = 0.5;
+            slides.keyframes = vec![kf("x", 0.0, -1.0), kf("x", 0.4, 0.2)];
+            let mut fades = clip("a", 1.0, 2.1, 0.7);
+            fades.transform.scale = 0.4;
+            fades.transform.y = -0.2;
+            fades.fade_in = r(0.3);
+            let mut pops = clip("b", 1.0, 0.3, 2.0);
+            pops.keyframes = vec![kf("scale", 0.0, 0.2), kf("scale", 0.5, 0.6)];
+            for clips in [vec![slides, fades], vec![pops]] {
+                let mut t = Track::new(TrackKind::Overlay, "cards");
+                t.clips = clips;
+                p.tracks.push(t);
+            }
+        });
+        rig.same("cards", &p, 0.0, 3.0);
+        rig.same("cards from the middle", &p, 1.0, 2.5);
+        for t in [0.2, 0.7, 0.9, 1.7, 2.1, 2.7] {
+            rig.same(&format!("cards at {t}"), &p, t, t);
+        }
+    }
+
     #[test]
     fn every_opaque_treatment_matches_the_full_composite() {
         let Some(rig) = rig() else { return };
@@ -2072,6 +2216,79 @@ mod fast_path_tests {
 mod piece_tests {
     use super::*;
 
+    /// Where the picture is brighter than black at `time`: left, top, width, height.
+    fn lit(p: &Project, dir: &Path, time: f64) -> (usize, usize, usize, usize) {
+        let mut req = request(dir, Quality::Draft, false);
+        req.output = dir.join("lit.png");
+        req.kind = Output::Frame;
+        req.range = Some((r(time), r(time + 0.04)));
+        render(p, &req).unwrap();
+        let (w, h) = (p.settings.width as usize, p.settings.height as usize);
+        let px = raw(&req.output, "-frames:v 1 -pix_fmt gray -f rawvideo");
+        let on: Vec<(usize, usize)> = (0..w * h)
+            .filter(|i| px[*i] > 90)
+            .map(|i| (i % w, i / w))
+            .collect();
+        let (x0, x1) = (
+            on.iter().map(|q| q.0).min().unwrap(),
+            on.iter().map(|q| q.0).max().unwrap(),
+        );
+        let (y0, y1) = (
+            on.iter().map(|q| q.1).min().unwrap(),
+            on.iter().map(|q| q.1).max().unwrap(),
+        );
+        (x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+    }
+
+    /// A small card that pops up keeps its shape and its place while it grows.
+    #[test]
+    fn a_card_grows_without_changing_shape() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let f = dir.join("card.png");
+        let mut a: Vec<String> = "-y -f lavfi -i color=white:s=400x100 -frames:v 1"
+            .split(' ')
+            .map(String::from)
+            .collect();
+        a.push(f.to_string_lossy().into());
+        ffmpeg::run(&a).unwrap();
+        let mut p = Project::new("card", Settings::preset(Aspect::Vertical));
+        (p.settings.width, p.settings.height) = (200, 400);
+        let mut asset = crate::probe(&f).unwrap();
+        asset.id = "card".into();
+        p.assets.insert("card".into(), asset);
+        let mut c = Clip::media("card", r(0.0), r(0.0), r(2.0));
+        c.fit = Fit::Fit;
+        c.transform.y = -0.25;
+        c.keyframes = [(0.0, 0.3), (1.0, 0.6)]
+            .map(|(time, value)| Keyframe {
+                property: "scale".into(),
+                time: r(time),
+                value,
+                easing: Easing::Linear,
+            })
+            .to_vec();
+        p.tracks[0].clips = vec![c];
+        // 200 px wide at scale 1, and four times as wide as it is tall.
+        for (time, wide) in [(0.0, 60.0), (0.5, 90.0), (1.5, 120.0)] {
+            let (x, y, w, h) = lit(&p, dir, time);
+            assert!((w as f64 - wide).abs() <= 4.0, "{time}: {w} wide");
+            assert!((h as f64 - wide / 4.0).abs() <= 4.0, "{time}: {h} tall");
+            assert!(
+                (x as f64 + w as f64 / 2.0 - 100.0).abs() <= 3.0,
+                "{time}: at {x}"
+            );
+            assert!(
+                (y as f64 + h as f64 / 2.0 - 100.0).abs() <= 3.0,
+                "{time}: at {y}"
+            );
+        }
+    }
+
     fn r(s: f64) -> Rational {
         Rational::from_secs_f64(s)
     }
@@ -2126,6 +2343,117 @@ mod piece_tests {
             project_dir: dir.into(),
             fonts_dir: None,
         }
+    }
+
+    /// A quiet part and a loud part are as far apart in the export as in the
+    /// edit: normalising moves the whole, it does not even things out.
+    #[test]
+    fn normalising_keeps_the_balance_of_the_mix() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let mut p = cuts(tmp.path(), 2, 4.0);
+        for c in &mut p.tracks[0].clips {
+            if let ClipSource::Media { asset_id, .. } = &mut c.source {
+                *asset_id = "a".into();
+            }
+        }
+        p.tracks[0].clips[0].gain_db = -10.0;
+        let req = request(tmp.path(), Quality::Standard, true);
+        render(&p, &req).unwrap();
+        let x = raw(&req.output, "-vn -ac 1 -ar 8000 -f s16le");
+        let level = |from: usize, to: usize| {
+            let v: Vec<f64> = x[from * 16000..to * 16000]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b) as f64)
+                .collect();
+            10.0 * (v.iter().map(|s| s * s).sum::<f64>() / v.len() as f64).log10()
+        };
+        let apart = level(5, 7) - level(1, 3);
+        assert!((apart - 10.0).abs() < 1.5, "{apart:.1} dB apart, not 10");
+    }
+
+    /// A photo between video shots does not change the file's colour range.
+    #[test]
+    fn photos_and_video_share_one_colour_range() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut p = cuts(dir, 2, 1.0);
+        let f = dir.join("photo.jpg");
+        let mut a: Vec<String> =
+            "-y -f lavfi -i color=gray:s=320x180 -frames:v 1 -pix_fmt yuvj420p"
+                .split(' ')
+                .map(String::from)
+                .collect();
+        a.push(f.to_string_lossy().into());
+        ffmpeg::run(&a).unwrap();
+        let mut asset = crate::probe(&f).unwrap();
+        asset.id = "photo".into();
+        p.assets.insert("photo".into(), asset);
+        p.tracks[0].clips[0].source = Clip::media("photo", r(0.0), r(0.0), r(1.0)).source;
+        let req = request(dir, Quality::High, false);
+        render(&p, &req).unwrap();
+        let t = ffmpeg::tools().unwrap();
+        let out = std::process::Command::new(&t.ffprobe)
+            .args(["-v", "error", "-select_streams", "v"])
+            .args(["-show_entries", "frame=color_range", "-of", "csv=p=0"])
+            .arg(&req.output)
+            .output()
+            .unwrap();
+        let ranges = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(!ranges.contains("pc"), "full range frames in {ranges}");
+    }
+
+    /// A card that swings upright leaves nothing behind where it was.
+    #[test]
+    fn a_turning_card_leaves_no_traces() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let f = dir.join("card.png");
+        let mut a: Vec<String> = "-y -f lavfi -i color=white:s=160x20 -frames:v 1"
+            .split(' ')
+            .map(String::from)
+            .collect();
+        a.push(f.to_string_lossy().into());
+        ffmpeg::run(&a).unwrap();
+        let mut p = Project::new("card", Settings::preset(Aspect::Square));
+        (p.settings.width, p.settings.height) = (200, 200);
+        let mut asset = crate::probe(&f).unwrap();
+        asset.id = "card".into();
+        p.assets.insert("card".into(), asset);
+        let mut c = Clip::media("card", r(0.0), r(0.0), r(1.0));
+        c.fit = Fit::Fit;
+        c.transform.scale = 0.5;
+        c.keyframes = [(0.0, 80.0), (0.8, 0.0)]
+            .map(|(time, value)| Keyframe {
+                property: "rotation".into(),
+                time: r(time),
+                value,
+                easing: Easing::Linear,
+            })
+            .to_vec();
+        p.tracks[0].clips = vec![c];
+        let req = request(dir, Quality::High, false);
+        render(&p, &req).unwrap();
+        let px = raw(&req.output, "-pix_fmt gray -f rawvideo");
+        let last = &px[px.len() - 200 * 200..];
+        // Upright it is 100 by 12.5 px in the middle; above and below is empty.
+        let stray = (0..200 * 200)
+            .filter(|i| !(85..115).contains(&(i / 200)) && last[*i] > 60)
+            .count();
+        assert_eq!(stray, 0, "{stray} px left behind");
     }
 
     /// Rendered in pieces and joined, a video has the same frames at the same
@@ -2216,6 +2544,31 @@ mod piece_tests {
             .unwrap()
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Silence before the first sound is kept, so the sound stays with its picture.
+    #[test]
+    fn sound_that_starts_late_stays_in_place() {
+        if ffmpeg::tools().is_err() {
+            eprintln!("skipping: ffmpeg not found");
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut p = cuts(dir, 3, 1.5);
+        p.tracks[0].clips[0].mute = true;
+        let out = dir.join("late.mka");
+        render_sound(&p, &request(dir, Quality::Draft, false), dir, &out).unwrap();
+        let heard = raw(&out, "-ac 1 -ar 8000 -f s16le");
+        let heard = heard.as_chunks::<2>().0;
+        let first = heard
+            .iter()
+            .position(|b| i16::from_le_bytes(*b).unsigned_abs() > 500)
+            .expect("there is sound");
+        let at = first as f64 / 8000.0;
+        assert!((at - 1.5).abs() < 0.03, "first sound at {at:.2} s");
+        let len = heard.len() as f64 / 8000.0;
+        assert!((len - 4.5).abs() < 0.05, "{len:.2} s long");
     }
 
     /// More sounds than one process takes are mixed in groups, to the same mix.

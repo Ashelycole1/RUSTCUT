@@ -314,6 +314,12 @@ impl CurlTransport {
                 .arg(&url)
                 .output()
                 .map_err(|e| format!("curl not available: {e}"))?;
+            if o.status.code() == Some(7) && !self.cred.provider.needs_key {
+                return Err(format!(
+                    "{NOT_RUNNING} {}. Start it, then try again.",
+                    self.base_url
+                ));
+            }
             if !o.status.success() && o.stdout.is_empty() {
                 return Err(format!(
                     "network error: {}",
@@ -327,6 +333,37 @@ impl CurlTransport {
         let _ = std::fs::remove_dir_all(&tmp);
         r
     }
+}
+
+const NOT_RUNNING: &str = "Nothing is answering at";
+
+/// The models a local server such as Ollama has, by name. Empty if it's off.
+pub fn local_models(base_url: &str) -> Vec<String> {
+    let Ok(o) = Command::new("curl")
+        .args(["-s", "--max-time", "3"])
+        .arg(format!("{base_url}/models"))
+        .output()
+    else {
+        return vec![];
+    };
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or(Value::Null);
+    let mut names: Vec<String> = v["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["id"].as_str().map(String::from))
+        .collect();
+    names.sort();
+    names
+}
+
+/// The models to offer in Settings: only a local server is asked.
+pub fn offered_models() -> Vec<String> {
+    chosen_provider()
+        .and_then(|p| providers::get(&p))
+        .filter(|p| !p.needs_key)
+        .map(|p| local_models(&base_url_for(p)))
+        .unwrap_or_default()
 }
 
 fn uniq() -> u128 {
@@ -362,10 +399,20 @@ impl Transport for CurlTransport {
                                 "{} rejected the API key ({code}). Check it in Settings or {}.",
                                 self.cred.provider.name, self.cred.provider.key_envs[0]
                             ),
+                            404 if !self.cred.provider.needs_key => {
+                                let have = local_models(&self.base_url);
+                                let have = match have.is_empty() {
+                                    true => "Nothing is installed there yet.".into(),
+                                    false => format!("Installed: {}.", have.join(", ")),
+                                };
+                                format!("{msg}. {have} Choose the model in Settings; it must be able to use tools.")
+                            }
                             _ => last,
                         });
                     }
                 }
+                // Nothing is there to wait for.
+                Err(e) if e.starts_with(NOT_RUNNING) => return Err(e),
                 Err(e) => last = e,
             }
             if attempt < 4 {
@@ -570,6 +617,7 @@ impl Agent {
                 }
             }
             if let Some(u) = resp.get("usage") {
+                st.usage.tokens("agent", u);
                 emit("usage", json!({"usage": u, "model": resp["model"]}));
             }
 
@@ -809,5 +857,55 @@ mod tests {
         ] {
             assert_eq!(super::b64(i.as_bytes()), o);
         }
+    }
+}
+
+#[cfg(test)]
+mod local_model_tests {
+
+    /// A local server that is off, or lacks the model, says so at once.
+    #[test]
+    fn a_local_model_that_is_not_ready_is_explained() {
+        use super::*;
+        use std::io::{Read, Write};
+        let (provider, secret) = providers::pick(Some("ollama"), |_| None).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}/v1", listener.local_addr().unwrap());
+        let mut t = CurlTransport::new(Credential {
+            provider,
+            secret,
+            bearer: true,
+            source: "",
+        });
+        t.base_url = base.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming().take(3) {
+                let mut s = s.unwrap();
+                let mut b = vec![0; 65536];
+                let n = s.read(&mut b).unwrap();
+                let (code, body) = if b[..n].starts_with(b"GET /v1/models") {
+                    ("200 OK", r#"{"data":[{"id":"qwen3:8b"}]}"#)
+                } else {
+                    (
+                        "404 Not Found",
+                        r#"{"error":{"message":"model 'llama3.1' not found"}}"#,
+                    )
+                };
+                write!(
+                    s,
+                    "HTTP/1.1 {code}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        assert_eq!(local_models(&base), ["qwen3:8b"]);
+        let e = t.send(&json!({"model": "llama3.1", "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]})).unwrap_err();
+        assert!(e.contains("not found") && e.contains("qwen3:8b"), "{e}");
+        // The listener has gone after three requests.
+        let started = std::time::Instant::now();
+        let e = t.send(&json!({"model": "llama3.1", "max_tokens": 10, "messages": [{"role": "user", "content": "hi"}]})).unwrap_err();
+        assert!(e.contains("Nothing is answering at"), "{e}");
+        assert!(started.elapsed().as_secs() < 10);
     }
 }

@@ -10,11 +10,13 @@ pub mod args;
 pub mod batch;
 pub mod chat;
 pub mod providers;
+pub mod reel;
 pub mod reference;
 pub mod reveal;
 pub mod saver;
 pub mod studio;
 pub mod tools;
+pub mod usage;
 
 pub use studio::{Shared, Studio, Workspace};
 pub use tools::{call, registry, Out, Tool};

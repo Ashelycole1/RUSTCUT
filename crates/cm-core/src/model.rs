@@ -704,7 +704,9 @@ pub struct CaptionTrack {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CaptionStyle {
     /// "karaoke" (active word highlighted), "pop" (one word at a time),
-    /// "phrase" (plain lines), "bold_box" (boxed phrases).
+    /// "phrase" (plain lines), "bold_box" (boxed phrases), "keyword" (the key
+    /// word coloured), "layered" (key word big, in serif), "typewriter",
+    /// "flip" (words flip in), "burst" (the line flies apart at its end).
     pub preset: String,
     pub text: TextStyle,
     /// Max characters per line.

@@ -1,6 +1,6 @@
 //! Where RustCut keeps its files and reads its settings.
 //!
-//! The program was called Cinemind before version 1.1. Settings, projects and
+//! The program was called Cinemind before version 1.0. Settings, projects and
 //! environment variables under the old name keep working: the new name is
 //! looked at first, then the old one. Nothing under the old name is changed or
 //! deleted, except that a project already using a `.cinemind` work folder goes

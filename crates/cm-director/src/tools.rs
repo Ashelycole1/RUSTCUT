@@ -19,7 +19,7 @@ pub struct Out {
     pub image: Option<PathBuf>,
 }
 
-fn out(summary: impl Into<String>, data: Value) -> R<Out> {
+pub(crate) fn out(summary: impl Into<String>, data: Value) -> R<Out> {
     Ok(Out {
         summary: summary.into(),
         data,
@@ -216,6 +216,36 @@ const TEXT_PRESETS: &[&str] = &[
     "plain",
 ];
 
+const CAPTION_PRESETS: &[&str] = &[
+    "karaoke",
+    "pop",
+    "phrase",
+    "bold_box",
+    "keyword",
+    "layered",
+    "typewriter",
+    "flip",
+    "burst",
+];
+
+/// Switch captions to a preset, with the look it is drawn for.
+fn set_caption_preset(style: &mut CaptionStyle, name: &str) -> R<()> {
+    if !CAPTION_PRESETS.contains(&name) {
+        return Err(format!(
+            "no caption preset '{name}'. There are: {}",
+            CAPTION_PRESETS.join(", ")
+        ));
+    }
+    if matches!(name, "keyword" | "layered" | "typewriter") {
+        style.text.uppercase = false;
+    }
+    if matches!(name, "flip" | "burst") {
+        style.text.uppercase = true;
+    }
+    style.preset = name.into();
+    Ok(())
+}
+
 fn apply_text_overrides(style: &mut TextStyle, v: &Value) -> R<()> {
     if let Some(p) = v.get("position") {
         style.position = match p {
@@ -263,7 +293,12 @@ fn placements(p: &Project, asset_id: &str) -> Vec<(Rational, Rational, Rational,
 }
 
 /// Map a source-time range of an asset to timeline ranges (via every clip that uses it).
-fn source_to_timeline(p: &Project, asset_id: &str, a: f64, b: f64) -> Vec<(Rational, Rational)> {
+pub(crate) fn source_to_timeline(
+    p: &Project,
+    asset_id: &str,
+    a: f64,
+    b: f64,
+) -> Vec<(Rational, Rational)> {
     let mut v = vec![];
     for (start, si, so, sp) in placements(p, asset_id) {
         let lo = a.max(si.as_f64());
@@ -277,7 +312,7 @@ fn source_to_timeline(p: &Project, asset_id: &str, a: f64, b: f64) -> Vec<(Ratio
     v
 }
 
-fn transcript_words(a: &Asset) -> Vec<cm_analysis::transcribe::TWord> {
+pub(crate) fn transcript_words(a: &Asset) -> Vec<cm_analysis::transcribe::TWord> {
     a.analysis
         .get("transcript")
         .and_then(|t| t.get("words"))
@@ -760,7 +795,7 @@ fn import_one(st: &Studio, path: &Path, license: Option<License>) -> R<Value> {
 
 /// Look at a file on its way in: what it is, and a thumbnail. Touches no shared
 /// state, so many files can be read at once.
-fn read_asset(path: &Path, license: Option<License>, cm: &Path, dir: &Path) -> R<Asset> {
+pub(crate) fn read_asset(path: &Path, license: Option<License>, cm: &Path, dir: &Path) -> R<Asset> {
     let mut a = cm_media::probe(path).map_err(media_err)?;
     a.license = license.or(Some(License {
         id: "Own".into(),
@@ -797,7 +832,7 @@ fn read_asset(path: &Path, license: Option<License>, cm: &Path, dir: &Path) -> R
 
 /// Put a file that was read into the project, and start its proxy in the
 /// background if it is a large video.
-fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
+pub(crate) fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
     let info = json!({"id": a.id, "name": a.name, "kind": a.kind, "duration": a.duration.map(ms), "size": a.width.zip(a.height).map(|(w,h)| format!("{w}x{h}")), "has_audio": a.has_audio});
     let id = a.id.clone();
     let needs_proxy =
@@ -807,7 +842,8 @@ fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
         // Decoding a large video is the slow part of import; do it once, off the
         // request, for both the proxy and the shot-change scores.
         let src = path.to_path_buf();
-        let proxy = cm.join("proxies").join(format!("{id}.mp4"));
+        let ext = cm_media::proxy_ext(path);
+        let proxy = cm.join("proxies").join(format!("{id}.{ext}"));
         let job_id = id.clone();
         let work = cm
             .file_name()
@@ -824,7 +860,7 @@ fn add_asset(st: &Studio, path: &Path, a: Asset, cm: &Path) -> R<Value> {
                             .cloned()
                             .ok_or_else(|| "gone".to_string())
                     }) {
-                        asset.proxy = Some(format!("{work}/proxies/{job_id}.mp4"));
+                        asset.proxy = Some(format!("{work}/proxies/{job_id}.{ext}"));
                         asset.analysis.insert("scene_scores".into(), json!(scores));
                         let _ = st.apply_untracked(Operation::UpdateAsset { asset });
                         st.changed("proxy ready");
@@ -1910,7 +1946,8 @@ fn fx_list(_st: &Studio, _v: &Value) -> R<Out> {
             "transitions": cm_media::fx::TRANSITIONS.iter().map(|(n, d)| json!({"kind": n, "use": d})).collect::<Vec<_>>(),
             "text_presets": TEXT_PRESETS,
             "text_animations": ["none", "fade", "pop", "slide_up", "typewriter", "blur"],
-            "caption_presets": ["karaoke", "pop", "phrase", "bold_box"],
+            "caption_presets": CAPTION_PRESETS,
+            "sounds": crate::reel::sound_list(),
             "fit_modes": ["fill", "fit", "blur_fill", "stretch"],
             "keyframe_properties": ["x", "y", "scale", "rotation", "gain_db"],
         }),
@@ -2149,7 +2186,7 @@ fn text_add_captions(st: &Studio, v: &Value) -> R<Out> {
     }
     let mut style = CaptionStyle::default();
     if let Some(p) = s(v, "preset") {
-        style.preset = p.into();
+        set_caption_preset(&mut style, p)?;
         if p == "bold_box" {
             style.text.box_color = Some("#000000B3".into());
         }
@@ -2197,7 +2234,7 @@ fn text_style_captions(st: &Studio, v: &Value) -> R<Out> {
             .ok_or_else(|| "no captions yet; text_add_captions first".to_string()),
     })?;
     if let Some(p) = s(v, "preset") {
-        cap.style.preset = p.into();
+        set_caption_preset(&mut cap.style, p)?;
     }
     if let Some(m) = f(v, "max_chars") {
         cap.style.max_chars = m as u32;
@@ -3058,6 +3095,8 @@ fn build_registry() -> Vec<Tool> {
         tool!("timeline_slide", "Slide a clip in time, trimming neighbours so nothing else moves.", obj(vec![("clip_id", st("clip"), true), ("delta", time("seconds"), true)]), timeline_slide),
         tool!("timeline_set_speed", "Change a clip's speed (0.5 = slow motion). Ripple keeps later clips attached.", obj(vec![("clip_id", st("clip"), true), ("speed", num("0.05..100"), true), ("ripple", boo("default true"), false)]), timeline_set_speed),
         tool!("timeline_update_clip", "Patch any clip fields: opacity, fit, transform{x,y,scale,rotation,crop,focus,flip_h}, gain_db, mute, reverse, fade_in, fade_out, label.", obj(vec![("clip_id", st("clip"), true), ("patch", json!({"type": "object", "description": "fields to change, e.g. {\"transform\":{\"scale\":1.15},\"fade_out\":1}"}), true)]), timeline_update_clip),
+        tool!("timeline_split_screen", "Show a screenshot, page or clip while the speaker keeps talking: it slides into the top of a vertical frame (the right of a wide one) and the speaker moves to the other half, then both go back. e.g. {\"asset_id\": \"a1\", \"on_word\": \"website\", \"duration\": 4}", obj(vec![("asset_id", st("picture or video to show"), true), ("at", time("timeline time; or use on_word"), false), ("on_word", st("a word or short phrase that is said, e.g. \"claude\""), false), ("nth", num("which time it is said, default 1"), false), ("duration", time("default 4"), false), ("source_in", time("where to start in a video"), false), ("speaker", en("where the speaker goes: bottom (default) or top in a vertical frame, left (default) or right in a wide one", &["bottom", "top", "left", "right"]), false)]), crate::reel::timeline_split_screen),
+        tool!("timeline_hide_jump_cuts", "Fix the jump where a piece of a recording was cut out. With cover_asset_ids, B-roll goes over each cut while the voice carries on underneath (best). Without, every other piece is framed tighter so the cut looks meant. Run it after timeline_remove_silence.", obj(vec![("cover_asset_ids", arr("B-roll to lay over the cuts, used in turn", json!({"type": "string"})), false), ("clip_ids", arr("only these incoming clips; default every jump cut", json!({"type": "string"})), false), ("zoom", num("tighter framing, 1.05..1.6, default 1.12"), false)]), crate::reel::timeline_hide_jump_cuts),
         tool!("timeline_close_gaps", "Slide clips left to remove gaps on a track (default main).", obj(vec![("track_id", st("track"), false)]), timeline_close_gaps),
         tool!("timeline_remove_ranges", "Cut time ranges out of the whole timeline (all unlocked tracks and captions), rippling.", obj(vec![("ranges", arr("ranges", json!({"type": "object", "properties": {"start": {"type": "number"}, "end": {"type": "number"}}})), true)]), timeline_remove_ranges),
         tool!("timeline_remove_silence", "Jump-cut out silences from speech clips on the timeline (keeps a little padding).", obj(vec![("asset_id", st("default: all main-track speech"), false), ("threshold_db", num("default -35"), false), ("min_duration", num("default 0.35s"), false), ("padding", num("seconds kept around speech, default 0.08"), false)]), timeline_remove_silence),
@@ -3073,10 +3112,13 @@ fn build_registry() -> Vec<Tool> {
         tool!("fx_set_keyframes", "Animate a clip property over time (times relative to clip start).", obj(vec![("clip_id", st("clip"), true), ("property", en("property", &["x", "y", "scale", "rotation", "gain_db"]), true), ("keyframes", arr("[{time,value,easing}]", json!({"type": "object"})), true)]), fx_set_keyframes),
         tool!("transition_apply", "Transition into clips from the previous clip (clip_id \"all\" = every cut). kind \"cut\" removes.", obj(vec![("clip_ids", arr("incoming clips or [\"all\"]", json!({"type": "string"})), true), ("kind", st("see fx_list transitions"), true), ("duration", time("default 0.4"), false)]), transition_apply),
         // text
-        tool!("text_add_captions", "Build animated captions from transcripts of assets on the timeline.", obj(vec![("asset_id", st("default: all transcribed"), false), ("preset", en("style", &["karaoke", "pop", "phrase", "bold_box"]), false), ("max_chars", num("per line"), false), ("highlight_color", st("#RRGGBB"), false), ("color", st("#RRGGBB"), false), ("size", num("fraction of height"), false), ("position", any("caption_safe (default), bottom, center, top or {custom:{x,y}}"), false), ("uppercase", boo(""), false), ("font", st(""), false)]), text_add_captions),
-        tool!("text_style_captions", "Restyle existing captions.", obj(vec![("captions_id", st("default first"), false), ("preset", en("", &["karaoke", "pop", "phrase", "bold_box"]), false), ("highlight_color", st(""), false), ("color", st(""), false), ("size", num(""), false), ("position", any(""), false), ("uppercase", boo(""), false), ("hidden", boo(""), false), ("max_chars", num(""), false), ("max_lines", num(""), false)]), text_style_captions),
+        tool!("fx_punch_in", "Punch in on a spoken word: a fast zoom that lands on the cue, holds, and eases back. Use it on 3-5 lines a minute, never constantly. Zooms towards the clip's focus point, so run analyze_reframe first. e.g. {\"on_word\": \"free\", \"zoom\": 1.18}", obj(vec![("at", time("timeline time; or use on_word"), false), ("on_word", st("a word or short phrase that is said, e.g. \"claude\""), false), ("nth", num("which time it is said, default 1"), false), ("zoom", num("1.02..2, default 1.15"), false), ("hold", num("seconds to stay in, default 1.2"), false), ("rise", num("seconds to get there, default 0.2; 0 = instant"), false), ("clip_id", st("default: the main clip at that time"), false)]), crate::reel::fx_punch_in),
+        tool!("text_add_captions", "Build animated captions from transcripts of assets on the timeline.", obj(vec![("asset_id", st("default: all transcribed"), false), ("preset", en("karaoke, pop, phrase, bold_box; keyword = words appear as said, the key word coloured; layered = small line with the key word big in serif italic; typewriter = typed in time with the voice; flip = each word flips in; burst = the line flies apart as it ends", CAPTION_PRESETS), false), ("max_chars", num("per line"), false), ("highlight_color", st("#RRGGBB"), false), ("color", st("#RRGGBB"), false), ("size", num("fraction of height"), false), ("position", any("caption_safe (default), bottom, center, top or {custom:{x,y}}"), false), ("uppercase", boo(""), false), ("font", st(""), false)]), text_add_captions),
+        tool!("text_style_captions", "Restyle existing captions.", obj(vec![("captions_id", st("default first"), false), ("preset", en("", CAPTION_PRESETS), false), ("highlight_color", st(""), false), ("color", st(""), false), ("size", num(""), false), ("position", any(""), false), ("uppercase", boo(""), false), ("hidden", boo(""), false), ("max_chars", num(""), false), ("max_lines", num(""), false)]), text_style_captions),
         tool!("text_set_words", "Write or correct caption words directly (timeline times).", obj(vec![("words", arr("[{text,start,end}]", json!({"type": "object"})), true), ("captions_id", st("track to replace"), false)]), text_set_words),
         // audio
+        tool!("audio_get_sounds", "Download the real sound recordings (mouse clicks, camera shutters, keyboards, whooshes, impacts, bells...) to this computer, once for all projects. All CC0: free for any use, no credit needed. Skips what is already here. e.g. {}", obj(vec![("sounds", arr("only these; default all", json!({"type": "string"})), false)]), crate::reel::audio_get_sounds),
+        tool!("audio_add_sfx", "Add a sound effect: a real CC0 recording once audio_get_sounds has run, else a built-in stand-in. Its loudest moment lands exactly on the cue and it sits under the voice. auto=true places them for the whole edit from what is on screen: titles, moving transitions, punch-ins, pictures on top; running it again replaces them. e.g. {\"sound\": \"pop\", \"on_word\": \"free\"} or {\"auto\": true}", obj(vec![("sound", en("impact = hook or big claim, riser = ends on a reveal, whoosh = scene change, swish = punch-in, pop = text or sticker, click = cursor, typing = typed text, shutter = photo or screenshot, ding = call to action, sparkle = a win, notification = a message pops up, cash = a price or a sale", &["impact", "riser", "whoosh", "swish", "pop", "click", "typing", "shutter", "ding", "sparkle", "notification", "cash"]), false), ("at", time("timeline time; or use on_word"), false), ("on_word", st("a word or short phrase that is said, e.g. \"claude\""), false), ("nth", num("which time it is said, default 1"), false), ("auto", boo("place sounds across the whole edit"), false), ("gain_db", num("default: a level that suits the sound"), false)]), crate::reel::audio_add_sfx),
         tool!("audio_add_music", "Lay a music bed (default: whole edit, -10 dB, fades).", obj(vec![("asset_id", st("music asset"), true), ("start", time(""), false), ("source_in", time("start point in the song"), false), ("duration", time(""), false), ("gain_db", num("default -10"), false), ("fade_in", time(""), false), ("fade_out", time(""), false)]), audio_add_music),
         tool!("audio_set_gain", "Set gain on clips or a track.", obj(vec![("gain_db", num("dB"), true), ("clip_ids", arr("clips", json!({"type": "string"})), false), ("track_id", st("track"), false)]), audio_set_gain),
         tool!("audio_duck", "Turn automatic music ducking under dialogue on/off (default on).", obj(vec![("enabled", boo(""), true)]), audio_duck),
@@ -3131,14 +3173,17 @@ pub(crate) fn unknown_tool(name: &str) -> String {
     }
 }
 
-/// Run a tool by name, broadcasting activity. `actor` = "agent" | "user" | "mcp".
+/// Run a tool by name, broadcasting activity. `actor` = "agent" | "user" | "mcp",
+/// or "mcp:<name>" when the connected agent said who it is.
 pub fn call(st: &Studio, name: &str, args: &Value, actor: &str) -> R<Out> {
     let tool = find(name).ok_or_else(|| unknown_tool(name))?;
     if !name.starts_with("ui_") {
         st.bus
             .emit(json!({"type": "tool_started", "tool": name, "actor": actor}));
     }
+    let started = std::time::Instant::now();
     let mut r = (tool.run)(st, args);
+    st.usage.call(actor, name, r.is_ok(), started.elapsed());
     // Edits are saved in the background; a failure there must reach the caller.
     if let Some(e) = st.save_error() {
         let warn = format!("WARNING: edits are only in memory, saving fails: {e}");

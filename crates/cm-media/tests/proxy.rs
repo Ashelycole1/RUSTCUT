@@ -121,3 +121,35 @@ fn damaged_footage_is_an_error_and_leaves_no_proxy() {
         assert!(names(out.parent().unwrap()).is_empty());
     }
 }
+
+/// The preview copy of a cut-out keeps what is see-through; H.264 would not.
+#[test]
+fn transparency_survives_the_preview_copy() {
+    if cm_media::ffmpeg::tools().is_err() {
+        eprintln!("skipping: ffmpeg not found");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    for (name, args, want) in [
+        (
+            "cut.mov",
+            "-c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le",
+            true,
+        ),
+        ("plain.mp4", "-c:v libx264 -pix_fmt yuv420p", false),
+    ] {
+        let f = tmp.path().join(name);
+        let mut a: Vec<String> = format!("-y -f lavfi -i testsrc=s=64x64:d=0.2 {args}")
+            .split(' ')
+            .map(String::from)
+            .collect();
+        a.push(f.to_string_lossy().into());
+        cm_media::ffmpeg::run(&a).unwrap();
+        assert_eq!(cm_media::see_through(&f), want, "{name}");
+        let copy = tmp
+            .path()
+            .join(format!("copy-{name}.{}", cm_media::proxy_ext(&f)));
+        cm_media::make_proxy(&f, &copy).unwrap();
+        assert_eq!(cm_media::see_through(&copy), want, "copy of {name}");
+    }
+}

@@ -665,15 +665,46 @@ pub fn fetch(hit: &Hit, dir: &Path, ledger: &Path) -> Result<PathBuf, String> {
             return Err(format!("download failed for {}", hit.download_url));
         }
     }
+    record(ledger, &file, &hit.title, &hit.id, &hit.license)?;
+    Ok(file)
+}
+
+/// Download one known file. Nothing is left behind if it fails.
+pub fn download(url: &str, file: &Path) -> Result<(), String> {
+    let ok = Command::new("curl")
+        .args(["-sS", "-L", "--fail", "--max-time", "60"])
+        // A stalled connection is dropped early and tried again.
+        .args(["--connect-timeout", "10", "--speed-time", "8"])
+        .args(["--speed-limit", "1000", "--retry", "2"])
+        .args(["--max-filesize", "20000000", "-A", "rustcut/0.1", "-o"])
+        .arg(file)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("curl: {e}"))?
+        .success();
+    if !ok {
+        let _ = std::fs::remove_file(file);
+        return Err(format!("download failed for {url}"));
+    }
+    Ok(())
+}
+
+/// Write down where a file came from and what its license allows.
+pub fn record(
+    ledger: &Path,
+    file: &Path,
+    title: &str,
+    id: &str,
+    license: &License,
+) -> Result<(), String> {
     let mut entries: Vec<serde_json::Value> = std::fs::read_to_string(ledger)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
     entries.retain(|e| e["file"] != file.display().to_string());
-    entries.push(serde_json::json!({ "file": file.display().to_string(), "title": hit.title, "provider": hit.provider, "id": hit.id, "license": hit.license, "page_url": hit.page_url, "author": hit.author }));
+    entries.push(serde_json::json!({ "file": file.display().to_string(), "title": title, "provider": license.provider, "id": id, "license": license, "page_url": license.source_url, "author": license.author }));
     std::fs::write(ledger, serde_json::to_string_pretty(&entries).unwrap())
-        .map_err(|e| e.to_string())?;
-    Ok(file)
+        .map_err(|e| e.to_string())
 }
 
 /// credits.md from asset licenses.

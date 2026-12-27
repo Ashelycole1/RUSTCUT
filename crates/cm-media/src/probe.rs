@@ -7,6 +7,25 @@ use std::process::Command;
 
 const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"];
 
+/// Whether the picture of `path` can carry transparency: a cut-out, say. Its
+/// preview copy could not, so such a file is always read itself.
+pub fn see_through(path: &Path) -> bool {
+    let Ok(t) = tools() else { return false };
+    Command::new(&t.ffprobe)
+        .args(["-v", "error", "-select_streams", "v:0"])
+        .args(["-show_entries", "stream=pix_fmt", "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .is_ok_and(|o| {
+            let pix = String::from_utf8_lossy(&o.stdout);
+            [
+                "yuva", "gbrap", "rgba", "argb", "bgra", "abgr", "ya8", "ya16",
+            ]
+            .iter()
+            .any(|a| pix.trim().starts_with(a))
+        })
+}
+
 /// Inspect a file and describe it as an asset (not yet added to a project).
 pub fn probe(path: &Path) -> MediaResult<Asset> {
     let t = tools()?;

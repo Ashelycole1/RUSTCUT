@@ -184,7 +184,11 @@ impl AssBuilder {
                 .iter()
                 .enumerate()
                 .map(|(i, c)| {
-                    let t0 = ((i as f64 * per) as i64 - e).max(0);
+                    let t0 = (i as f64 * per) as i64 - e;
+                    // Typed before this range starts: there from its first frame.
+                    if t0 < 0 {
+                        return format!("{{\\alpha&H00&}}{}", esc(&c.to_string()));
+                    }
                     format!(
                         "{{\\alpha&HFF&\\t({t0},{},\\alpha&H00&)}}{}",
                         t0 + 1,
@@ -221,10 +225,11 @@ impl AssBuilder {
                 continue;
             }
             let word = |w: &Word| {
+                let text = unstar(&w.text);
                 if st.text.uppercase {
-                    w.text.to_uppercase()
+                    text.to_uppercase()
                 } else {
-                    w.text.clone()
+                    text.to_string()
                 }
             };
             let lines = line_break(
@@ -232,6 +237,113 @@ impl AssBuilder {
                 st.max_chars as usize,
             );
             match st.preset.as_str() {
+                "keyword" | "layered" | "typewriter" | "flip" | "burst" => {
+                    let shown = page.iter().map(word).collect::<Vec<_>>();
+                    let key = key_word(&page);
+                    // Tag times count from the start of the event, which cannot
+                    // be before the start of the range.
+                    let from = p0.max(0.0);
+                    let ms = |t: f64| ((t - from) * 1000.0).round() as i64;
+                    let mut n = 0;
+                    let mut body = String::new();
+                    for (li, l) in lines.iter().enumerate() {
+                        if li > 0 {
+                            body.push_str("\\N");
+                        }
+                        for wi in 0..l.split(' ').count() {
+                            let Some((w, text)) = page.get(n).zip(shown.get(n)) else {
+                                break;
+                            };
+                            let at = ms(w.start.as_f64() - offset);
+                            let is_key = key == Some(n);
+                            let big = is_key && st.preset == "layered";
+                            // The key word of a layered page has a line to itself.
+                            if big && wi > 0 {
+                                body.push_str("\\N");
+                            } else if wi > 0 && !body.ends_with("\\N") {
+                                body.push(' ');
+                            }
+                            let look = if big {
+                                format!("\\c{hl}\\fnGeorgia\\i1\\fscx175\\fscy175")
+                            } else if is_key {
+                                format!("\\c{hl}")
+                            } else {
+                                String::new()
+                            };
+                            match st.preset.as_str() {
+                                "typewriter" => {
+                                    let len = (w.end - w.start).as_f64() * 1000.0;
+                                    let count = text.chars().count().max(1) as f64;
+                                    for (ci, ch) in text.chars().enumerate() {
+                                        let t = at + (len * 0.8 * ci as f64 / count) as i64;
+                                        body.push_str(&format!(
+                                            "{{\\r{look}{}}}{}",
+                                            reveal(t, 1, "\\alpha&HFF&", "\\alpha&H00&"),
+                                            esc(&ch.to_string())
+                                        ));
+                                    }
+                                }
+                                "flip" => body.push_str(&format!(
+                                    "{{\\r{look}{}{}}}{}",
+                                    reveal(at, 40, "\\alpha&HFF&", "\\alpha&H00&"),
+                                    reveal(at, 160, "\\frx-90", "\\frx0"),
+                                    esc(text)
+                                )),
+                                _ => body.push_str(&format!(
+                                    "{{\\r{look}{}}}{}",
+                                    reveal(at, 70, "\\alpha&HFF&", "\\alpha&H00&"),
+                                    esc(text)
+                                )),
+                            }
+                            // Go back to the plain look before a space or a new line.
+                            body.push_str("{\\r}");
+                            if big && n + 1 < page.len() && wi + 1 < l.split(' ').count() {
+                                body.push_str("\\N");
+                            }
+                            n += 1;
+                        }
+                    }
+                    let tags = format!("{{\\an{an}\\pos({x:.0},{y:.0})}}");
+                    let mut show = |a: f64, b: f64, body: &str| {
+                        if b > a {
+                            self.events.push(format!(
+                                "Dialogue: 2,{},{},{style},,0,0,0,,{tags}{body}",
+                                ts(a),
+                                ts(b)
+                            ));
+                        }
+                    };
+                    if st.preset == "burst" {
+                        // Letters spread, blur and fade in the last moment.
+                        let out = (p1 - 0.22).max(p0);
+                        show(from, out, &body);
+                        let past = ((-out).max(0.0) * 1000.0) as i64;
+                        let anim = format!(
+                            "\\t({},{},1.6,\\fsp{:.1}\\blur14\\alpha&HFF&)",
+                            -past,
+                            220 - past,
+                            self.w as f64 * 0.05
+                        );
+                        let mut n = 0;
+                        let text = lines
+                            .iter()
+                            .map(|l| {
+                                l.split(' ')
+                                    .map(|token| {
+                                        let c = if key == Some(n) { &hl } else { &base };
+                                        n += 1;
+                                        format!("{{\\c{c}}}{}", esc(token))
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(" ")
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\\N");
+                        show(out, p1, &format!("{{{anim}}}{text}"));
+                    } else {
+                        show(from, p1, &body);
+                    }
+                }
                 "pop" => {
                     for (i, w) in page.iter().enumerate() {
                         let s = w.start.as_f64() - offset;
@@ -327,6 +439,65 @@ impl AssBuilder {
     }
 }
 
+/// A word written `*like this*` is the key word of its page: the stars are for
+/// us, not for the screen.
+fn unstar(w: &str) -> &str {
+    let core = w.trim_end_matches(['.', ',', '!', '?']);
+    match core.strip_prefix('*').and_then(|c| c.strip_suffix('*')) {
+        Some(inner) if !inner.is_empty() => inner,
+        _ => w,
+    }
+}
+
+/// The word that carries a page: the starred one, else a number, else the
+/// longest word that says something. None when they are all small words.
+fn key_word(page: &[Word]) -> Option<usize> {
+    const SMALL: &[&str] = &[
+        "about", "after", "again", "also", "because", "been", "before", "being", "could", "does",
+        "doing", "every", "from", "going", "have", "here", "into", "just", "know", "like", "made",
+        "make", "more", "most", "much", "need", "only", "other", "over", "really", "same",
+        "should", "some", "such", "than", "that", "their", "them", "then", "there", "these",
+        "they", "thing", "things", "this", "those", "very", "want", "were", "what", "when",
+        "where", "which", "while", "will", "with", "would", "your", "you're", "that's", "don't",
+    ];
+    if let Some(i) = page.iter().position(|w| unstar(&w.text) != w.text) {
+        return Some(i);
+    }
+    if let Some(i) = page
+        .iter()
+        .position(|w| w.text.chars().any(|c| c.is_ascii_digit()))
+    {
+        return Some(i);
+    }
+    let size = |w: &Word| {
+        let t = w.text.to_lowercase();
+        let t = t.trim_matches(|c: char| !c.is_alphanumeric());
+        if SMALL.contains(&t) {
+            0
+        } else {
+            t.chars().count()
+        }
+    };
+    let mut best: Option<(usize, usize)> = None;
+    for (i, w) in page.iter().enumerate() {
+        let n = size(w);
+        if n >= 4 && best.is_none_or(|(_, m)| n > m) {
+            best = Some((i, n));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
+/// Tags that go from one state to another `at` ms into the event over `len`
+/// ms. Nothing once it is over. `at` may be negative: a range that starts in
+/// the middle carries on from there.
+fn reveal(at: i64, len: i64, from: &str, to: &str) -> String {
+    if at + len <= 0 {
+        return String::new();
+    }
+    format!("{from}\\t({at},{},{to})", at + len)
+}
+
 /// Group words into caption pages: break on long pauses, sentence ends, or
 /// when the page would exceed `max_chars × max_lines`.
 pub fn paginate(words: &[Word], max_chars: usize, max_lines: usize) -> Vec<Vec<Word>> {
@@ -381,6 +552,24 @@ pub fn line_break(words: &[String], max_chars: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A range (or a single frame) that starts while a title is being typed
+    /// shows the letters typed so far, from its first frame.
+    #[test]
+    fn typed_letters_stay_when_a_range_starts_late() {
+        let spec = TextSpec {
+            text: "abcd".into(),
+            style: TextStyle {
+                animation: TextAnimation::Typewriter,
+                ..TextStyle::default()
+            },
+        };
+        let mut b = AssBuilder::new(1080, 1920);
+        b.text(&spec, -0.1, 1.9); // 90 ms a letter: a and b are there
+        let event = b.events.last().unwrap();
+        assert_eq!(event.matches("alpha&HFF&").count(), 2, "{event}");
+        assert!(event.contains("{\\alpha&H00&}b"), "{event}");
+    }
 
     fn w(t: &str, a: f64, b: f64) -> Word {
         Word {
@@ -443,6 +632,73 @@ mod tests {
             "{s}"
         );
         assert!(!s.contains('*'), "{s}");
+    }
+
+    #[test]
+    fn the_key_word_is_the_one_that_says_something() {
+        let page = |t: &[&str]| t.iter().map(|x| w(x, 0.0, 0.1)).collect::<Vec<_>>();
+        assert_eq!(key_word(&page(&["this", "is", "captions"])), Some(2));
+        assert_eq!(
+            key_word(&page(&["editing", "in", "30", "minutes"])),
+            Some(2)
+        );
+        assert_eq!(key_word(&page(&["it's", "*so*", "important"])), Some(1));
+        assert_eq!(key_word(&page(&["that", "is", "it"])), None);
+        assert_eq!(unstar("*so*,"), "so");
+        assert_eq!(unstar("*"), "*");
+    }
+
+    #[test]
+    fn spoken_captions_show_every_word_once_and_survive_a_mid_line_start() {
+        for preset in ["keyword", "layered", "typewriter", "flip", "burst"] {
+            let mut cap = CaptionTrack {
+                id: "c".into(),
+                name: "c".into(),
+                words: vec![
+                    w("edit", 0.0, 0.4),
+                    w("*faster*", 0.4, 1.0),
+                    w("now", 1.0, 1.4),
+                ],
+                style: CaptionStyle::default(),
+                hidden: false,
+            };
+            cap.style.preset = preset.into();
+            let plain = |s: &str| {
+                let mut text = String::new();
+                let mut tag = false;
+                for c in s.split(",,0,0,0,,").nth(1).unwrap().chars() {
+                    match c {
+                        '{' => tag = true,
+                        '}' => tag = false,
+                        c if !tag => text.push(c),
+                        _ => {}
+                    }
+                }
+                text.replace("\\N", " ")
+            };
+            let mut b = AssBuilder::new(1080, 1920);
+            b.captions(&cap, 0.0, 10.0);
+            assert_eq!(plain(&b.events[0]), "EDIT FASTER NOW", "{preset}");
+            // Part-way through "now" appearing, the flip carries on.
+            if preset == "flip" {
+                let mut b = AssBuilder::new(1080, 1920);
+                b.captions(&cap, 1.05, 10.0);
+                assert!(
+                    b.events[0].contains("\\t(-50,110,\\frx0)"),
+                    "{}",
+                    b.events[0]
+                );
+            }
+            // Once words have been said they are simply there.
+            let mut b = AssBuilder::new(1080, 1920);
+            b.captions(&cap, 1.36, 10.0);
+            assert!(
+                preset == "burst" || !b.events[0].contains("\\t("),
+                "{preset}: {}",
+                b.events[0]
+            );
+            assert!(b.events[0].contains("0:00:00.00"), "{preset}");
+        }
     }
 
     #[test]

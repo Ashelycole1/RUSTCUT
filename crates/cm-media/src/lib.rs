@@ -13,10 +13,11 @@ pub mod ffmpeg;
 pub mod fx;
 pub mod probe;
 pub mod render;
+pub mod sfx;
 
 pub use cache::Cached;
 pub use ffmpeg::{has_filter, tools, version, MediaError, MediaResult};
-pub use probe::probe;
+pub use probe::{probe, see_through};
 pub use render::{render, render_key, Codec, Output, Quality, RenderRequest, RenderResult};
 
 use cm_core::{Project, Rational};
@@ -92,6 +93,20 @@ pub fn make_proxy(src: &Path, out: &Path) -> MediaResult<Vec<(f64, f64)>> {
     })
 }
 
+/// The container a preview copy of `src` goes in: H.264 in MP4, or, for a
+/// cut-out, one that keeps what is see-through.
+pub fn proxy_ext(src: &Path) -> &'static str {
+    if see_through(src) {
+        "mov"
+    } else {
+        "mp4"
+    }
+}
+
+fn is_clear(proxy: &Path) -> bool {
+    proxy.extension().is_some_and(|e| e == "mov")
+}
+
 fn encode_proxy(
     src: &Path,
     info: &cm_core::Asset,
@@ -103,9 +118,11 @@ fn encode_proxy(
     // Every frame reaches the null output and only the log is filtered: an output
     // that receives no frames (footage without a single cut) is an error in
     // FFmpeg 8 and later, and it would take the finished proxy down with it.
+    let clear = is_clear(out);
+    let pix = if clear { "yuva444p10le" } else { "yuv420p" };
     let graph = format!(
         "[0:v]{cap}split=2[p][s];\
-         [p]scale='if(gt(iw,ih),-2,540)':'if(gt(iw,ih),540,-2)':flags=bilinear,format=yuv420p[pv];\
+         [p]scale='if(gt(iw,ih),-2,540)':'if(gt(iw,ih),540,-2)':flags=bilinear,format={pix}[pv];\
          [s]scale=160:-2,select='gte(scene,0)',\
          metadata=mode=print:key=lavfi.scene_score:value=0.1:function=greater[sv]"
     );
@@ -130,10 +147,17 @@ fn encode_proxy(
             st("128k"),
         ]);
     }
-    args.extend(encoder.draft_args());
+    if clear {
+        args.extend(
+            "-c:v prores_ks -profile:v 4444 -alpha_bits 8 -qscale:v 13"
+                .split(' ')
+                .map(st),
+        );
+    } else {
+        args.extend(encoder.draft_args());
+        args.extend([st("-g"), st("15")]);
+    }
     args.extend([
-        st("-g"),
-        st("15"),
         st("-movflags"),
         st("+faststart"),
         out.to_string_lossy().into(),
