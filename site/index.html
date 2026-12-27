@@ -11,7 +11,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>RustCut: edit video by asking</title>
   <meta name="description" content="RustCut is a free, open-source video editor that runs on your computer. Say what you want and an AI director makes the cuts on a real timeline, checks its own work, and lets you undo any of it.">
-  <meta name="theme-color" content="#2fc4c4">
+  <meta name="theme-color" content="#121316">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="RustCut">
@@ -25,10 +25,13 @@
   <meta property="og:image" content="https://rustcut-site.vercel.app/media/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="RustCut: edit video by asking. A surf film on a timeline, cut on the beat.">
+  <meta property="og:image:alt" content="RustCut: edit video by asking. The editor with a surf film on its timeline and the Director chat beside it.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/archivo.e3a28ead.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="site.css">
+  <script src="theme.js"></script>
   <script src="site.js" defer></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"RustCut","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, macOS, Linux","description":"A free, open-source video editor with an AI director.","url":"https://rustcut-site.vercel.app/","license":"https://opensource.org/license/mit","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -45,6 +48,33 @@
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h10v11H9zM15 9V4H5v11h4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7"/></symbol>
+  <symbol id="g-cut" viewBox="0 0 24 24"><path d="M6 4.500v15M18 4.500v15M14 3l-4 18"/></symbol>
+  <symbol id="g-time" viewBox="0 0 24 24"><path d="M12 8v4.500l3 2M9 2.500h6M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16z"/></symbol>
+  <symbol id="g-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
+  <symbol id="g-join" viewBox="0 0 24 24"><path d="M3 6h6l6 12h6M3 18h6M15 6h6"/></symbol>
+  <symbol id="g-colour" viewBox="0 0 24 24"><path d="M12 3.500c4 4.300 6 7.300 6 10a6 6 0 0 1-12 0c0-2.700 2-5.700 6-10zM12 19.500v-16"/></symbol>
+  <symbol id="g-effects" viewBox="0 0 24 24"><path d="M11 3l1.800 5.700L18.500 10.500l-5.700 1.800L11 18l-1.800-5.700L3.500 10.500l5.700-1.800zM18.500 16v5M16 18.500h5"/></symbol>
+  <symbol id="g-words" viewBox="0 0 24 24"><path d="M5 7.500V5h14v2.500M12 5v14M9 19h6"/></symbol>
+  <symbol id="g-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 6.500v11M12 3.500v17M16 7.500v9M20 10.500v3"/></symbol>
+  <symbol id="g-tidy" viewBox="0 0 24 24"><path d="M3 12h4M17 12h4M9.500 7v10M14.500 7v10"/></symbol>
+  <symbol id="g-deliver" viewBox="0 0 24 24"><path d="M12 15V3.500M7.500 8 12 3.500 16.500 8M4 14v6h16v-6"/></symbol>
+  <symbol id="g-clip" viewBox="0 0 24 24"><path d="M3.500 5h17v14h-17zM8 5v14M16 5v14M3.500 12H8M16 12h4.500"/></symbol>
+  <symbol id="g-link" viewBox="0 0 24 24"><path d="M10 14l4-4M8.500 11 6 13.500a3.500 3.500 0 0 0 5 5l2.500-2.500M15.500 13l2.500-2.500a3.500 3.500 0 0 0-5-5L10.500 8"/></symbol>
+  <symbol id="g-idea" viewBox="0 0 24 24"><path d="M9 17.500h6M10 20.500h4M12 3.500a6 6 0 0 0-3.500 10.900V17.500h7v-3.100A6 6 0 0 0 12 3.500z"/></symbol>
+  <symbol id="g-model" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3.500V7M14 3.500V7M10 17v3.500M14 17v3.500M3.500 10H7M3.500 14H7M17 10h3.500M17 14h3.500"/></symbol>
+  <symbol id="g-look" viewBox="0 0 24 24"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"/></symbol>
+  <symbol id="g-plan" viewBox="0 0 24 24"><path d="M5 3.500h14v17H5zM8.500 8.500h7M8.500 12h7M8.500 15.500h4"/></symbol>
+  <symbol id="g-gauge" viewBox="0 0 24 24"><path d="M4 17.500a8.500 8.500 0 1 1 16 0M12 15l4-5.500"/></symbol>
+  <symbol id="g-you" viewBox="0 0 24 24"><path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4.500 20.500c.6-3.800 3.500-5.500 7.500-5.500s6.900 1.700 7.500 5.500"/></symbol>
+  <symbol id="g-plug" viewBox="0 0 24 24"><path d="M8.500 3v5M15.500 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></symbol>
+  <symbol id="g-pointer" viewBox="0 0 24 24"><path d="M5 4l14 6-6 2.500L10.500 19z"/></symbol>
+  <symbol id="g-book" viewBox="0 0 24 24"><path d="M12 6c-2-1.500-4.500-2-8-2v14c3.500 0 6 .5 8 2 2-1.500 4.500-2 8-2V4c-3.500 0-6 .5-8 2zM12 6v14"/></symbol>
+  <symbol id="g-screen" viewBox="0 0 24 24"><path d="M3 4.500h18v12H3zM8.500 20h7M12 16.500V20"/></symbol>
+  <symbol id="g-globe" viewBox="0 0 24 24"><path d="M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17"/></symbol>
+  <symbol id="g-key" viewBox="0 0 24 24"><path d="M8 11.500a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12.700 19.500 4M16 7.500l3 3"/></symbol>
+  <symbol id="g-open" viewBox="0 0 24 24"><path d="M12 3.500l8 3v5c0 4.700-3 7.800-8 9.500-5-1.700-8-4.800-8-9.500v-5zM8.500 12l2.500 2.500 4.500-5"/></symbol>
+  <symbol id="g-lock" viewBox="0 0 24 24"><path d="M5.500 10.500h13v10h-13zM8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/></symbol>
+  <symbol id="i-gh" viewBox="0 0 16 16"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></symbol>
   <symbol id="nib" viewBox="0 0 28 28"><path d="M3 3l19 7.500-8.200 3.300L10.500 22z" fill="#f2552c" stroke="#fff" stroke-width="1.600" stroke-linejoin="round"/></symbol>
 </svg>
 
@@ -52,13 +82,14 @@
   <div class="wrap top-in">
     <a class="brand" href="./" aria-label="RustCut home"><svg class="brand-m" aria-hidden="true"><use href="#mark"/></svg><svg class="brand-w" aria-hidden="true"><use href="#word"/></svg></a>
     <nav class="nav" aria-label="Main">
-      <a href="#talk">Director</a>
-      <a href="#timeline">Editor</a>
-      <a href="#agents">Agents</a>
-      <a href="#questions">Questions</a>
-      <a href="https://github.com/Ashelycole1/RUSTCUT">GitHub</a>
+      <a href="#talk"><span>Director</span></a>
+      <a href="#timeline"><span>Editor</span></a>
+      <a href="#agents"><span>Agents</span></a>
+      <a href="#questions"><span>Questions</span></a>
     </nav>
-    <a class="btn btn-ink btn-s" href="#download">Get RustCut</a>
+    <a class="btn gh-link" href="https://github.com/Ashelycole1/RUSTCUT"><svg class="gh" aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
+    <button class="btn theme" id="theme" type="button" aria-label="Use the light theme"><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2.500M12 19v2.500M2.500 12H5M19 12h2.500M5.300 5.300 7 7M17 17l1.700 1.700M18.700 5.300 17 7M7 17l-1.700 1.700"/></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button>
+    <a class="btn btn-ink" href="#download">Get RustCut</a>
     <details class="menu" id="menu">
       <summary aria-label="Menu"><i></i><i></i></summary>
       <nav aria-label="Menu">
@@ -78,22 +109,24 @@
 <main id="main">
 
 <!-- ============ hero: a working miniature editor ============ -->
-<section class="hero" aria-labelledby="h-hero">
+<section class="hero" id="try" data-name="Try it" aria-labelledby="h-hero">
   <i class="sweep" id="sweep" aria-hidden="true"></i>
   <div class="wrap">
-    <h1 id="h-hero"><span class="h-a">Edit video</span> <span class="h-b">by asking.</span></h1>
-    <div class="hero-row">
+    <div class="intro">
+      <svg class="intro-m" aria-hidden="true"><use href="#mark"/></svg>
+      <h1 id="h-hero"><span class="h-a">Edit video</span> <span class="h-b">by <em>asking.</em></span></h1>
       <p class="lede">Say what you want. RustCut’s AI director makes the cuts on a real timeline while you watch, and you can undo any of them.</p>
       <div class="hero-cta">
         <a class="btn btn-ink btn-l" href="#download" data-get>
           <span class="b-a"><span class="if-win">Download for Windows</span><span class="if-src">Build from source</span></span><span class="b-b" aria-hidden="true"><svg><use href="#i-down"/></svg></span></a>
-        <p class="under-cta">
-          <span class="if-win">Free and open source. Windows 10 or 11.</span>
-          <span class="if-src">Free and open source. Windows, macOS and Linux.</span>
-        </p>
+        <span class="joined"><a class="btn btn-line" href="#agents">Connect your agent</a><a class="btn btn-line" href="https://github.com/Ashelycole1/RUSTCUT"><svg class="gh" aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a></span>
       </div>
+      <p class="under-cta">
+        <span class="if-win">Free and open source. Windows 10 or 11.</span>
+        <span class="if-src">Free and open source. Windows, macOS and Linux.</span>
+      </p>
     </div>
-
+    <p class="strip-bar"><span><noscript>The demo needs JavaScript. Everything else on this page works without it. </noscript>Try it: drag the clips, scrub the ruler, ask for an edit.</span> <span class="keys-you"><span class="keyline"><i class="k-you"></i>Teal is you</span> <span class="keyline"><i class="k-ai"></i>Red is the AI</span></span></p>
     <div class="demo" id="demo" role="group" aria-label="Interactive demo: a miniature video editor">
       <div class="d-stage">
         <canvas class="d-canvas" id="screen" role="img" aria-label="Preview of a short film about a surf trip: sunrise over the coast, the coast road, two surfers on the beach, a breaking wave, friends around a fire"></canvas>
@@ -145,14 +178,14 @@
       <div class="nib" id="nibber" aria-hidden="true"><svg><use href="#nib"/></svg><span>Director</span></div>
       <p class="sr" id="say" role="status"></p>
     </div>
-    <p class="demo-note"><noscript>The demo needs JavaScript. Everything else on this page works without it. </noscript>Drag the clips, scrub the ruler, ask for an edit. <span class="keyline"><i class="k-you"></i>Teal is you.</span> <span class="keyline"><i class="k-ai"></i>Red is the AI, here and in the app.</span></p>
   </div>
 </section>
 
 <!-- ============ talk ============ -->
-<section class="talk" id="talk" aria-labelledby="h-talk">
+<section class="talk" id="talk" data-name="Ask" aria-labelledby="h-talk">
+  <div class="bar" aria-hidden="true"><b>02 / Ask</b><span>Clips, links, ideas</span></div>
   <div class="wrap">
-    <h2 id="h-talk">Show it what you mean</h2>
+    <h2 id="h-talk">Show it what you <em>mean</em></h2>
     <div class="bubble">
       <div class="atts" aria-hidden="true">
         <span class="att att-clip"><img src="media/att-clip.fb1fa5ae.webp" width="288" height="162" alt="" loading="lazy"><b>walkout.mp4</b></span>
@@ -164,27 +197,28 @@
 
     <div class="talk-body">
       <dl class="means">
-        <div><dt>Attach clips and photos</dt><dd>Drop files into the chat. They join your project, and the Director looks at their frames, finds the shot changes and listens for speech and silence before it cuts.</dd></div>
-        <div><dt>Attach a link</dt><dd>Paste a video whose rhythm you like. The Director measures how long its shots run, how the pace builds, how often it cuts on the beat, and how it looks. It learns from the reference and never puts its footage in your edit.</dd></div>
-        <div><dt>Attach a half-formed idea</dt><dd>“Something funny for the shop’s opening, 20 seconds.” It writes a plan and a shot list first, so you can change its mind before it touches a clip.</dd></div>
-        <div><dt>Use the model you like</dt><dd>Claude, OpenAI, Gemini, OpenRouter and others with your own key, or a local Ollama model with no key at all.</dd></div>
+        <div><dt><svg class="g" aria-hidden="true"><use href="#g-clip"/></svg>Attach clips and photos</dt><dd>Drop files into the chat. They join your project, and the Director looks at their frames, finds the shot changes and listens for speech and silence before it cuts.</dd></div>
+        <div><dt><svg class="g" aria-hidden="true"><use href="#g-link"/></svg>Attach a link</dt><dd>Paste a video whose rhythm you like. The Director measures how long its shots run, how the pace builds, how often it cuts on the beat, and how it looks. It learns from the reference and never puts its footage in your edit.</dd></div>
+        <div><dt><svg class="g" aria-hidden="true"><use href="#g-idea"/></svg>Attach a half-formed idea</dt><dd>“Something funny for the shop’s opening, 20 seconds.” It writes a plan and a shot list first, so you can change its mind before it touches a clip.</dd></div>
+        <div><dt><svg class="g" aria-hidden="true"><use href="#g-model"/></svg>Use the model you like</dt><dd>Claude, OpenAI, Gemini, OpenRouter and others with your own key, or a local Ollama model with no key at all.</dd></div>
       </dl>
-      <figure class="shot shot-chat" data-shot="chat"><img src="media/shot-chat.0a02a176.webp" width="900" height="1726" alt="The Director chat in RustCut: a message with two clips and a song attached and the Director’s replies as it works." loading="lazy" decoding="async"><figcaption>The real editor, with an example conversation.</figcaption></figure>
+      <figure class="shot shot-chat" data-shot="chat"><figcaption><span>The real editor, with an example conversation.</span> <a class="full" href="media/shot-chat.0a02a176.webp">Full size</a></figcaption><img src="media/shot-chat.0a02a176.webp" width="900" height="1726" alt="The Director chat in RustCut: a message with two clips and a song attached and the Director’s replies as it works." loading="lazy" decoding="async"></figure>
     </div>
   </div>
 </section>
 
 <!-- ============ how it works ============ -->
-<section class="how" id="how" aria-labelledby="h-how">
+<section class="how" id="how" data-name="Steps" aria-labelledby="h-how">
+  <div class="bar" aria-hidden="true"><b>03 / Steps</b><span>One request, five steps</span></div>
   <div class="wrap">
-    <h2 id="h-how">What happens after you ask</h2>
+    <h2 id="h-how">What happens after you <em>ask</em></h2>
     <div class="lane" id="lane">
       <ol>
-        <li class="l1"><i class="strip st-sunrise" aria-hidden="true"></i><h3>It looks</h3><p>Reads your brief, watches the footage, finds the shot changes, the silences and the beat.</p></li>
-        <li class="l2"><i class="strip st-road" aria-hidden="true"></i><h3>It plans</h3><p>Writes the story and a shot list you can read.</p></li>
-        <li class="l3"><i class="strip st-walk" aria-hidden="true"></i><h3>It cuts</h3><p>Trims, orders, grades, captions and mixes on the real timeline, one visible move at a time.</p></li>
-        <li class="l4"><i class="strip st-wave" aria-hidden="true"></i><h3>It checks</h3><p>Measures the result and fixes what fails.</p></li>
-        <li class="l5"><i class="strip st-fire" aria-hidden="true"></i><h3>You decide</h3><p>Keep it, change it or undo it. Then export.</p></li>
+        <li class="l1"><i class="strip st-sunrise" aria-hidden="true"></i><h3><svg class="g" aria-hidden="true"><use href="#g-look"/></svg>It looks</h3><p>Reads your brief, watches the footage, finds the shot changes, the silences and the beat.</p></li>
+        <li class="l2"><i class="strip st-road" aria-hidden="true"></i><h3><svg class="g" aria-hidden="true"><use href="#g-plan"/></svg>It plans</h3><p>Writes the story and a shot list you can read.</p></li>
+        <li class="l3"><i class="strip st-walk" aria-hidden="true"></i><h3><svg class="g" aria-hidden="true"><use href="#g-cut"/></svg>It cuts</h3><p>Trims, orders, grades, captions and mixes on the real timeline, one visible move at a time.</p></li>
+        <li class="l4"><i class="strip st-wave" aria-hidden="true"></i><h3><svg class="g" aria-hidden="true"><use href="#g-gauge"/></svg>It checks</h3><p>Measures the result and fixes what fails.</p></li>
+        <li class="l5"><i class="strip st-fire" aria-hidden="true"></i><h3><svg class="g" aria-hidden="true"><use href="#g-you"/></svg>You decide</h3><p>Keep it, change it or undo it. Then export.</p></li>
       </ol>
       <i class="lane-ph" aria-hidden="true"></i>
     </div>
@@ -192,10 +226,11 @@
 </section>
 
 <!-- ============ critic ============ -->
-<section class="critic" id="critic" aria-labelledby="h-critic">
+<section class="critic" id="critic" data-name="Critic" aria-labelledby="h-critic">
+  <div class="bar" aria-hidden="true"><b>04 / Critic</b><span>Example report</span></div>
   <div class="wrap critic-in">
     <div class="critic-head">
-      <h2 id="h-critic">It marks its own work before you see it</h2>
+      <h2 id="h-critic">It marks its <em>own work</em> before you see it</h2>
       <p>A built-in critic measures every edit. When something fails, the finding arrives with the exact fix, and the Director applies it and measures again.</p>
       <button class="btn btn-ink btn-l needs-js" type="button" id="fix"><span class="b-a">Apply the fixes</span><span class="b-b" aria-hidden="true"><svg class="i-c"><use href="#i-check"/></svg><svg class="i-d"><use href="#i-undo"/></svg></span></button>
     </div>
@@ -223,9 +258,10 @@
 </section>
 
 <!-- ============ undo ============ -->
-<section class="undo" id="undo" aria-labelledby="h-undo">
+<section class="undo" id="undo" data-name="Undo" aria-labelledby="h-undo">
+  <div class="bar" aria-hidden="true"><b>05 / Undo</b><span>One shared history</span></div>
   <div class="wrap">
-    <h2 id="h-undo">Take back anything, yours or the AI’s</h2>
+    <h2 id="h-undo">Take back <em>anything</em>, yours or the AI’s</h2>
     <div class="hist" id="hist" data-step="5">
       <div class="hist-bar" id="hist-bar" aria-hidden="true"></div>
       <label class="sr" for="hist-range">Step back through the history of an example edit</label>
@@ -244,30 +280,31 @@
 </section>
 
 <!-- ============ timeline ============ -->
-<section class="pro" id="timeline" aria-labelledby="h-pro">
+<section class="pro" id="timeline" data-name="Editor" aria-labelledby="h-pro">
+  <div class="bar" aria-hidden="true"><b>06 / Editor</b><span>Multi-track editor</span></div>
   <div class="wrap">
-    <h2 id="h-pro">Then take the wheel</h2>
+    <h2 id="h-pro">Then take the <em>wheel</em></h2>
     <p class="pro-lede">Asking is quick. Some cuts you want to feel. Underneath the Director is a full multi-track editor, with the shortcuts your hands already know.</p>
   </div>
   <figure class="shot shot-editor" data-shot="editor">
+    <figcaption><span>The real editor in 21 seconds, with an example conversation and the waiting shortened. RustCut made the music too.</span> <a class="full" href="media/shot-editor.3d09aa02.webp">See a still</a></figcaption>
     <div class="film" id="film">
       <video controls playsinline preload="none" width="1280" height="800" poster="media/shot-editor.3d09aa02.webp" aria-label="A 21-second recording of the RustCut editor with music. A message asks for clips cut to a song; the Director finds the beat, cuts six shots, adds two titles and a warm look, and the result plays through."><source src="media/demo.16ad4d20.mp4" type="video/mp4"></video>
       <button class="btn btn-ink btn-l film-play" type="button" hidden><span class="b-a">Watch it cut, with sound</span><span class="b-b" aria-hidden="true"><svg><use href="#i-play"/></svg></span></button>
     </div>
-    <figcaption>The real editor in 21 seconds, with an example conversation and the waiting shortened. RustCut made the music too.</figcaption>
   </figure>
   <div class="wrap pro-body">
     <ul class="can" aria-label="What the editor can do">
-      <li><b>Cut</b> split, trim, ripple, roll, slip, slide</li>
-      <li><b>Time</b> speed up, slow down, reverse</li>
-      <li><b>Move</b> position, scale, crop, keyframes</li>
-      <li><b>Join</b> 17 transitions, from dissolve to whip pan</li>
-      <li><b>Colour</b> grading, 12 looks, your own LUTs</li>
-      <li><b>Effects</b> blur, grain, shake, glitch, green screen</li>
-      <li><b>Words</b> animated titles, word-timed captions</li>
-      <li><b>Sound</b> music, fades, ducking under speech</li>
-      <li><b>Tidy</b> remove silences and filler words</li>
-      <li><b>Deliver</b> 9:16, 1:1, 4:5, 16:9; H.264, H.265, AV1, ProRes, GIF</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-cut"/></svg><b>Cut</b> split, trim, ripple, roll, slip, slide</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-time"/></svg><b>Time</b> speed up, slow down, reverse</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-move"/></svg><b>Move</b> position, scale, crop, keyframes</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-join"/></svg><b>Join</b> 17 transitions, from dissolve to whip pan</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-colour"/></svg><b>Colour</b> grading, 12 looks, your own LUTs</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-effects"/></svg><b>Effects</b> blur, grain, shake, glitch, green screen</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-words"/></svg><b>Words</b> animated titles, word-timed captions</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-sound"/></svg><b>Sound</b> music, fades, ducking under speech</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-tidy"/></svg><b>Tidy</b> remove silences and filler words</li>
+      <li><svg class="g" aria-hidden="true"><use href="#g-deliver"/></svg><b>Deliver</b> 9:16, 1:1, 4:5, 16:9; H.264, H.265, AV1, ProRes, GIF</li>
     </ul>
     <div class="keys">
       <h3>Shortcuts</h3>
@@ -283,16 +320,17 @@
       </dl>
     </div>
     <div class="pair">
-      <figure class="shot shot-inspector" data-shot="inspector"><img src="media/shot-inspector.d9e9179e.webp" width="900" height="1144" alt="The inspector for one clip, with scale, position, rotation, alignment and opacity controls." loading="lazy" decoding="async"><figcaption>Set it with a slider, or type the exact number.</figcaption></figure>
-      <figure class="shot shot-phone" data-shot="phone"><img src="media/shot-phone.dba2289d.webp" width="860" height="1862" alt="RustCut on a phone-sized screen, with the player above the timeline." loading="lazy" decoding="async"><figcaption>The editor also fits narrow windows and small screens.</figcaption></figure>
+      <figure class="shot shot-inspector" data-shot="inspector"><figcaption><span>Set it with a slider, or type the exact number.</span> <a class="full" href="media/shot-inspector.d9e9179e.webp">Full size</a></figcaption><img src="media/shot-inspector.d9e9179e.webp" width="900" height="1144" alt="The inspector for one clip, with scale, position, rotation, alignment and opacity controls." loading="lazy" decoding="async"></figure>
+      <figure class="shot shot-phone" data-shot="phone"><figcaption><span>The editor also fits narrow windows and small screens.</span> <a class="full" href="media/shot-phone.dba2289d.webp">Full size</a></figcaption><img src="media/shot-phone.dba2289d.webp" width="860" height="1862" alt="RustCut on a phone-sized screen, with the player above the timeline." loading="lazy" decoding="async"></figure>
     </div>
   </div>
 </section>
 
 <!-- ============ measured speed: hidden until real results are filled in ============ -->
-<section class="bench" id="speed" aria-labelledby="h-bench">
+<section class="bench" id="speed" data-name="Speed" aria-labelledby="h-bench">
+  <div class="bar" aria-hidden="true"><b>07 / Speed</b><span>Measured, not claimed</span></div>
   <div class="wrap">
-    <h2 id="h-bench">Faster where you wait</h2>
+    <h2 id="h-bench">Faster where you <em>wait</em></h2>
     <table>
       <caption>Milliseconds per action, before and after. Lower is better.</caption>
       <thead><tr><th scope="col">Action</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
@@ -314,23 +352,26 @@
 </section>
 
 <!-- ============ agents ============ -->
-<section class="agents" id="agents" aria-labelledby="h-agents">
+<section class="agents" id="agents" data-name="Agents" aria-labelledby="h-agents">
+  <div class="bar" aria-hidden="true"><b>08 / Agents</b><span>MCP, 80+ tools</span></div>
   <div class="wrap">
-    <h2 id="h-agents">Already have an agent? Hand it the editor.</h2>
+    <h2 id="h-agents">Already have an agent? <em>Hand it the editor.</em></h2>
     <div class="cmd cmd-big"><code>rustcut connect all</code><button class="copy" type="button" data-copy="rustcut connect all"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div>
-    <p class="cmd-note">Works with Claude Code, Codex, Gemini CLI, Antigravity, Kiro, Cursor, OpenCode, GitHub Copilot, Windsurf and Claude Desktop. Using the Windows download? <a href="#mcp">Two clicks do it</a>.</p>
+    <ul class="works" aria-label="Works with"><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Claude Code</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Codex</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Gemini CLI</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Antigravity</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Kiro</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Cursor</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>OpenCode</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>GitHub Copilot</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Windsurf</li><li><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check"/></svg>Claude Desktop</li></ul>
+    <p class="cmd-note">Using the Windows download? <a href="#mcp">Two clicks do it</a>.</p>
     <div class="agents-body">
-      <p>RustCut speaks MCP, so Claude Code and any other MCP client get the same tools as the built-in Director: more than 80, from trimming a clip to looking at a rendered frame.</p>
-      <p>Keep the editor open and you see the agent’s edits land live. Its red marker points, clicks and leaves notes, and it can only reach the editor, not the rest of your screen.</p>
-      <p>It also arrives knowing the craft. Twenty-seven written playbooks cover pacing, music, captions, colour and sound. They are plain Markdown files, so you can add your own.</p>
+      <p><svg class="g" aria-hidden="true"><use href="#g-plug"/></svg>RustCut speaks MCP, so Claude Code and any other MCP client get the same tools as the built-in Director: more than 80, from trimming a clip to looking at a rendered frame.</p>
+      <p><svg class="g" aria-hidden="true"><use href="#g-pointer"/></svg>Keep the editor open and you see the agent’s edits land live. Its red marker points, clicks and leaves notes, and it can only reach the editor, not the rest of your screen.</p>
+      <p><svg class="g" aria-hidden="true"><use href="#g-book"/></svg>It also arrives knowing the craft. Twenty-seven written playbooks cover pacing, music, captions, colour and sound. They are plain Markdown files, so you can add your own.</p>
     </div>
   </div>
 </section>
 
 <!-- ============ local ============ -->
-<section class="local" aria-labelledby="h-local">
+<section class="local" id="privacy" data-name="Privacy" aria-labelledby="h-local">
+  <div class="bar" aria-hidden="true"><b>09 / Privacy</b><span>Runs locally</span></div>
   <div class="wrap local-in">
-    <h2 id="h-local">Your footage stays on your computer</h2>
+    <h2 id="h-local"><svg class="g" aria-hidden="true"><use href="#g-lock"/></svg>Your footage stays <em>on your computer</em></h2>
     <div>
       <p>Projects are ordinary folders. Editing, speech recognition and rendering all run on your machine, with no account and no watermark. If you turn on the Director with a cloud model, what it needs to see, such as frames and transcripts, goes to the provider you chose. With a local model, all of that stays here too. RustCut goes online only for what you ask it to fetch, such as stock clips or a link.</p>
       <p>All of it is open source under MIT or Apache-2.0. <a href="https://github.com/Ashelycole1/RUSTCUT">Read the code on GitHub</a></p>
@@ -339,10 +380,11 @@
 </section>
 
 <!-- ============ download ============ -->
-<section class="download" id="download" aria-labelledby="h-dl">
+<section class="download" id="download" data-name="Download" aria-labelledby="h-dl">
+  <div class="bar" aria-hidden="true"><b>10 / Download</b><span>Free, open source</span></div>
   <div class="wrap">
     <div class="dl-head">
-      <h2 id="h-dl">Get RustCut</h2>
+      <h2 id="h-dl">Get <em>RustCut</em></h2>
       <fieldset class="seg seg-l" id="os"><legend class="sr">Your computer</legend>
         <label><input type="radio" name="os" id="os-win" value="windows" checked><span>Windows</span></label><label><input type="radio" name="os" id="os-mac" value="mac"><span>macOS</span></label><label><input type="radio" name="os" id="os-lin" value="linux"><span>Linux</span></label>
         <i aria-hidden="true"></i></fieldset>
@@ -350,7 +392,8 @@
 
     <ol class="steps steps-win">
       <li><h3>Download and unzip</h3><p>Right-click the zip, choose Extract All, and pick a folder you keep, such as Documents.</p>
-        <a class="btn btn-ink btn-l" id="release-link" href="https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip"><span class="b-a">Download for Windows</span><span class="b-b" aria-hidden="true"><svg><use href="#i-down"/></svg></span></a></li>
+        <a class="btn btn-ink btn-l" id="release-link" href="https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip"><span class="b-a">Download for Windows</span><span class="b-b" aria-hidden="true"><svg><use href="#i-down"/></svg></span></a>
+        <p class="file">ZIP, 2.6 MB. <a href="https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip.sha256">SHA-256</a> <a href="https://github.com/Ashelycole1/RUSTCUT/releases/latest">What’s new</a></p></li>
       <li><h3>Install FFmpeg</h3><p>It does the rendering. Open the Start menu, type PowerShell, press Enter, then paste this:</p>
         <div class="cmd"><code>winget install Gyan.FFmpeg</code><button class="copy" type="button" data-copy="winget install Gyan.FFmpeg"><svg class="i-c"><use href="#i-copy"/></svg><svg class="i-d"><use href="#i-check"/></svg><span>Copy</span></button></div></li>
       <li><h3>Open rustcut.exe</h3><p>It’s in the unzipped folder. The editor opens in its own window and adds itself to your desktop and Start menu.</p><p>If Windows says it protected your PC, that is because the app isn’t signed yet: choose More info, then Run anyway.</p></li>
@@ -419,17 +462,18 @@
     </details>
 
     <dl class="needs">
-      <div><dt>System</dt><dd><span class="for-win">Windows 10 or 11, 64-bit</span><span class="for-mac">macOS, built from source</span><span class="for-lin">Linux, built from source</span></dd></div>
-      <div><dt>Browser engine</dt><dd>Chrome, Edge, Chromium or Brave, already installed</dd></div>
-      <div><dt>AI key</dt><dd>Optional. Only the built-in Director uses one</dd></div>
-      <div><dt>Price and licence</dt><dd>Free, MIT or Apache-2.0</dd></div>
+      <div><dt><svg class="g" aria-hidden="true"><use href="#g-screen"/></svg>System</dt><dd><span class="for-win">Windows 10 or 11, 64-bit</span><span class="for-mac">macOS, built from source</span><span class="for-lin">Linux, built from source</span></dd></div>
+      <div><dt><svg class="g" aria-hidden="true"><use href="#g-globe"/></svg>Browser engine</dt><dd>Chrome, Edge, Chromium or Brave, already installed</dd></div>
+      <div><dt><svg class="g" aria-hidden="true"><use href="#g-key"/></svg>AI key</dt><dd>Optional. Only the built-in Director uses one</dd></div>
+      <div><dt><svg class="g" aria-hidden="true"><use href="#g-open"/></svg>Price and licence</dt><dd>Free, MIT or Apache-2.0</dd></div>
     </dl>
     <p class="dl-doc">Something not working? Close RustCut and open it again after installing FFmpeg. Then run <code class="for-win-i">./rustcut.exe doctor</code><code class="for-nix-i">rustcut doctor</code> in the terminal: it checks FFmpeg, speech recognition and your key. Still stuck? <a href="https://github.com/Ashelycole1/RUSTCUT/issues">Tell us what happened</a>.</p>
   </div>
 </section>
 
 <!-- ============ questions ============ -->
-<section class="faq" id="questions" aria-labelledby="h-faq">
+<section class="faq" id="questions" data-name="Questions" aria-labelledby="h-faq">
+  <div class="bar" aria-hidden="true"><b>11 / Questions</b><span>Straight answers</span></div>
   <div class="wrap faq-in">
     <h2 id="h-faq">Questions</h2>
     <div>
@@ -446,11 +490,13 @@
 <section class="end" aria-labelledby="h-end">
   <div class="wrap end-in">
     <h2 id="h-end">What are you going to ask for?</h2>
-    <a class="btn btn-teal btn-l" href="#download" data-get>
+    <a class="btn btn-ink btn-l" href="#download" data-get>
           <span class="b-a"><span class="if-win">Download for Windows</span><span class="if-src">Build from source</span></span><span class="b-b" aria-hidden="true"><svg><use href="#i-down"/></svg></span></a>
   </div>
 </section>
 </main>
+
+<dialog class="viewer" id="viewer" aria-label="Full-size picture"><form method="dialog"><button class="btn btn-line" autofocus>Close</button></form><img alt=""></dialog>
 
 <footer class="foot">
   <div class="wrap foot-in">

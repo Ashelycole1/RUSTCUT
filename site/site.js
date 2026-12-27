@@ -20,6 +20,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   if (root.dataset.release === 'windows' && os === 'windows') $$('[data-get]').forEach(a => { a.href = $('#release-link').href; });
 }
 
+/* ---------- light and dark ---------- */
+{
+  const b = $('#theme'), meta = $('meta[name=theme-color]');
+  const show = () => { const light = root.dataset.theme === 'light'; b.setAttribute('aria-label', light ? 'Use the dark theme' : 'Use the light theme'); meta.content = light ? '#f4f4f1' : '#121316'; };
+  b.addEventListener('click', () => {
+    if (root.dataset.theme === 'light') delete root.dataset.theme; else root.dataset.theme = 'light';
+    try { localStorage.setItem('theme', root.dataset.theme || 'dark'); } catch {}
+    show();
+  });
+  show();
+}
+
 /* ---------- the recording: a cover with one button, then the browser's own controls ---------- */
 {
   const film = $('#film'), v = $('video', film), go = $('button', film);
@@ -54,6 +66,55 @@ $$('.copy').forEach(b => {
     timer = setTimeout(() => { label.textContent = 'Copy'; b.classList.remove('done'); b.setAttribute('aria-label', name); }, 1900);
   });
 });
+
+/* ---------- the page timeline: sections are clips; click one, or drag to scrub the page ---------- */
+{
+  const parts = $$('main > section[data-name]'), wide = matchMedia('(min-width: 80rem)');
+  const rail = el('nav', 'rail'), ph = el('i', 'rail-ph'); rail.setAttribute('aria-label', 'On this page');
+  const clips = parts.map(s => { const a = el('a', '', s.dataset.name); a.href = '#' + s.id; a.draggable = false; rail.append(a); return a; });
+  rail.append(ph); $('#main').after(rail);
+  let tops = [], ends = [], boxes = [], now = -1, due = 0;
+  const lead = () => $('.top').offsetHeight;
+  const last = () => document.documentElement.scrollHeight - innerHeight;
+  function measure() {
+    if (!wide.matches) return;
+    parts.forEach((s, i) => { clips[i].style.flexGrow = Math.round(s.offsetHeight / 10); });
+    tops = parts.map(s => s.getBoundingClientRect().top + scrollY - lead()); tops[0] = 0;
+    ends = tops.map((_, i) => i + 1 < tops.length ? tops[i + 1] : Math.max(tops[i] + 1, last()));
+    boxes = clips.map(a => [a.offsetTop, a.offsetHeight]); follow();
+  }
+  function follow() {
+    due = 0; if (!wide.matches || !boxes.length) return;
+    const y = Math.max(0, Math.min(scrollY, ends[ends.length - 1])); let i = parts.length - 1; while (i > 0 && y < tops[i] - 1) i--;
+    const [top, h] = boxes[i]; ph.style.transform = `translateY(${top + h * Math.max(0, Math.min(1, (y - tops[i]) / (ends[i] - tops[i])))}px)`;
+    if (i !== now) { now = i; clips.forEach((a, k) => k === i ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')); }
+  }
+  const go = clientY => {
+    const y = clientY - rail.getBoundingClientRect().top; let i = boxes.length - 1; while (i > 0 && y < boxes[i][0]) i--;
+    const f = Math.max(0, Math.min(1, (y - boxes[i][0]) / boxes[i][1])); scrollTo({ top: tops[i] + f * (ends[i] - tops[i]), behavior: 'instant' });
+  };
+  let from = null, moved = false;
+  rail.addEventListener('pointerdown', e => { if (e.button) return; from = e.clientY; moved = false; });
+  rail.addEventListener('pointermove', e => {
+    if (from === null) return; if (!moved && Math.abs(e.clientY - from) < 5) return;
+    if (!moved) { moved = true; rail.setPointerCapture(e.pointerId); rail.classList.add('scrub'); } go(e.clientY);
+  });
+  const drop = () => { from = null; rail.classList.remove('scrub'); };
+  rail.addEventListener('pointerup', drop); rail.addEventListener('pointercancel', drop); addEventListener('pointerup', drop);
+  rail.addEventListener('click', e => { if (moved) { e.preventDefault(); moved = false; } }, true);
+  addEventListener('scroll', () => { if (!due) due = requestAnimationFrame(follow); }, { passive: true });
+  new ResizeObserver(measure).observe($('#main')); addEventListener('resize', measure); wide.addEventListener('change', measure);
+}
+
+/* ---------- pictures at full size; without this the links simply open the file ---------- */
+{
+  const box = $('#viewer'), img = $('img', box);
+  $$('.full').forEach(a => a.addEventListener('click', e => {
+    if (!box.showModal || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault();
+    const pic = $('img', a.closest('figure')); img.src = a.href; img.alt = pic ? pic.alt : 'The RustCut editor: media, player, Director chat and timeline.'; box.showModal();
+  }));
+  box.addEventListener('click', e => { if (e.target === box) box.close(); });
+}
 
 /* ---------- critic ---------- */
 $('#fix').addEventListener('click', e => {
