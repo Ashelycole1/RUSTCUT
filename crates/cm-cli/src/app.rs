@@ -8,7 +8,7 @@
 
 use cm_server::Server;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -72,19 +72,63 @@ fn free_port(preferred: u16) -> u16 {
         .unwrap_or(preferred)
 }
 
-/// Serve the editor and open it as an app window; return when it is closed.
-pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
-    let port = free_port(preferred_port);
-    let url = format!("http://127.0.0.1:{port}");
-    let srv = Server::new(st.clone(), port);
-    std::thread::spawn(move || {
-        if let Err(e) = srv.run() {
-            eprintln!("server stopped: {e}");
-            std::process::exit(1);
+/// Start the app again without its black console window, which would sit in the
+/// taskbar and end the editor when closed. The programs it runs (FFmpeg) share
+/// its hidden console, so none of them opens a window either. What it would
+/// print goes to `~/.rustcut/app.log`.
+#[cfg(windows)]
+pub fn start_windowless(args: &[String]) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let dir = home().join(".rustcut");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join("app.log");
+    let log = std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut child = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
+        .args(["app", "--windowless"])
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null())
+        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stderr(log)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    // A project that cannot be opened fails at once: say so here.
+    std::thread::sleep(Duration::from_millis(700));
+    match child.try_wait() {
+        Ok(Some(s)) if !s.success() => {
+            let said = std::fs::read_to_string(&path).unwrap_or_default();
+            Err(said.trim().trim_start_matches("error: ").to_string())
         }
-    });
-    std::thread::sleep(Duration::from_millis(300));
+        _ => Ok(()),
+    }
+}
 
+/// Is this RustCut already running on `port`, with the project we want? Two of
+/// them on one project would save over each other, so a second launch only opens
+/// another window on the first. `file` is None when any project will do.
+fn already_running(port: u16, file: Option<&Path>) -> bool {
+    let get = |path| {
+        let (code, body) =
+            cm_server::http::local_request(port, "GET", path, None, Duration::from_secs(2)).ok()?;
+        (code == 200).then(|| serde_json::from_slice::<serde_json::Value>(&body).ok())?
+    };
+    let Some(h) = get("/api/health") else {
+        return false;
+    };
+    if h["name"] != "rustcut" || h["version"] != env!("CARGO_PKG_VERSION") {
+        return false;
+    }
+    let Some(file) = file else { return true };
+    let open = get("/api/project").and_then(|p| Some(PathBuf::from(p["file"].as_str()?)));
+    open.is_some_and(|o| match (o.canonicalize(), file.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => o == file,
+    })
+}
+
+/// Open the editor in its own window.
+fn open_window(url: &str) -> Result<(), String> {
     match find_browser() {
         Some(b) => {
             let profile = home().join(".rustcut").join("app-profile");
@@ -103,9 +147,30 @@ pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
         }
         None => {
             eprintln!("No Chrome, Edge or Chromium found; opening your browser instead.");
-            crate::open_browser(&url);
+            crate::open_browser(url);
         }
     }
+    Ok(())
+}
+
+/// Serve the editor and open it as an app window; return when it is closed.
+pub fn run(st: cm_director::Shared, preferred_port: u16) -> Result<(), String> {
+    let file = st.ws.lock().unwrap().as_ref().map(|ws| ws.file.clone());
+    if already_running(preferred_port, file.as_deref()) {
+        return open_window(&format!("http://127.0.0.1:{preferred_port}"));
+    }
+    let port = free_port(preferred_port);
+    let url = format!("http://127.0.0.1:{port}");
+    let srv = Server::new(st.clone(), port);
+    std::thread::spawn(move || {
+        if let Err(e) = srv.run() {
+            eprintln!("server stopped: {e}");
+            std::process::exit(1);
+        }
+    });
+    std::thread::sleep(Duration::from_millis(300));
+
+    open_window(&url)?;
 
     // Live as long as an editor window is connected.
     let tabs = || *st.ui.tabs.lock().unwrap();
@@ -198,4 +263,35 @@ a='if(lt(hypot(X-128,Y-128),120),255,0)'"
         "1".into(),
         path.display().to_string(),
     ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_launch_joins_the_first_on_the_same_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        assert!(!already_running(1, None), "nothing listens there");
+
+        let st = cm_director::Studio::new(dir.path().to_path_buf());
+        let srv = Server::new(st.clone(), port);
+        std::thread::spawn(move || srv.serve(l));
+        assert!(already_running(port, None));
+        let other = dir.path().join("other.rustcut.json");
+        assert!(!already_running(port, Some(&other)), "no project is open");
+
+        cm_director::tools::call(
+            &st,
+            "project_create",
+            &serde_json::json!({"name": "one", "dir": dir.path()}),
+            "test",
+        )
+        .unwrap();
+        let file = st.ws.lock().unwrap().as_ref().unwrap().file.clone();
+        assert!(already_running(port, Some(&file)));
+        assert!(!already_running(port, Some(&other)));
+    }
 }

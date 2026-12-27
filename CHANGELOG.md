@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.0.2
+
+### Better
+
+- **A cleaner desktop app:** no black command window behind the editor on Windows. Messages go to `~/.rustcut/app.log`.
+- Opening RustCut twice shows the editor that is already running. Before, two of them could save over each other's edits in one project.
+- The app ends within about ten seconds of closing its window.
+
 ## 1.0.1 (2026-12-27)
 
 Better at videos of people talking, and a Director you can watch at work.

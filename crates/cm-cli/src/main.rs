@@ -126,6 +126,9 @@ fn open_desktop_app() -> Result<(), String> {
         }
     }
     eprintln!("Opening the RustCut editor. Run `rustcut help` for every command.");
+    #[cfg(windows)]
+    return app::start_windowless(&[]);
+    #[cfg(not(windows))]
     app::run(studio_with(None)?, DEFAULT_PORT)
 }
 
@@ -231,6 +234,14 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
             if a.has("install") {
                 eprintln!("{}", app::install()?);
                 return Ok(());
+            }
+            #[cfg(windows)]
+            if !a.has("windowless") {
+                let mut pass = vec!["--port".to_string(), a.port().to_string()];
+                if let Some(p) = a.flag("project") {
+                    pass.extend(["--project".to_string(), p.to_string()]);
+                }
+                return app::start_windowless(&pass);
             }
             app::run(studio_with(a.flag("project"))?, a.port())
         }

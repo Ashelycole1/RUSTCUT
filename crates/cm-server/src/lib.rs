@@ -233,7 +233,8 @@ impl Server {
         let hello = json!({"type": "hello", "version": env!("CARGO_PKG_VERSION"), "agent": agent::key_status(&self.studio.root)});
         let mut ok = s.write_all(format!("data: {hello}\n\n").as_bytes()).is_ok();
         while ok {
-            ok = match rx.recv_timeout(Duration::from_secs(15)) {
+            // Often enough that the desktop app ends soon after its window does.
+            ok = match rx.recv_timeout(Duration::from_secs(2)) {
                 Ok(ev) => s
                     .write_all(format!("data: {ev}\n\n").as_bytes())
                     .and_then(|_| s.flush())
