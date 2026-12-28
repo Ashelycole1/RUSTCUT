@@ -45,12 +45,15 @@ function perFrame(fn) {
 
 // ---------------------------------------------------------------- state
 const saved = (() => { try { return JSON.parse(localStorage.getItem("rustcut.ui") || "{}"); } catch { return {}; } })();
+// "lib" once held both the open tab and the library's width; each has its own name now.
+if (typeof saved.lib === "number") saved.libw = saved.lib; else if (saved.lib) saved.tab ??= saved.lib;
+delete saved.lib;
 function remember(patch) { Object.assign(saved, patch); try { localStorage.setItem("rustcut.ui", JSON.stringify(saved)); } catch { /* private mode */ } }
 
 const S = {
   open: false, loaded: false, p: null, dir: "", undo: null, redo: null, plan: null,
   tracks: [], clips: new Map(), assets: new Map(), shots: new Map(), end: 0,
-  frame: "preview", lib: saved.lib || "assets", dock: "inspector", dockOpen: saved.dockOpen !== false, skim: !!saved.skim, t: 0, pps: saved.pps || 60, sel: new Set(), touched: new Set(),
+  frame: "preview", lib: saved.tab || "assets", dock: "inspector", dockOpen: saved.dockOpen !== false, skim: !!saved.skim, t: 0, pps: saved.pps || 60, sel: new Set(), touched: new Set(),
   fps: 30, rate: [30, 1], hash: "", playing: false,
   tool: "select", snap: saved.snap !== false, ripple: saved.ripple !== false,
   loop: false, in: null, out: null,
@@ -177,7 +180,7 @@ function setFrame(f) {
   if (!FRAMES.includes(f)) throw new Error(`no frame '${f}'. Frames: ${FRAMES.join(", ")}`);
   $("#moreSheet").hidden = true;
   const changed = S.frame !== f; S.frame = f;
-  if (DOCK[f]) { S.dock = DOCK[f]; S.dockOpen = true; remember({ dockIs: S.dock }); } else if (f !== "preview" && f !== "timeline") { S.lib = f; if (LIBRARY.includes(f)) remember({ lib: f }); }
+  if (DOCK[f]) { S.dock = DOCK[f]; S.dockOpen = true; remember({ dockIs: S.dock }); } else if (f !== "preview" && f !== "timeline") { S.lib = f; if (LIBRARY.includes(f)) remember({ tab: f }); }
   const mode = !S.loaded ? "boot" : !S.open && f !== "settings" ? "welcome" : "edit";
   Object.assign(app.dataset, { frame: f, mode, lib: S.lib, dock: S.dock, view: DOCK[f] ? "dock" : f === "preview" || f === "timeline" ? "timeline" : "lib" });
   app.classList.toggle("no-dock", !S.dockOpen);
@@ -192,6 +195,13 @@ function setFrame(f) {
     history.replaceState(null, "", "#" + f); $("#workBody").scrollTop = 0; layoutChanged();
     if (f === "agent") setTimeout(() => $("#prompt").focus({ preventScroll: true }), 30);
   }
+}
+/** Leave a page such as Settings for the library tab that was open before it. */
+const pageOpen = () => PAGES.includes(S.lib) && app.dataset.mode === "edit";
+function closePage() { const tab = LIBRARY.includes(saved.tab) ? saved.tab : "assets"; if (S.open && !phone.matches) setFrame(tab); else { S.lib = tab; setFrame("preview"); } }
+for (const p of PAGES) {
+  const el = $(`#work [data-panel="${p}"]`), head = el.querySelector(":scope > .panel-head") || (() => { const d = h("div", { class: "panel-head" }), t = el.querySelector(":scope > h2"); t.replaceWith(d); d.append(t); return d; })();
+  head.append(h("button", { class: "icon-btn page-close", type: "button", "data-cm": `page.${p}.close`, "aria-label": `Close ${head.querySelector("h2").textContent}`, title: "Close (Esc)", onclick: closePage }, icon("close")));
 }
 function toggleDock(which) {
   const f = which === "director" ? "agent" : "motion";
@@ -222,7 +232,7 @@ async function load() {
   try { r = await api("/api/project"); } catch { if (!S.loaded) return; r = { open: false }; }
   S.loaded = true;
   const first = !S.open || S.p?.id !== r.project?.id;
-  S.open = !!r.open; Chat.depth = Number.isInteger(r.undo_depth) ? r.undo_depth : null;
+  S.preparing = new Set(r.preparing || []); S.open = !!r.open; Chat.depth = Number.isInteger(r.undo_depth) ? r.undo_depth : null;
   if (S.open) {
     S.undo = r.undo_label; S.redo = r.redo_label; S.dir = r.dir;
     digest(r.project);
@@ -290,7 +300,7 @@ function render() {
   const ar = p ? (Object.entries(ASPECTS).find(([, [w, hh]]) => w * set.height === hh * set.width) || [""])[0] : ""; $("#aspectSel").value = ar; $("#aspectSel").disabled = !p;
   $("#durationTc").textContent = "/ " + tc(dur());
   setFrame(S.frame);
-  drawTimeline();
+  drawTimeline(); showPreparing();
   fitFrame(); Frames.refresh(); Ahead.soon();
 }
 
@@ -1239,6 +1249,15 @@ const P = { gen: 0, i: 0, cur: null, next: null, rate: 1 };
 const chunkUrl = (i) => `/api/chunk?i=${i}&len=${CHUNK}&scale=0.5&h=${S.hash}`;
 const chunkCount = () => Math.ceil(dur() / CHUNK - 1e-6);
 function warm(i) { if (i >= 0 && i < chunkCount()) fetch(chunkUrl(i)).catch(() => {}); }
+/** Say which big video is still getting its lighter copy; playing is slow until then. */
+function showPreparing() {
+  const names = [...S.preparing || []].map((id) => S.assets?.get(id)?.name).filter(Boolean), el = $("#preparing");
+  el.hidden = !S.preparing?.size; el.textContent = el.hidden ? "" : names.length === 1 ? `Preparing ${names[0]}…` : `Preparing ${plural(S.preparing.size, "video")}…`; el.title = "RustCut is making a lighter copy so it plays smoothly. You can edit meanwhile.";
+}
+function prepared(ev) {
+  S.preparing?.delete(ev.asset_id); showPreparing(); if (!S.preparing?.size) Ahead.soon();
+  if (ev.type === "proxy_failed") toast("A lighter copy of this video could not be made, so playing may be slow.", true);
+}
 /** Prepare the whole edit while the hands are off it, from the playhead on, one
     piece at a time: by the time someone presses play it is there. Pieces an
     edit left alone are still prepared, so they come back at once. */
@@ -1246,7 +1265,7 @@ const Ahead = {
   gen: 0, timer: 0,
   soon(wait = 900) { clearTimeout(Ahead.timer); Ahead.gen++; Ahead.timer = setTimeout(Ahead.run, wait); },
   async run() {
-    const gen = Ahead.gen, n = S.open ? chunkCount() : 0, from = Math.floor(S.t / CHUNK);
+    const gen = Ahead.gen, n = S.open && !S.preparing?.size ? chunkCount() : 0, from = Math.floor(S.t / CHUNK);
     for (let k = 0; k < n; k++) {
       if (gen !== Ahead.gen || !S.open) return;
       if (document.hidden) return void (Ahead.timer = setTimeout(Ahead.run, 2000));
@@ -1262,7 +1281,7 @@ function loadChunk(v, i) {
     v.dataset.chunk = i; v.dataset.hash = S.hash; v.preload = "auto"; v.src = chunkUrl(i); v.load();
   });
 }
-const ready = (v, i) => (v.dataset.chunk == i && v.dataset.hash === S.hash && v.readyState >= 3 ? Promise.resolve(v) : loadChunk(v, i));
+const ready = (v, i) => (v.dataset.chunk == i && (v.dataset.hash === S.hash || S.same?.has(v.dataset.hash)) && v.readyState >= 3 ? Promise.resolve(v) : loadChunk(v, i));
 function playUi(on, waiting) {
   const btn = $("#playBtn");
   if (btn.classList.contains("playing") !== on) { btn.replaceChildren(icon(on ? "pause" : "play")); btn.setAttribute("aria-label", on ? "Pause" : "Play"); btn.title = `${on ? "Pause" : "Play"} (Space)`; btn.classList.toggle("playing", on); }
@@ -1278,6 +1297,7 @@ async function play(rate = 1) {
   const gen = ++P.gen; P.rate = rate; P.i = Math.min(chunkCount() - 1, Math.floor(S.t / CHUNK + 1e-6)); [P.cur, P.next] = videos;
   S.playing = true; playUi(true, true);
   const first = ready(P.cur, P.i), step = rate < 0 ? -1 : 1;
+  if (!slot.firstChild) { Frames.closest(); if (near.hidden) Frames.message("Getting the video ready to play…"); }
   if (P.i + step >= 0 && P.i + step < chunkCount()) ready(P.next, P.i + step).catch(() => {});
   warm(P.i + 2 * step);
   try { await first; } catch (e) { if (gen === P.gen) { toast(e.message, true); stopPlay(); } return; }
@@ -2048,8 +2068,22 @@ const Agents = {
   async load() {
     let r; try { r = await api("/api/agents"); } catch { return; }
     Agents.usage = r.usage || []; Agents.clients = r.clients || []; $("#mcpJson").textContent = JSON.stringify(r.snippet, null, 2); $("#mcpAsk").textContent = r.ask;
-    const u = Agents.usage[0], b = $("#usageBtn"); b.hidden = !u; if (u) b.textContent = u.calls ? `${u.name}: ${plural(u.calls, "step")}${u.tokens_in ? `, ${short(u.tokens_in + u.tokens_out)} tokens` : ""}` : `${u.name} is here`;
+    const u = Agents.usage[0], b = $("#usageBtn"); b.hidden = !u; if (u) { $("#usageText").textContent = u.calls ? `${u.name}: ${plural(u.calls, "step")}` : `${u.name} is here`; $("#usageMore").textContent = u.tokens_in ? `${short(u.tokens_in + u.tokens_out)} tokens used` : ""; }
+    if (u?.tokens_in && u.name === "Director") Agents.credit();
     if (S.frame === "settings") Agents.draw();
+  },
+  /** What the key has spent, when the provider tells apps; else where to see it. */
+  async credit() {
+    const d = Agents.usage.find((u) => u.name === "Director");
+    $("#usageLine").textContent = d?.tokens_in ? `Since RustCut opened: ${plural(d.calls, "step")}, ${short(d.tokens_in)} tokens read and ${short(d.tokens_out)} written.` : "Nothing used yet since RustCut opened.";
+    if (!S.key?.configured) { $("#creditNote").textContent = ""; $("#creditBar").hidden = $("#usageBar").hidden = true; return; }
+    const for_ = S.key.provider; if (Agents.asked === for_ && Date.now() - Agents.askedAt < 20000) return; Agents.asked = for_; Agents.askedAt = Date.now();
+    let c; try { c = await api("/api/credit"); } catch { return; }
+    if (S.key.provider !== for_) return;
+    const local = ["lmstudio", "ollama"].includes(for_), known = c.used != null, part = known && c.limit ? Math.min(1, c.used / c.limit) : null, usd = (n) => `$${n.toFixed(2)}`;
+    for (const el of [$("#creditBar"), $("#usageBar")]) { el.hidden = part == null; el.classList.toggle("low", part > 0.85); el.firstElementChild.style.width = `${(part || 0) * 100}%`; }
+    $("#creditBar").setAttribute("aria-label", part == null ? "" : `${Math.round(part * 100)}% of the credit is used`);
+    $("#creditNote").textContent = local ? "This model runs on your computer, so it costs nothing." : part != null ? `${usd(c.used)} of ${usd(c.limit)} used on this key.` : `${known ? `${usd(c.used)} spent on this key, which has no limit. ` : for_ === "openrouter" ? "The credit on this key could not be read. " : `${c.provider} does not tell apps how much credit is left. `}See it at ${String(c.url).replace(/^https?:\/\//, "")}.`;
   },
   did(u) {
     if (!u.calls && !u.tokens_in) return `Joined ${ago(u.first)}, no edits yet`;
@@ -2076,7 +2110,7 @@ $("#connectAll").onclick = (e) => busy(e.currentTarget, async () => {
   if (n) toast(`${plural(n, "agent")} connected. Restart them, or start a new chat, and ask them to edit with RustCut.`); if (bad.length) toast(bad.join("\n"), true);
   await Agents.load();
 });
-$("#usageBtn").onclick = () => setFrame("settings");
+$("#usageBtn").onclick = () => { setFrame("settings"); $("#usageSection").scrollIntoView({ block: "start" }); };
 /** The person's own playbooks, from ~/.rustcut/skills. */
 async function ownSkills() {
   let r; try { r = await api("/api/skills"); } catch { return; }
@@ -2090,9 +2124,10 @@ document.querySelectorAll("[data-copy-from]").forEach((b) => b.addEventListener(
   try { await navigator.clipboard.writeText(from.textContent); toast("Copied"); }
   catch { getSelection().selectAllChildren(from); toast("Selected. Press Ctrl+C to copy.", true); }
 }));
+let offering;
 async function renderSettings() {
   try { const r = await api("/api/settings"); S.key = r.agent; } catch { return; }
-  Agents.load(); ownSkills();
+  Agents.load(); Agents.credit(); ownSkills();
   const k = S.key, sel = $("#providerSelect"), prov = (k.providers || []).find((p) => p.id === k.provider) || {}, where = k.source === "config" ? "this machine's settings" : k.source;
   if (sel.options.length !== (k.providers || []).length) sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
   if (document.activeElement !== sel) sel.value = k.provider;
@@ -2100,10 +2135,19 @@ async function renderSettings() {
   $("#keyForm").hidden = !prov.needs_key && prov.id !== "custom"; $("#keyForm").key.placeholder = prov.needs_key ? `${prov.name} API key${prov.has_key ? " (set)" : ""}` : "API key (optional)";
   $("#keyFine").textContent = `Stored only on this machine in ~/.rustcut/config.json, never shown again and sent only to ${prov.name || "the provider"}.${prov.key_url ? " Get a key at " + prov.key_url.replace(/^https?:\/\//, "") + "." : ""}`;
   $("#modelInput").placeholder = prov.default_model || "model id"; if (document.activeElement !== $("#modelInput")) $("#modelInput").value = k.model || "";
-  $("#baseField").hidden = !["lmstudio", "ollama", "custom"].includes(k.provider); offerModels(k); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
+  $("#baseField").hidden = !["lmstudio", "ollama", "custom"].includes(k.provider); offering = offerModels(k); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
   Chat.keyNote();
 }
-const saveSetting = async (body, msg) => { try { await api("/api/settings", body); if (msg) toast(msg); renderSettings(); } catch (err) { toast(err.message, true); } };
+/** Try a model once, as soon as it is chosen, so a bad one shows here and not mid-edit. */
+async function checkModel() {
+  const k = S.key; if (!k?.configured || !k.model) return;
+  await offering; const n = $("#modelNote"), mine = `${k.provider} ${k.model}`; n.hidden = false; n.classList.remove("err"); n.textContent = `Checking ${k.model}…`;
+  let r; try { r = await api("/api/models/check", {}); } catch (e) { r = { error: e.message }; }
+  if (mine !== `${S.key.provider} ${S.key.model}`) return;
+  if (r.ok) { n.textContent = `${k.model} works.`; return; }
+  Models.from = ""; await offerModels(S.key); n.classList.add("err"); n.hidden = false; n.textContent = r.error;
+}
+const saveSetting = async (body, msg) => { try { await api("/api/settings", body); if (msg) toast(msg); await renderSettings(); if (body.model || body.api_key) checkModel(); } catch (err) { toast(err.message, true); } };
 $("#providerSelect").addEventListener("change", (e) => saveSetting({ provider: e.target.value }, "Provider saved"));
 $("#keyForm").addEventListener("submit", (e) => { e.preventDefault(); const v = e.target.key.value.trim(); if (!v) return; busy(e.submitter, async () => { await saveSetting({ provider: $("#providerSelect").value, api_key: v }, "Key saved on this machine"); e.target.key.value = ""; }); });
 $("#keyClear").onclick = () => saveSetting({ provider: $("#providerSelect").value, api_key: "" }, "Stored key removed");
@@ -2138,7 +2182,7 @@ const Chat = {
   },
   agent(text) { Chat.close(); return Chat.append(h("li", { class: "msg agent" }, ...prose(text))); },
   error(text) {
-    Chat.close(); const again = Chat.last; return Chat.append(h("li", { class: "msg err", role: "alert" }, h("p", {}, text), h("div", { class: "row" }, again ? h("button", { class: "btn", type: "button", "data-cm": "agent.retry", onclick: (e) => { e.currentTarget.closest("li").remove(); Chat.post(again); } }, icon("reset"), "Retry") : null, /key|auth|401|credential/i.test(text) ? h("button", { class: "btn btn-quiet", type: "button", "data-cm": "agent.open_settings", onclick: () => setFrame("settings") }, "Open Settings") : null)));
+    Chat.close(); const again = Chat.last; return Chat.append(h("li", { class: "msg err", role: "alert" }, h("button", { class: "icon-btn err-close", type: "button", title: "Close this message", "aria-label": "Close this message", "data-cm": "agent.error_close", onclick: (e) => { e.currentTarget.closest("li").remove(); Chat.empty(); $("#prompt").focus(); } }, icon("close")), h("p", {}, text), h("div", { class: "row" }, again ? h("button", { class: "btn", type: "button", "data-cm": "agent.retry", onclick: (e) => { e.currentTarget.closest("li").remove(); Chat.post(again); } }, icon("reset"), "Retry") : null, /key|auth|401|credential|settings|free plan/i.test(text) ? h("button", { class: "btn btn-quiet", type: "button", "data-cm": "agent.open_settings", onclick: () => setFrame("settings") }, "Open Settings") : null)));
   },
   /** One row for a stretch of tool calls, open while it runs if you like. */
   group(actor) {
@@ -2257,7 +2301,7 @@ const Chat = {
   },
   async history(quietly) {
     let r; try { r = await fetch("/api/agent/history"); } catch { return; } Chat.rich = r.status !== 404; if (!r.ok || quietly || S.agentBusy) return;
-    const list = (await r.json().catch(() => ({}))).messages || []; if (!list.length && log.children.length) return; log.replaceChildren(); Chat.steps = null; for (const m of list) m.role === "user" ? Chat.user(m.text, m.attachments) : m.text && Chat.agent(m.text); log.scrollTop = log.scrollHeight; Chat.empty();
+    const list = (await r.json().catch(() => ({}))).messages || []; if (!list.length && log.children.length) return; log.replaceChildren(); Chat.steps = null; for (const m of list) if (!m.error) m.role === "user" ? Chat.user(m.text, m.attachments) : m.text && Chat.agent(m.text); log.scrollTop = log.scrollHeight; Chat.empty();
   },
 
   // ------------------------------------------------ events
@@ -2353,7 +2397,7 @@ const ACTIONS = [
   ["Edit", "Delete", "Delete", deleteSelection], ["Edit", "Delete, opposite ripple", "Shift+Delete", () => removeClips(selected(), !S.ripple)],
   ["Edit", "Copy", "Ctrl+C", copySelection], ["Edit", "Cut", "Ctrl+X", cutSelection], ["Edit", "Paste at the playhead", "Ctrl+V", paste], ["Edit", "Duplicate", "Ctrl+D", duplicate],
   ["Edit", "Nudge left one frame", "Alt+ArrowLeft", () => nudge(-1)], ["Edit", "Nudge right one frame", "Alt+ArrowRight", () => nudge(1)], ["Edit", "Close gaps on this track", "G", () => closeGaps()], ["Edit", "Punch in at the playhead", "", punchIn], ["Edit", "Hide jump cuts", "", hideJumpCuts], ["Edit", "Add sound effects to the whole edit", "", () => quiet(run("audio_add_sfx", { auto: true }))],
-  ["Select", "Select all clips", "Ctrl+A", () => selectMany(S.clips.keys())], ["Select", "Previous clip", "[", () => selectNext(-1)], ["Select", "Next clip", "]", () => selectNext(1)], ["Select", "Clear the selection", "Escape", () => { select(null); setTool("select"); }],
+  ["Select", "Select all clips", "Ctrl+A", () => selectMany(S.clips.keys())], ["Select", "Previous clip", "[", () => selectNext(-1)], ["Select", "Next clip", "]", () => selectNext(1)], ["Select", "Clear the selection", "Escape", () => { if (pageOpen() && !S.sel.size) return closePage(); select(null); setTool("select"); }],
   ["Mark", "Add a marker", "M", () => addMarker()], ["Mark", "Set the in point", "I", () => setRange(S.t, S.out)], ["Mark", "Set the out point", "O", () => setRange(S.in, S.t)], ["Mark", "Clear in and out", "Shift+X", () => setRange(null, null)], ["Mark", "Cut the in/out range from every track", "Shift+C", extractRange],
   ["View", "Zoom in", "=", () => zoomTo(S.pps * 1.4)], ["View", "Zoom out", "-", () => zoomTo(S.pps / 1.4)], ["View", "Zoom to fit", "Shift+Z", () => zoomFit()], ["View", "Tall timeline", "Shift+T", () => setFrame(S.frame === "timeline" ? "preview" : "timeline")],
   ["View", "Inspector", "Shift+I", () => toggleDock("inspector")], ["View", "Director chat", "Shift+D", () => toggleDock("director")], ["View", "Message the director", "Ctrl+Enter", () => { setFrame("agent"); $("#prompt").focus(); }],
@@ -2452,7 +2496,7 @@ const wire = { undoBtn: undo, redoBtn: redo, tlUndo: undo, tlRedo: redo, splitBt
 for (const [id, fn] of Object.entries(wire)) $("#" + id).addEventListener("click", () => quiet(fn()));
 $("#tlMenuBtn").addEventListener("click", (e) => { const r = e.currentTarget.getBoundingClientRect(), c = selected()[0]; timelineMenu(r.left, r.bottom + 4, c, c?.track || mainTrack(), null); });
 for (const b of $$(".tl-tools [data-tool]")) b.addEventListener("click", () => setTool(b.dataset.tool));
-for (const b of $$("[data-frame]")) if (b !== app) b.addEventListener("click", () => { const f = b.dataset.frame; setFrame(f === "timeline" && S.frame === "timeline" && !phone.matches ? "preview" : f); });
+for (const b of $$("[data-frame]")) if (b !== app) b.addEventListener("click", () => { const f = b.dataset.frame; if (PAGES.includes(f) && S.frame === f && !phone.matches) return closePage(); setFrame(f === "timeline" && S.frame === "timeline" && !phone.matches ? "preview" : f); });
 $("#guidesToggle").onchange = (e) => $("#safeGuides").classList.toggle("on", e.target.checked);
 $("#monZoom").onchange = (e) => setMonZoom(e.target.value);
 $("#aspectSel").onchange = (e) => quiet(run("project_set_settings", { aspect: e.target.value }, `Aspect ratio ${e.target.value}`));
@@ -2464,8 +2508,8 @@ document.addEventListener("keydown", (e) => { const tab = e.target.closest?.("[r
 
 // ---------------------------------------------------------------- layout
 // Sizes are fractions of the window, so they survive a change of screen.
-const SPLITS = { splitWork: ["--lib-w", "lib", 0.2, 0.45, "x"], splitDir: ["--dock-w", "dockw", 0.18, 0.45, "x"], splitTl: ["--tl-h", "tl", 0.2, 0.72, "y"] };
-function applySplits() { for (const [v, key] of Object.values(SPLITS)) if (saved[key]) app.style.setProperty(v, `${(saved[key] * 100).toFixed(2)}${v === "--tl-h" ? "vh" : "vw"}`); else app.style.removeProperty(v); }
+const SPLITS = { splitWork: ["--lib-w", "libw", 0.2, 0.45, "x"], splitDir: ["--dock-w", "dockw", 0.18, 0.45, "x"], splitTl: ["--tl-h", "tl", 0.2, 0.72, "y"] };
+function applySplits() { for (const [v, key, lo, hi] of Object.values(SPLITS)) if (saved[key] > 0) app.style.setProperty(v, `${(clamp(saved[key], lo, hi) * 100).toFixed(2)}${v === "--tl-h" ? "vh" : "vw"}`); else app.style.removeProperty(v); }
 for (const [id, [v, key, lo, hi, axis]] of Object.entries(SPLITS)) {
   const el = $("#" + id), full = () => (axis === "x" ? innerWidth : innerHeight), now = () => (id === "splitWork" ? $("#work").offsetWidth : id === "splitDir" ? $("#dock").offsetWidth : $("#timeline").offsetHeight) / full(), sign = id === "splitWork" ? 1 : -1;
   const set = (f) => { remember({ [key]: clamp(f, lo, hi) }); applySplits(); layoutChanged(); el.setAttribute("aria-valuenow", Math.round(saved[key] * 100)); };
@@ -2498,9 +2542,12 @@ function connect() {
       case "hello": Save.check(); S.key = ev.agent; Chat.keyNote(); refresh(); Agents.soon(); break;
       case "agent_joined": toast(`${whoIs(ev.actor)} connected`); Agents.soon(); break;
       case "project_changed":
+        // A finished preview copy changes nothing you can see: what is loaded stays good.
+        if (ev.why === "proxy ready") (S.same ||= new Set()).add(S.hash); else if (ev.info?.hash !== S.hash) S.same = null;
         flight.events++; S.hash = ev.info?.hash || String(Date.now()); Chat.depth = ev.info?.undo ?? Chat.depth;
         if (S.hash !== lastHash) { if (lastHash) Save.done(); lastHash = S.hash; refresh(); }
         break;
+      case "proxy_ready": case "proxy_failed": prepared(ev); break;
       case "tool_started": Follow.start(ev); break;
       case "activity": if (ev.actor !== "user") Agents.soon(); ev.summary = Save.read(ev.summary); Chat.activity(ev); Follow.done(ev); if (/^project_(create|open)/.test(ev.tool) && ev.ok) { if (Chat.turn) Chat.turn.foreign = true; log.replaceChildren(); Chat.steps = null; Chat.empty(); refresh().then(() => Chat.history()); if (S.frame === "settings" || !S.open) setFrame("preview"); } break;
       case "agent": Chat.event(ev); break;

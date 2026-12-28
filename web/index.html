@@ -279,6 +279,12 @@
           <label class="field">Model<input id="modelInput" data-cm="settings.model" list="modelList" spellcheck="false"></label><datalist id="modelList"></datalist><p class="fine" id="modelNote" hidden></p>
           <label class="field" id="baseField" hidden>Server address<input id="baseInput" data-cm="settings.base_url" placeholder="http://127.0.0.1:11434/v1" spellcheck="false"></label>
         </section>
+        <section class="setting" id="usageSection" data-cm="settings.usage">
+          <h3>Usage</h3>
+          <p class="lede" id="usageLine">Nothing used yet since RustCut opened.</p>
+          <div class="credit" id="creditBar" role="img" hidden><b></b></div>
+          <p class="fine" id="creditNote"></p>
+        </section>
         <section class="setting">
           <h3>Agents</h3>
           <p class="fine">Any AI agent can edit here, with the plan you already have. Connect one, then start a new chat in it and ask it to edit with RustCut. Its work shows up here live.</p>
@@ -320,7 +326,7 @@
 
     <!-- Player -->
     <section class="monitor" id="monitor" data-cm="monitor" aria-label="Player">
-      <div class="monitor-head"><button class="head-tab" type="button" role="tab" data-frame="preview" data-cm="nav.preview">Player</button><span class="spacer"></span>
+      <div class="monitor-head"><button class="head-tab" type="button" role="tab" data-frame="preview" data-cm="nav.preview">Player</button><span class="spacer"></span><span class="preparing" id="preparing" data-cm="monitor.preparing" role="status" hidden></span>
         <label class="toggle guides-t"><input type="checkbox" id="guidesToggle" data-cm="monitor.guides"><span>Guides</span></label></div>
       <div class="monitor-well" id="monitorWell">
         <div class="frame-box" id="frameBox">
@@ -370,11 +376,11 @@
       <div class="dock-body director" id="director" data-cm="agent.panel" aria-label="Director">
         <div class="director-head">
           <span class="status" id="agentStatus" data-cm="agent.status" role="status">Ready</span><span class="spacer"></span>
-          <button class="usage" id="usageBtn" type="button" data-cm="agent.usage" title="Who has been editing, and how much" hidden></button>
           <button class="icon-btn tg" id="followBtn" type="button" data-cm="agent.follow" aria-label="Show me the work" title="Show me the work: the marker and the playhead go where the director is editing" aria-pressed="true"><svg><use href="#i-eye"/></svg></button>
           <button class="icon-btn tg wide-only" id="chatWide" type="button" data-cm="agent.expand" aria-label="Wider chat" title="Wider chat" aria-pressed="false"><svg><use href="#i-widen"/></svg></button>
           <button class="icon-btn" id="agentReset" type="button" data-cm="agent.reset" title="New conversation" aria-label="New conversation"><svg><use href="#i-plus"/></svg></button>
         </div>
+        <button class="usage" id="usageBtn" type="button" data-cm="agent.usage" title="See usage in Settings" hidden><span id="usageText"></span><span id="usageMore"></span><i id="usageBar" hidden><b></b></i></button>
         <ol class="log" id="log" data-cm="agent.log" aria-live="polite"></ol>
         <div class="chat-empty" id="chatEmpty" data-cm="agent.suggestions" hidden></div>
         <form class="composer" id="composer" data-cm="agent.composer">
