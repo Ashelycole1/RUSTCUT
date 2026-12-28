@@ -400,7 +400,12 @@ fn events(p: &Project) -> Vec<Hit> {
     v.sort_by(|a, b| rank(a.sound).cmp(&rank(b.sound)).then(a.at.cmp(&b.at)));
     let mut keep: Vec<Hit> = vec![];
     for h in v {
-        if keep.iter().all(|k| (k.at - h.at).as_f64().abs() >= 0.6) {
+        // Small sounds on every zoom or label turn into a tic: give them room.
+        let room = |k: &Hit| match h.sound == k.sound && matches!(h.sound, "swish" | "pop") {
+            true => 8.0,
+            false => 0.6,
+        };
+        if keep.iter().all(|k| (k.at - h.at).as_f64().abs() >= room(k)) {
             keep.push(h);
         }
     }
@@ -449,7 +454,8 @@ pub(crate) fn audio_add_sfx(st: &Studio, v: &Value) -> R<Out> {
                     .count() as u32)
             })?
         };
-        ready.push(sound_asset(st, h.sound, start + *n)?);
+        // One recording per kind in a pass, so the edit has one sound of its own.
+        ready.push(sound_asset(st, h.sound, if auto { 0 } else { start + *n })?);
         *n += 1;
     }
     let mut d = st.with(|ws| Ok(Draft::new(ws)))?;

@@ -42,7 +42,7 @@ tags: audio, mix, dialogue, music, ducking, loudness, lufs, sfx, foley, riser, w
 | Message or comment | notification |
 | Price, sale | cash |
 
-Choose two or three kinds and keep to them. A sound for every movement tires people; the auto pass leaves at least 0.6 s between sounds. The loudest moment lands on the cue by itself, so give the time of the event, not an earlier one.
+Choose two or three kinds and keep to them. A sound for every movement tires people; the auto pass leaves at least 0.6 s between sounds, 8 s between two swishes or two pops, and keeps to one recording of each kind. The loudest moment lands on the cue by itself, so give the time of the event, not an earlier one.
 
 ## Recipes
 - **Music-only montage:** music gain -3 dB, no ducking needed, fade_in 0.3, fade_out 1.5.

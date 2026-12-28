@@ -1100,8 +1100,23 @@ fn analyze_transcribe(st: &Studio, v: &Value) -> R<Out> {
     update_asset_analysis(st, id, "transcript", serde_json::to_value(&tr).unwrap())?;
     out(
         format!("Transcribed {n} words via {}", tr.backend),
-        json!({"words": n, "backend": tr.backend, "text": preview, "fillers": cm_analysis::filler_ranges(&tr.words).len()}),
+        json!({"words": n, "backend": tr.backend, "text": preview, "fillers": cm_analysis::filler_ranges(&tr.words).len(), "note": transcript_note(&tr.backend)}),
     )
+}
+
+/// What to be careful about with this transcript, for the agent to act on.
+fn transcript_note(backend: &str) -> String {
+    let mut n = String::from("Names and unusual words are often misheard. Read the text; where something makes no sense, ask the user what was said and correct it with text_set_words replace, before captions go out.");
+    let model = cm_analysis::transcribe::find_model()
+        .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_default();
+    if backend != "openai" && (model.contains("base") || model.contains("tiny")) {
+        n.push_str(" The small speech model is in use: `rustcut setup whisper small` installs a more accurate one.");
+    }
+    if backend != "openai" && model.ends_with(".en") {
+        n.push_str(" It knows only English; other languages come out wrong or missing.");
+    }
+    n
 }
 
 fn analyze_silence(st: &Studio, v: &Value) -> R<Out> {
@@ -1661,7 +1676,7 @@ fn timeline_remove_ranges(st: &Studio, v: &Value) -> R<Out> {
 fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
     let th = f(v, "threshold_db").unwrap_or(-35.0);
     let md = f(v, "min_duration").unwrap_or(0.35);
-    let pad = f(v, "padding").unwrap_or(0.08);
+    let pad = f(v, "padding").unwrap_or(0.12);
     let assets: Vec<String> = match s(v, "asset_id") {
         Some(a) => vec![a.into()],
         None => st.with(|ws| {
@@ -1698,11 +1713,8 @@ fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
                 })
                 .map_err(media_err)
         })?;
-        for (s0, e0) in sil {
-            let (s1, e1) = (s0 + pad, e0 - pad);
-            if e1 - s1 > 0.05 {
-                ranges.extend(st.with(|ws| Ok(source_to_timeline(&ws.project, a, s1, e1)))?);
-            }
+        for (s1, e1) in cm_analysis::pause_cuts(&sil, pad) {
+            ranges.extend(st.with(|ws| Ok(source_to_timeline(&ws.project, a, s1, e1)))?);
         }
     }
     if ranges.is_empty() {
@@ -1718,21 +1730,28 @@ fn timeline_remove_silence(st: &Studio, v: &Value) -> R<Out> {
 }
 
 fn timeline_remove_fillers(st: &Studio, _v: &Value) -> R<Out> {
-    let ranges = st.with(|ws| {
-        let mut r = vec![];
-        for a in ws.project.assets.values() {
-            let words = transcript_words(a);
-            for fr in cm_analysis::filler_ranges(&words) {
-                r.extend(source_to_timeline(
-                    &ws.project,
-                    &a.id,
-                    fr.start - 0.02,
-                    fr.end + 0.02,
-                ));
-            }
-        }
-        Ok(r)
+    let found: Vec<_> = st.with(|ws| {
+        let all = ws.project.assets.values();
+        Ok(all
+            .map(|a| {
+                (
+                    a.id.clone(),
+                    cm_analysis::filler_ranges(&transcript_words(a)),
+                )
+            })
+            .filter(|(_, r)| !r.is_empty())
+            .collect())
     })?;
+    let mut ranges = vec![];
+    for (id, fillers) in found {
+        let path = st.with(|ws| ws.asset_path(&id))?;
+        let sr = 16000;
+        let pcm = cm_analysis::pcm_mono(&path, sr).unwrap_or_default();
+        for fr in fillers {
+            let (a, b) = cm_analysis::quiet_edges(&pcm, sr, fr.start, fr.end);
+            ranges.extend(st.with(|ws| Ok(source_to_timeline(&ws.project, &id, a, b)))?);
+        }
+    }
     if ranges.is_empty() {
         return out(
             "No filler words found (transcribe speech first with analyze_transcribe)",
@@ -2169,12 +2188,24 @@ fn text_add_captions(st: &Studio, v: &Value) -> R<Out> {
                 .get(id)
                 .ok_or_else(|| format!("no asset '{id}'"))?;
             for w in transcript_words(a) {
-                for (t0, t1) in source_to_timeline(&ws.project, id, w.start, w.end) {
-                    words.push(Word {
-                        text: w.text.clone(),
-                        start: t0,
-                        end: t1,
-                    });
+                let mut parts = source_to_timeline(&ws.project, id, w.start, w.end);
+                parts.sort();
+                let mut last: Option<Rational> = None;
+                for (t0, t1) in parts {
+                    // A cut inside a word leaves two pieces side by side: one word.
+                    if last.is_some_and(|e| (t0 - e).as_f64().abs() < 0.05) {
+                        if let Some(w) = words.last_mut() {
+                            let w: &mut Word = w;
+                            w.end = t1;
+                        }
+                    } else {
+                        words.push(Word {
+                            text: w.text.clone(),
+                            start: t0,
+                            end: t1,
+                        });
+                    }
+                    last = Some(t1);
                 }
             }
         }
@@ -2251,7 +2282,138 @@ fn text_style_captions(st: &Studio, v: &Value) -> R<Out> {
     out(format!("Restyled captions {id}"), json!({}))
 }
 
+/// Swap a run of words that match `from` (case and punctuation aside) for `to`,
+/// keeping the time they take. Returns how many places changed.
+fn swap_words<T: Clone>(
+    words: &mut Vec<T>,
+    from: &str,
+    to: &str,
+    text: impl Fn(&T) -> &str,
+    make: impl Fn(&T, &T, &str) -> Vec<T>,
+) -> usize {
+    let bare = |s: &str| {
+        s.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let want: Vec<_> = from.split_whitespace().map(bare).collect();
+    let (mut i, mut n) = (0, 0);
+    while !want.is_empty() && i + want.len() <= words.len() {
+        let run = &words[i..i + want.len()];
+        if run.iter().zip(&want).all(|(w, x)| bare(text(w)) == *x) {
+            let last = text(&run[run.len() - 1]);
+            let end = &last[last.trim_end_matches(['.', ',', '!', '?', ':', ';']).len()..];
+            let to = if to.ends_with(['.', ',', '!', '?', ':', ';']) {
+                to.to_string()
+            } else {
+                format!("{to}{end}")
+            };
+            let new = make(&run[0], &run[run.len() - 1], &to);
+            let len = new.len();
+            words.splice(i..i + want.len(), new);
+            i += len;
+            n += 1;
+        } else {
+            i += 1;
+        }
+    }
+    n
+}
+
+/// Correct misheard words in the captions, and in the transcripts they came from
+/// so that captions made again are right too.
+fn correct_words(st: &Studio, replace: &Value) -> R<Out> {
+    let pairs: Vec<(String, String)> = replace
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p["from"].as_str()?.into(), p["to"].as_str()?.trim().into())))
+        .collect();
+    if pairs.is_empty() || pairs.iter().any(|(_, to): &(String, String)| to.is_empty()) {
+        return Err(
+            "give 'replace': [{\"from\": \"Lana Cloud\", \"to\": \"Learner Cloud\"}]".into(),
+        );
+    }
+    let spread = cm_analysis::transcribe::spread_words;
+    let (caps, assets) = st.with(|ws| {
+        let caps: Vec<_> = ws.project.captions.clone();
+        let assets: Vec<_> = ws
+            .project
+            .assets
+            .values()
+            .filter(|a| a.analysis.contains_key("transcript"))
+            .cloned()
+            .collect();
+        Ok((caps, assets))
+    })?;
+    let mut n = 0;
+    let mut ops = vec![];
+    for mut c in caps {
+        let mut here = 0;
+        for (from, to) in &pairs {
+            here += swap_words(
+                &mut c.words,
+                from,
+                to,
+                |w| &w.text,
+                |a, b, to| {
+                    spread(to, a.start.as_f64(), b.end.as_f64())
+                        .into_iter()
+                        .map(|w| Word {
+                            text: w.text,
+                            start: Rational::from_secs_f64(w.start),
+                            end: Rational::from_secs_f64(w.end),
+                        })
+                        .collect()
+                },
+            );
+        }
+        if here > 0 {
+            ops.push(Operation::SetCaptions { captions: c });
+        }
+        n += here;
+    }
+    let mut heard = 0;
+    for mut a in assets {
+        let mut words = transcript_words(&a);
+        let mut here = 0;
+        for (from, to) in &pairs {
+            here += swap_words(
+                &mut words,
+                from,
+                to,
+                |w| &w.text,
+                |x, y, to| spread(to, x.start, y.end),
+            );
+        }
+        if here > 0 {
+            let t = a.analysis.get_mut("transcript").ok_or("no transcript")?;
+            t["text"] = json!(words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "));
+            t["words"] = json!(words);
+            ops.push(Operation::UpdateAsset { asset: a });
+        }
+        heard += here;
+    }
+    if ops.is_empty() {
+        return Err(format!("\"{}\" is not in the captions or a transcript. Check the exact words with project_inspect", pairs[0].0));
+    }
+    st.apply(Operation::Batch {
+        label: "correct words".into(),
+        ops,
+    })?;
+    out(
+        format!("Corrected {} places", n.max(heard)),
+        json!({"captions": n, "transcripts": heard}),
+    )
+}
+
 fn text_set_words(st: &Studio, v: &Value) -> R<Out> {
+    if let Some(r) = v.get("replace") {
+        return correct_words(st, r);
+    }
     // Direct caption authoring/correction: replace the words of a caption track.
     let words: Vec<Word> = serde_json::from_value(
         v.get("words")
@@ -3205,7 +3367,7 @@ fn build_registry() -> Vec<Tool> {
         tool!("timeline_hide_jump_cuts", "Fix the jump where a piece of a recording was cut out. With cover_asset_ids, B-roll goes over each cut while the voice carries on underneath (best). Without, every other piece is framed tighter so the cut looks meant. Run it after timeline_remove_silence.", obj(vec![("cover_asset_ids", arr("B-roll to lay over the cuts, used in turn", json!({"type": "string"})), false), ("clip_ids", arr("only these incoming clips; default every jump cut", json!({"type": "string"})), false), ("zoom", num("tighter framing, 1.05..1.6, default 1.12"), false)]), crate::reel::timeline_hide_jump_cuts),
         tool!("timeline_close_gaps", "Slide clips left to remove gaps on a track (default main).", obj(vec![("track_id", st("track"), false)]), timeline_close_gaps),
         tool!("timeline_remove_ranges", "Cut time ranges out of the whole timeline (all unlocked tracks and captions), rippling.", obj(vec![("ranges", arr("ranges", json!({"type": "object", "properties": {"start": {"type": "number"}, "end": {"type": "number"}}})), true)]), timeline_remove_ranges),
-        tool!("timeline_remove_silence", "Jump-cut out silences from speech clips on the timeline (keeps a little padding).", obj(vec![("asset_id", st("default: all main-track speech"), false), ("threshold_db", num("default -35"), false), ("min_duration", num("default 0.35s"), false), ("padding", num("seconds kept around speech, default 0.08"), false)]), timeline_remove_silence),
+        tool!("timeline_remove_silence", "Jump-cut out silences from speech clips on the timeline (keeps a little padding).", obj(vec![("asset_id", st("default: all main-track speech"), false), ("threshold_db", num("default -35"), false), ("min_duration", num("default 0.35s"), false), ("padding", num("seconds kept around speech, default 0.12"), false)]), timeline_remove_silence),
         tool!("timeline_remove_fillers", "Remove um/uh filler words found in transcripts.", obj(vec![]), timeline_remove_fillers),
         tool!("timeline_cut_to_beats", "Montage: cut the given shots on the music's beat grid (faster after drops) and lay the music under it.", obj(vec![("asset_ids", arr("shots in order", json!({"type": "string"})), true), ("music_asset_id", st("music asset"), true), ("every_n_beats", num("beats per shot, default 2"), false), ("max_duration", num("seconds"), false)]), timeline_cut_to_beats),
         tool!("timeline_add_marker", "Add a timeline marker.", obj(vec![("time", time("when"), true), ("label", st("note"), false)]), timeline_add_marker),
@@ -3221,7 +3383,7 @@ fn build_registry() -> Vec<Tool> {
         tool!("fx_punch_in", "Punch in on a spoken word: a fast zoom that lands on the cue, holds, and eases back. Use it on 3-5 lines a minute, never constantly. Zooms towards the clip's focus point, so run analyze_reframe first. e.g. {\"on_word\": \"free\", \"zoom\": 1.18}", obj(vec![("at", time("timeline time; or use on_word"), false), ("on_word", st("a word or short phrase that is said, e.g. \"claude\""), false), ("nth", num("which time it is said, default 1"), false), ("zoom", num("1.02..2, default 1.15"), false), ("hold", num("seconds to stay in, default 1.2"), false), ("rise", num("seconds to get there, default 0.2; 0 = instant"), false), ("clip_id", st("default: the main clip at that time"), false)]), crate::reel::fx_punch_in),
         tool!("text_add_captions", "Build animated captions from transcripts of assets on the timeline.", obj(vec![("asset_id", st("default: all transcribed"), false), ("preset", en("karaoke, pop, phrase, bold_box; keyword = words appear as said, the key word coloured; layered = small line with the key word big in serif italic; typewriter = typed in time with the voice; flip = each word flips in; burst = the line flies apart as it ends", CAPTION_PRESETS), false), ("max_chars", num("per line"), false), ("highlight_color", st("#RRGGBB"), false), ("color", st("#RRGGBB"), false), ("size", num("fraction of height"), false), ("position", any("caption_safe (default), bottom, center, top or {custom:{x,y}}"), false), ("uppercase", boo(""), false), ("font", st(""), false)]), text_add_captions),
         tool!("text_style_captions", "Restyle existing captions.", obj(vec![("captions_id", st("default first"), false), ("preset", en("", CAPTION_PRESETS), false), ("highlight_color", st(""), false), ("color", st(""), false), ("size", num(""), false), ("position", any(""), false), ("uppercase", boo(""), false), ("hidden", boo(""), false), ("max_chars", num(""), false), ("max_lines", num(""), false)]), text_style_captions),
-        tool!("text_set_words", "Write or correct caption words directly (timeline times).", obj(vec![("words", arr("[{text,start,end}]", json!({"type": "object"})), true), ("captions_id", st("track to replace"), false)]), text_set_words),
+        tool!("text_set_words", "Correct misheard caption words with replace, or write a caption track directly with words (timeline times). e.g. {\"replace\": [{\"from\": \"Lana Cloud\", \"to\": \"Learner Cloud\"}]}", obj(vec![("replace", arr("[{from,to}]: every place these words are said, in captions and transcripts; keeps the timing", json!({"type": "object"})), false), ("words", arr("[{text,start,end}]: replaces the whole track", json!({"type": "object"})), false), ("captions_id", st("track to replace"), false)]), text_set_words),
         // audio
         tool!("audio_get_sounds", "Download the real sound recordings (mouse clicks, camera shutters, keyboards, whooshes, impacts, bells...) to this computer, once for all projects. All CC0: free for any use, no credit needed. Skips what is already here. e.g. {}", obj(vec![("sounds", arr("only these; default all", json!({"type": "string"})), false)]), crate::reel::audio_get_sounds),
         tool!("audio_add_sfx", "Add a sound effect: a real CC0 recording once audio_get_sounds has run, else a built-in stand-in. Its loudest moment lands exactly on the cue and it sits under the voice. auto=true places them for the whole edit from what is on screen: titles, moving transitions, punch-ins, pictures on top; running it again replaces them. e.g. {\"sound\": \"pop\", \"on_word\": \"free\"} or {\"auto\": true}", obj(vec![("sound", en("impact = hook or big claim, riser = ends on a reveal, whoosh = scene change, swish = punch-in, pop = text or sticker, click = cursor, typing = typed text, shutter = photo or screenshot, ding = call to action, sparkle = a win, notification = a message pops up, cash = a price or a sale", &["impact", "riser", "whoosh", "swish", "pop", "click", "typing", "shutter", "ding", "sparkle", "notification", "cash"]), false), ("at", time("timeline time; or use on_word"), false), ("on_word", st("a word or short phrase that is said, e.g. \"claude\""), false), ("nth", num("which time it is said, default 1"), false), ("auto", boo("place sounds across the whole edit"), false), ("gain_db", num("default: a level that suits the sound"), false)]), crate::reel::audio_add_sfx),

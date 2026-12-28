@@ -20,6 +20,8 @@ The words lead. Every zoom, card, caption and sound is there because of a word t
 7. **Sound last:** audio_get_sounds once, then audio_add_sfx auto=true. Listen, and take out what doesn't help.
 8. **Look:** review_contact_sheet, then review_run_critic.
 
+A zoom needs a reason too: at most one punch-in every 6-10 seconds, on a word that matters. Zooms at even steps (every 4 seconds) look like a machine made them.
+
 ## What to do when they say...
 | They say | Do | Sound |
 | --- | --- | --- |
