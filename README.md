@@ -131,7 +131,7 @@ Attach clips, photos, notes or links to any message, plus the moment or selectio
 
 ## 🔑 Wake up the Director
 
-Press the gear in the editor and paste your key there, or set it from a terminal. Swap `anthropic` for `openai`, `openrouter`, `gemini`, `groq`, `deepseek`, `mistral` or `xai`:
+Press the gear in the editor and paste your key there, or set it from a terminal. Swap `anthropic` for `openai`, `openrouter`, `gemini`, `groq`, `deepseek`, `mistral`, `xai` or another provider (`rustcut --help` lists them):
 
 ```sh
 rustcut key set anthropic
@@ -152,10 +152,13 @@ The key is optional. Everything except the built-in Director works without one.
 
 Bring any model. The director runs on Claude natively and on any service that speaks the
 OpenAI-style Chat Completions API: OpenAI, OpenRouter (hundreds of models behind one key), Google
-Gemini, Groq, DeepSeek, Mistral and xAI, a local [Ollama](https://ollama.com) with no key at all,
-or any other compatible server (`rustcut key use custom`, then set its address in Settings).
+Gemini, Groq, DeepSeek, Mistral, xAI, Qwen, Moonshot, Z.ai, MiniMax, Cohere, Together, Fireworks,
+Cerebras, NVIDIA, Hugging Face and Vercel AI Gateway, a local [Ollama](https://ollama.com) or
+[LM Studio](https://lmstudio.ai) with no key at all, or any other compatible server (`rustcut key use custom`, then set its address in Settings).
 With Ollama, choose a model that can use tools and give it room: RustCut's tools alone fill a small
 context, so set `OLLAMA_CONTEXT_LENGTH=32768` or more before starting it. Settings lists the models you have.
+Settings offers the models your provider has today. A model must be able to use tools. One that cannot
+see pictures still works: the Director then edits from measurements and says so.
 Pick the provider and model in Settings, or with `rustcut key use openrouter --model <id>`.
 Keys are also read from the usual variables (`OPENAI_API_KEY`, `OPENROUTER_API_KEY`,
 `GEMINI_API_KEY`, ...) or `.env.local`, are stored only in `~/.rustcut/config.json`, and go only to
@@ -317,7 +320,7 @@ Media on the left, player in the middle, Director on the right, timeline along t
 | **It reviews itself** | A measured critic scores pacing, the hook, caption safety, title safe areas, loudness (LUFS, true peak), black frames, licenses and platform spec. Each finding comes with the tool call that fixes it. |
 | **It knows the craft** | 27 editing playbooks (`skills/`): pacing, shot language, music sync, short-form, documentary, trailer, color, captions, sound design. They are plain Markdown, so anyone can add one. |
 | **Full screen control, scoped to the editor** | `ui_snapshot` reads every control by its stable `data-cm` id; click, type, drag, scroll, key, point, seek and say act with real DOM events. A visible marker outlines clicks and draws arrows on drags. |
-| **It follows a reference** | Give it a link (YouTube, TikTok, Instagram, Vimeo... through yt-dlp) or a file. `reference_add` measures its shot lengths, how the pace builds, tempo, cuts on the beat, loudness and look, and shows the model every shot. `review_compare_reference` then says where your edit differs. References are studied, never used: the critic blocks any reference footage in the edit. |
+| **It follows a reference** | Give it a link (YouTube, TikTok, Instagram, Vimeo... through yt-dlp), a picture, a page with one, or a file. For a video, `reference_add` measures its shot lengths, how the pace builds, tempo, cuts on the beat, loudness and look, and shows the model every shot. `review_compare_reference` then says where your edit differs. References are studied, never used: the critic blocks any reference footage in the edit. |
 | **Every edit is undoable** | Edits are invertible operations on a rational-time model (no float drift). Undo works the same for you, the director and any MCP agent. |
 | **Licenses are tracked** | Free stock search (Pexels, Pixabay, Openverse, Freesound) records every import in a license ledger, and exports ship a `credits.md`. |
 | **Local first** | Std-only HTTP server, local Whisper transcription, FFmpeg rendering. No cloud needed except the optional director. |

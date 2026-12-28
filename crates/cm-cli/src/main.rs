@@ -28,7 +28,9 @@ USAGE
   rustcut call <tool> ['<json args>'] [--project <path>]    Call one tool
   rustcut key set [provider] | use <provider> [--model m]   API key and provider for the in-app agent
   rustcut key status | clear                                (anthropic, openai, openrouter, gemini, groq,
-                                                             deepseek, mistral, xai, ollama, custom)
+                                                             deepseek, mistral, xai, qwen, moonshot, zai, minimax,
+                                                             cohere, together, fireworks, cerebras, nvidia,
+                                                             huggingface, vercel, lmstudio, ollama, custom)
   rustcut bench [--server] [--json]                         Time agent calls on made-up media (about a minute)
   rustcut doctor                                            Check ffmpeg, filters, whisper, key
   rustcut setup whisper [tiny|base|small]                   Download a local whisper model
