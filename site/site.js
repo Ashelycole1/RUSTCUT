@@ -56,14 +56,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   $$('main > section[id]').forEach(s => seen.observe(s)); seen.observe($('.hero'));
 }
 $$('.copy').forEach(b => {
-  const label = $('span', b); label.setAttribute('role', 'status'); let timer = 0;
+  const label = $('span', b), rest = label.textContent; label.setAttribute('role', 'status'); let timer = 0;
   const name = 'Copy: ' + (b.dataset.name || b.dataset.copy); b.setAttribute('aria-label', name);
   b.addEventListener('click', async () => {
     let word = 'Copied';
     try { await navigator.clipboard.writeText(b.dataset.copy); b.classList.add('done'); }
     catch { const r = document.createRange(); r.selectNodeContents($('code', b.parentElement)); const s = getSelection(); s.removeAllRanges(); s.addRange(r); word = 'Selected'; }
     label.textContent = word; b.setAttribute('aria-label', word); clearTimeout(timer);
-    timer = setTimeout(() => { label.textContent = 'Copy'; b.classList.remove('done'); b.setAttribute('aria-label', name); }, 1900);
+    timer = setTimeout(() => { label.textContent = rest; b.classList.remove('done'); b.setAttribute('aria-label', name); }, 1900);
   });
 });
 
