@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 1.0.4
+
+### New
+
+- **Correct a misheard word once:** `text_set_words` takes `replace` and fixes it everywhere it is said, in captions and transcripts, without moving the timing.
+- **Usage you can see:** a strip in the Director panel and a Usage section in Settings. OpenRouter keys with a limit show how much is left; other providers do not tell apps, so there is the address of their usage page.
+- `rustcut setup whisper` can fetch the larger speech models, and the most accurate one installed is used.
+
+### Fixed
+
+- A stretched green bar covered the editor after reopening it.
+- Settings and the other pages, and error messages in the chat, can be closed.
+- Settings lists only models that can edit: retired ones and those for pictures, live voice and robots are gone, and a model is tried when you choose it.
+- When a free plan's requests for the day are used up, the Director says so and what to do. When a provider asks to wait a few seconds, it waits.
+- Captions could be missing in the player when playback started partway through a line.
+- Captions stay on the screen at any size, a cut no longer doubles a word, and notes such as "(audience laughs)" are left out.
+- Cuts keep clear of words, leave no shots that flash by, and filler words are cut at the quiet beside them.
+- Automatic sound effects no longer put a swish under every zoom.
+- The player says what it is doing while a large video that was just loaded gets ready, instead of staying black.
+
 ## 1.0.3
 
 ### New
