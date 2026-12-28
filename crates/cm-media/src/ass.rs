@@ -218,7 +218,11 @@ impl AssBuilder {
         let hl = ass_color(st.text.highlight_color.as_deref().unwrap_or("#FFD84D"));
         let base = ass_color(&st.text.color);
         let (an, x, y) = place(st.text.position, self.w, self.h);
-        for page in paginate(&cap.words, st.max_chars as usize, st.max_lines as usize) {
+        // Shorter lines when the text is too big for this frame, whatever was asked.
+        let room = caption_room(st.text.position, x, self.w as f64);
+        let px = (st.text.size * self.h as f64).round().max(8.0);
+        let max_chars = chars_that_fit(cap, px, room);
+        for page in paginate(&cap.words, max_chars, st.max_lines as usize) {
             let p0 = page.first().unwrap().start.as_f64() - offset;
             let p1 = page.last().unwrap().end.as_f64() - offset;
             if p1 <= 0.0 || p0 >= range_len {
@@ -232,10 +236,33 @@ impl AssBuilder {
                     text.to_string()
                 }
             };
-            let lines = line_break(
-                &page.iter().map(word).collect::<Vec<_>>(),
-                st.max_chars as usize,
-            );
+            let lines = line_break(&page.iter().map(word).collect::<Vec<_>>(), max_chars);
+            // One word can still be wider than the frame: make that page smaller.
+            let widest = match st.preset.as_str() {
+                "pop" => page
+                    .iter()
+                    .map(|w| line_em(&word(w), &st.text) * 1.12)
+                    .fold(0.0, f64::max),
+                "layered" => {
+                    let key =
+                        key_word(&page).map_or(0.0, |k| line_em(&word(&page[k]), &st.text) * 1.6);
+                    lines
+                        .iter()
+                        .map(|l| line_em(l, &st.text))
+                        .fold(key, f64::max)
+                }
+                _ => lines
+                    .iter()
+                    .map(|l| line_em(l, &st.text))
+                    .fold(0.0, f64::max),
+            } * px;
+            let style = if widest > room {
+                let mut small = st.text.clone();
+                small.size *= room / widest;
+                self.style(&small)
+            } else {
+                style.clone()
+            };
             match st.preset.as_str() {
                 "keyword" | "layered" | "typewriter" | "flip" | "burst" => {
                     let shown = page.iter().map(word).collect::<Vec<_>>();
@@ -432,7 +459,17 @@ impl AssBuilder {
         format!(
             "[Script Info]\nScriptType: v4.00+\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\nYCbCr Matrix: TV.709\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n{}\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n{}\n",
             self.styles.join("\n"),
-            self.events.join("\n"),
+            // One that ended before this range has no length left, and FFmpeg
+            // then leaves out the next one too.
+            self.events
+                .iter()
+                .filter(|e| {
+                    let mut f = e.splitn(4, ',').skip(1);
+                    f.next() != f.next()
+                })
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n"),
             w = self.w,
             h = self.h
         )
@@ -498,6 +535,59 @@ fn reveal(at: i64, len: i64, from: &str, to: &str) -> String {
     format!("{from}\\t({at},{},{to})", at + len)
 }
 
+/// Width a caption may take around its anchor, with a margin to the edges.
+fn caption_room(pos: TextPosition, x: f64, w: f64) -> f64 {
+    match pos {
+        TextPosition::LowerThird => w * 0.86,
+        _ => (x.min(w - x) * 2.0 - w * 0.12).max(w * 0.2),
+    }
+}
+
+/// About how wide a line is, in font sizes. Slightly generous: a caption that is
+/// a little small reads better than one that runs off the screen.
+fn line_em(line: &str, st: &TextStyle) -> f64 {
+    let em: f64 = line
+        .chars()
+        .map(|c| match c {
+            'i' | 'j' | 'l' | 'I' | '.' | ',' | '\'' | '!' | '|' | ':' | ';' | ' ' => 0.28,
+            'f' | 'r' | 't' | '-' | '(' | ')' | '"' => 0.38,
+            'm' | 'w' | 'M' | 'W' | '@' | '%' => 0.86,
+            _ if (c as u32) >= 0x1100 => 0.95,
+            _ if c.is_uppercase() || c.is_numeric() => 0.63,
+            _ => 0.54,
+        })
+        .sum();
+    em * if st.bold { 1.0 } else { 0.94 }
+        + line.chars().count() as f64 * st.tracking.max(0.0) * 0.01
+}
+
+/// The longest line, in characters, that stays on the screen with these words.
+fn chars_that_fit(cap: &CaptionTrack, px: f64, room: f64) -> usize {
+    let st = &cap.style;
+    let asked = (st.max_chars as usize).max(4);
+    let shown = |w: &Word| {
+        let t = unstar(&w.text);
+        if st.text.uppercase {
+            t.to_uppercase()
+        } else {
+            t.to_string()
+        }
+    };
+    (8..=asked)
+        .rev()
+        .find(|n| {
+            paginate(&cap.words, *n, st.max_lines as usize)
+                .iter()
+                .all(|page| {
+                    let words: Vec<_> = page.iter().map(shown).collect();
+                    line_break(&words, *n)
+                        .iter()
+                        .all(|l| !l.contains(' ') || line_em(l, &st.text) * px <= room)
+                })
+        })
+        .unwrap_or(asked.min(8))
+}
+
 /// Group words into caption pages: break on long pauses, sentence ends, or
 /// when the page would exceed `max_chars × max_lines`.
 pub fn paginate(words: &[Word], max_chars: usize, max_lines: usize) -> Vec<Vec<Word>> {
@@ -505,6 +595,10 @@ pub fn paginate(words: &[Word], max_chars: usize, max_lines: usize) -> Vec<Vec<W
     let mut pages = vec![];
     let mut cur: Vec<Word> = vec![];
     let mut len = 0usize;
+    let lines = |page: &[Word], w: &Word| {
+        let t: Vec<_> = page.iter().chain([w]).map(|w| w.text.clone()).collect();
+        line_break(&t, max_chars.max(4)).len()
+    };
     for w in words {
         let wl = w.text.chars().count() + 1;
         let gap = cur
@@ -516,7 +610,10 @@ pub fn paginate(words: &[Word], max_chars: usize, max_lines: usize) -> Vec<Vec<W
             .map(|l| l.text.ends_with(['.', '!', '?']))
             .unwrap_or(false);
         if !cur.is_empty()
-            && (len + wl > budget || gap > 0.6 || (sentence_end && len > max_chars / 2))
+            && (len + wl > budget
+                || lines(&cur, w) > max_lines.max(1)
+                || gap > 0.6
+                || (sentence_end && len > max_chars / 2))
         {
             pages.push(std::mem::take(&mut cur));
             len = 0;
@@ -595,6 +692,59 @@ mod tests {
         ];
         let pages = paginate(&words, 20, 2);
         assert_eq!(pages.len(), 2);
+    }
+
+    #[test]
+    fn words_already_said_leave_no_empty_events() {
+        let cap = CaptionTrack {
+            id: "c".into(),
+            name: "c".into(),
+            words: vec![w("one", 0.0, 0.5), w("two", 0.5, 1.0), w("three", 1.0, 1.5)],
+            style: CaptionStyle::default(),
+            hidden: false,
+        };
+        for preset in ["karaoke", "pop"] {
+            let mut cap = cap.clone();
+            cap.style.preset = preset.into();
+            let mut b = AssBuilder::new(540, 960);
+            b.captions(&cap, 1.2, 1.0);
+            let s = b.build();
+            assert_eq!(s.matches("Dialogue:").count(), 1, "{s}");
+            assert!(!s.contains("0:00:00.00,0:00:00.00"), "{s}");
+        }
+    }
+
+    #[test]
+    fn captions_never_run_off_the_screen() {
+        let said = "We are introducing the certification programme internationalisation";
+        let words: Vec<Word> = said
+            .split(' ')
+            .enumerate()
+            .map(|(i, t)| w(t, i as f64 * 0.3, i as f64 * 0.3 + 0.3))
+            .collect();
+        for (size, chars) in [(0.055, 22), (0.09, 30), (0.042, 18)] {
+            let mut style = CaptionStyle::default();
+            style.text.size = size;
+            style.max_chars = chars;
+            let cap = CaptionTrack {
+                id: "c".into(),
+                name: "c".into(),
+                words: words.clone(),
+                style,
+                hidden: false,
+            };
+            let px = size * 1920.0;
+            let room = caption_room(cap.style.text.position, 540.0, 1080.0);
+            let n = chars_that_fit(&cap, px, room);
+            for page in paginate(&cap.words, n, 2) {
+                let t: Vec<_> = page.iter().map(|w| w.text.to_uppercase()).collect();
+                let lines = line_break(&t, n);
+                assert!(lines.len() <= 2, "{lines:?}");
+                for l in lines.iter().filter(|l| l.contains(' ')) {
+                    assert!(line_em(l, &cap.style.text) * px <= room, "{l} at {size}");
+                }
+            }
+        }
     }
 
     #[test]
