@@ -136,7 +136,7 @@ dependencies = [
 
 [[package]]
 name = "cm-analysis"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "cm-core",
  "cm-media",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "cm-assets"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "chrono",
  "cm-core",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "cm-cli"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "cm-analysis",
  "cm-core",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "cm-core"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "chrono",
  "hex",
@@ -186,7 +186,7 @@ dependencies = [
 
 [[package]]
 name = "cm-critic"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "cm-analysis",
  "cm-core",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "cm-director"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "chrono",
  "cm-analysis",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "cm-media"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "cm-core",
  "hex",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "cm-server"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "cm-core",
  "cm-director",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "cm-skills"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "serde",
  "tempfile",

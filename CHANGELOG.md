@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+## 1.0.3
+
 ### New
 
 - **Your own playbooks:** put a Markdown guide, or a skill folder made for Claude, in `~/.rustcut/skills` and the Director and your agents can read it straight away. They stay on your computer. Settings lists them and opens the folder.
+- **More models:** Qwen, Moonshot, Z.ai, MiniMax, Cohere, Together, Fireworks, Cerebras, NVIDIA, Hugging Face, Vercel AI Gateway and LM Studio join the list, and Settings offers the models your provider has today.
+- **A picture can be a reference:** give the Director an image, a link to one, or a page that shows one, and it follows its look.
 
-## 1.0.2
+### Fixed
+
+- Gemini 3 models stopped after the first step with "missing a thought_signature".
+- Models that cannot see pictures stopped with "No endpoints found that support image input". The Director now carries on without the pictures and tells you.
+- A model with a smaller reply limit, or its own rules for tool calls, no longer ends the chat: the Director adapts and tries again.
+
+## 1.0.2 (2026-12-27)
 
 ### Better
 
