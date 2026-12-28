@@ -504,11 +504,10 @@ pub fn remove_ranges(p: &Project, ranges: &[(Rational, Rational)]) -> OpResult<O
         for ci in 0..work.captions.len() {
             let mut cap = work.captions[ci].clone();
             cap.words.retain(|w| !(w.start >= a && w.end <= b));
+            // A word that reaches into the cut loses only that part of its time.
+            let after = |t: Rational| if t >= b { t - (b - a) } else { t.min(a) };
             for w in cap.words.iter_mut() {
-                if w.start >= b {
-                    w.start = w.start - (b - a);
-                    w.end = w.end - (b - a);
-                }
+                (w.start, w.end) = (after(w.start), after(w.end));
             }
             let op = Operation::SetCaptions { captions: cap };
             op.apply(&mut work)?;
