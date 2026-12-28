@@ -494,11 +494,9 @@ impl Limits {
     /// Fit a Chat Completions request to what was learnt.
     pub fn fit(&self, r: &mut Value) {
         let Some(o) = r.as_object_mut() else { return };
-        for (from, to) in [("max_tokens", "max_completion_tokens")] {
-            if self.new_token_field {
-                if let Some(v) = o.remove(from) {
-                    o.insert(to.into(), v);
-                }
+        if self.new_token_field {
+            if let Some(v) = o.remove("max_tokens") {
+                o.insert("max_completion_tokens".into(), v);
             }
         }
         for k in ["max_tokens", "max_completion_tokens"] {
