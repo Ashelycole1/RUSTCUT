@@ -4,7 +4,10 @@ RustCut is a free, open-source video editor that AI agents can edit with, over M
 These steps are for the AI agent whose user asked it to connect. They need a terminal on the user's own computer.
 Source: https://github.com/Ashelycole1/RUSTCUT
 
+Already have the rustcut tools, or a server named rustcut in your MCP settings? Then you are connected. Say so, and stop here.
+
 1. Check whether this computer has RustCut and FFmpeg. Tell the user what is missing, and ask before you install anything.
+   On Windows, RustCut is often not on the PATH: look for rustcut.exe in Documents, Downloads, the Desktop and .rustcut/bin in the home folder.
 
 2. If RustCut is missing:
    - Windows: download https://github.com/Ashelycole1/RUSTCUT/releases/latest/download/rustcut-windows-x64.zip and unzip it into a folder the user will keep.
@@ -20,4 +23,4 @@ Source: https://github.com/Ashelycole1/RUSTCUT
    On Windows, use the full path to rustcut.exe. Other MCP servers and settings stay as they are.
    Not in the list? Add this to your own MCP settings, over stdio: name rustcut, command: the full path to rustcut, arguments: mcp
 
-5. Ask the user to restart you. After that, use the rustcut tools to edit their videos.
+5. When that command says you are connected, you are done. Ask the user to restart you. After that, use the rustcut tools to edit their videos.
