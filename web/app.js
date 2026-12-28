@@ -2022,12 +2022,20 @@ $("#exportForm").addEventListener("submit", (e) => {
 });
 function addExports(files) { const have = new Set(S.exports.map((f) => f.path)); S.exports = [...(files || []).filter((f) => !have.has(f.path)), ...S.exports]; if (S.lib === "export") renderExports(); }
 
-/** A model on this computer: offer the ones that are installed. */
-async function localModels(k) {
-  const note = $("#modelNote"), here = ["ollama", "custom"].includes(k.provider); note.hidden = !here; if (!here) return $("#modelList").replaceChildren();
-  let m = []; try { m = (await api("/api/models")).models; } catch { /* shown as not running */ }
-  fill($("#modelList"), ...m.map((v) => h("option", { value: v }))); const want = k.model || $("#modelInput").placeholder;
-  note.textContent = !m.length ? "No models found at that address. Start the server, and install a model that can use tools." : m.some((v) => v === want || v === `${want}:latest`) ? "The model must be able to use tools, with room for a long conversation (32k or more)." : `Installed: ${m.join(", ")}. Choose one that can use tools.`;
+/** Offer the models the provider has today, from its own list. */
+const Models = { from: "", list: [], blind: [], error: "" };
+async function offerModels(k) {
+  const here = ["lmstudio", "ollama", "custom"].includes(k.provider), from = [k.provider, k.configured, k.base_url, k.source].join(), say = (t) => { const n = $("#modelNote"); n.textContent = t; n.hidden = !t; };
+  if (here || Models.from !== from) {
+    if (!k.configured) { Models.from = ""; $("#modelList").replaceChildren(); return say(""); }
+    if (Models.from !== from) { say("Looking up the models…"); $("#modelList").replaceChildren(); }
+    let r; try { r = await api("/api/models"); } catch (e) { r = { error: e.message }; }
+    if (S.key?.provider !== k.provider) return;
+    Object.assign(Models, { from: r.error ? "" : from, list: r.models || [], blind: r.blind || [], error: r.error || "" }); fill($("#modelList"), ...Models.list.map((v) => h("option", { value: v }, Models.blind.includes(v) ? "Cannot see pictures" : null)));
+  }
+  const m = Models.list, want = S.key.model, has = m.some((v) => v === want || v === `${want}:latest`);
+  if (here) return say(!m.length ? "No models found at that address. Start the server, and install a model that can use tools." : has ? "The model must be able to use tools, with room for a long conversation (32k or more)." : `Installed: ${m.join(", ")}. Choose one that can use tools.`);
+  say(!m.length ? `Type the model's id${Models.error ? `. The list could not be read: ${Models.error}` : "."}` : !want ? `Choose one of ${plural(m.length, "model")}: click the box, or type part of a name.` : !has ? `${want} is not among the ${plural(m.length, "model")} this provider lists. Check the name if it does not answer.` : Models.blind.includes(want) ? `${want} cannot see pictures, so the director works from measurements instead of looking at frames. ${plural(m.length, "model")} to choose from.` : `${plural(m.length, "model")} to choose from. Clear the box to see them all.`);
 }
 /** Who an edit came from: "mcp:Codex" is Codex, "agent" the built-in director. */
 const whoIs = (actor) => (actor === "agent" ? "Director" : String(actor || "").startsWith("mcp:") ? actor.slice(4) : "Connected agent");
@@ -2088,11 +2096,11 @@ async function renderSettings() {
   const k = S.key, sel = $("#providerSelect"), prov = (k.providers || []).find((p) => p.id === k.provider) || {}, where = k.source === "config" ? "this machine's settings" : k.source;
   if (sel.options.length !== (k.providers || []).length) sel.replaceChildren(...(k.providers || []).map((p) => h("option", { value: p.id }, p.name)));
   if (document.activeElement !== sel) sel.value = k.provider;
-  $("#keyStatus").textContent = k.configured ? `Ready. ${k.provider_name} with ${k.model}${prov.needs_key && where ? `, key from ${where}` : ""}.` : `Add a ${prov.name || "provider"} key to let the built-in director edit. Agents connected over MCP work without one.`;
+  $("#keyStatus").textContent = k.configured && !k.model ? `Choose a model for ${k.provider_name} below.` : k.configured ? `Ready. ${k.provider_name} with ${k.model}${prov.needs_key && where ? `, key from ${where}` : ""}.` : `Add a ${prov.name || "provider"} key to let the built-in director edit. Agents connected over MCP work without one.`;
   $("#keyForm").hidden = !prov.needs_key && prov.id !== "custom"; $("#keyForm").key.placeholder = prov.needs_key ? `${prov.name} API key${prov.has_key ? " (set)" : ""}` : "API key (optional)";
   $("#keyFine").textContent = `Stored only on this machine in ~/.rustcut/config.json, never shown again and sent only to ${prov.name || "the provider"}.${prov.key_url ? " Get a key at " + prov.key_url.replace(/^https?:\/\//, "") + "." : ""}`;
   $("#modelInput").placeholder = prov.default_model || "model id"; if (document.activeElement !== $("#modelInput")) $("#modelInput").value = k.model || "";
-  $("#baseField").hidden = !["ollama", "custom"].includes(k.provider); localModels(k); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
+  $("#baseField").hidden = !["lmstudio", "ollama", "custom"].includes(k.provider); offerModels(k); if (document.activeElement !== $("#baseInput")) $("#baseInput").value = k.base_url || "";
   Chat.keyNote();
 }
 const saveSetting = async (body, msg) => { try { await api("/api/settings", body); if (msg) toast(msg); renderSettings(); } catch (err) { toast(err.message, true); } };

@@ -308,7 +308,10 @@ impl Server {
                     json!({"usage": st.usage.list(), "clients": connect::list(&home, &program), "snippet": connect::snippet(&program), "ask": connect::ask(&program)}),
                 )
             }
-            ("GET", "/api/models") => Ok(json!({"models": agent::offered_models()})),
+            ("GET", "/api/models") => Ok(match agent::offered_models(&st.root) {
+                Ok((models, blind)) => json!({"models": models, "blind": blind}),
+                Err(e) => json!({"models": [], "blind": [], "error": e}),
+            }),
             ("POST", "/api/agents/hello") => {
                 let actor = mcp_actor(req);
                 st.usage.joined(&actor);
