@@ -477,9 +477,17 @@ fn run(cmd: &str, a: &Args) -> Result<(), String> {
                 let size = a.pos.get(1).map(|s| s.as_str()).unwrap_or("base");
                 if !matches!(
                     size,
-                    "tiny" | "base" | "small" | "tiny.en" | "base.en" | "small.en"
+                    "tiny"
+                        | "base"
+                        | "small"
+                        | "tiny.en"
+                        | "base.en"
+                        | "small.en"
+                        | "medium"
+                        | "large-v3-turbo"
+                        | "large-v3-turbo-q5_0"
                 ) {
-                    return Err("model must be tiny, base or small (optionally .en)".into());
+                    return Err("model must be tiny, base or small (optionally .en), medium, large-v3-turbo-q5_0 or large-v3-turbo".into());
                 }
                 let dir = cm_analysis::transcribe::models_dir();
                 std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

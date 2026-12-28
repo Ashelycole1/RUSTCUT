@@ -38,7 +38,9 @@ pub fn silence(path: &Path, noise_db: f64, min_dur: f64) -> MediaResult<Vec<Rang
         path.to_string_lossy().into(),
         s("-vn"),
         s("-af"),
-        format!("silencedetect=noise={noise_db}dB:d={min_dur}"),
+        // One channel at speech bandwidth: hiss and room noise that differ
+        // between the two microphones no longer hide a pause.
+        format!("aresample=16000,aformat=channel_layouts=mono,silencedetect=noise={noise_db}dB:d={min_dur}"),
         s("-f"),
         s("null"),
         s("-"),
@@ -235,6 +237,65 @@ pub fn pcm_mono(path: &Path, sr: u32) -> MediaResult<Vec<f32>> {
 pub fn beats(path: &Path) -> MediaResult<beats::BeatAnalysis> {
     let sr = 11025;
     Ok(beats::analyze(&pcm_mono(path, sr)?, sr))
+}
+
+/// Move a cut's edges to the quietest moment close by, so it never lands in the
+/// middle of a word. Word times from speech recognition are only near the truth.
+pub fn quiet_edges(pcm: &[f32], sr: u32, start: f64, end: f64) -> (f64, f64) {
+    let win = (sr as f64 * 0.02) as usize;
+    let quietest = |from: f64, to: f64, near: f64| {
+        let mut best = (f64::INFINITY, near);
+        let mut t = from.max(0.0);
+        while t <= to {
+            let i = ((t - 0.01).max(0.0) * sr as f64) as usize;
+            if let Some(w) = pcm.get(i..i + win) {
+                let e: f64 = w.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / win as f64;
+                // Level first; between equals, the nearer one.
+                let score = (e.max(1e-9)).log10() * 10.0 + (t - near).abs() * 20.0;
+                if score < best.0 {
+                    best = (score, t);
+                }
+            }
+            t += 0.01;
+        }
+        best.1
+    };
+    let half = (end - start) / 2.0;
+    let a = quietest(start - 0.15, start + half.min(0.1), start);
+    let b = quietest(end - half.min(0.1), end + 0.15, end);
+    (a, b.max(a))
+}
+
+/// Which pauses to cut: `silence` in, what to remove out. Leaves `pad` of quiet
+/// on both sides, skips cuts too small to notice, and never leaves a shot
+/// between two cuts so short that it flashes by.
+pub fn pause_cuts(silence: &[(f64, f64)], pad: f64) -> Vec<(f64, f64)> {
+    const WORTH: f64 = 0.2;
+    const SHOT: f64 = 0.7;
+    let mut quiet: Vec<(f64, f64)> = vec![];
+    for &(a, b) in silence {
+        match quiet.last_mut() {
+            // One tick of noise in a pause does not make it two.
+            Some(l) if a - l.1 < 0.03 => l.1 = l.1.max(b),
+            _ => quiet.push((a, b)),
+        }
+    }
+    let mut out: Vec<(f64, f64)> = vec![];
+    for (a, b) in quiet {
+        let cut = (if a <= 0.0 { 0.0 } else { a + pad }, b - pad);
+        if cut.1 - cut.0 < WORTH {
+            continue;
+        }
+        match out.last_mut() {
+            Some(l) if cut.0 - l.1 < SHOT => {
+                if cut.1 - cut.0 > l.1 - l.0 {
+                    *l = cut;
+                }
+            }
+            _ => out.push(cut),
+        }
+    }
+    out
 }
 
 /// Filler words worth removing from speech.

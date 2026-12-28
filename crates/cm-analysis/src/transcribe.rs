@@ -41,15 +41,17 @@ pub fn find_model() -> Option<PathBuf> {
         }
     }
     let dir = models_dir();
+    // The most accurate one installed; whoever added a big one wants it used.
     for name in [
+        "ggml-large-v3-turbo.bin",
+        "ggml-large-v3-turbo-q5_0.bin",
+        "ggml-medium.bin",
         "ggml-small.bin",
+        "ggml-small.en.bin",
         "ggml-base.bin",
         "ggml-base.en.bin",
-        "ggml-small.en.bin",
         "ggml-tiny.bin",
         "ggml-tiny.en.bin",
-        "ggml-medium.bin",
-        "ggml-large-v3-turbo.bin",
     ] {
         let p = dir.join(name);
         if p.is_file() {
@@ -115,6 +117,73 @@ fn extract_wav(src: &Path, out: &Path) -> MediaResult<()> {
         out.to_string_lossy().into(),
     ])
     .map(|_| ())
+}
+
+/// Drop what Whisper writes about sounds nobody said: "(audience laughs)",
+/// "[Music]", music notes. Captions show words, not stage directions.
+pub fn drop_notes(words: Vec<TWord>) -> Vec<TWord> {
+    let mut out: Vec<TWord> = vec![];
+    let mut held: Vec<TWord> = vec![];
+    for w in words {
+        let t = w.text.trim();
+        if held.is_empty() && !t.starts_with(['(', '[']) {
+            if t.chars().any(|c| !matches!(c, '♪' | '♫' | '*' | ' ')) {
+                out.push(w);
+            }
+            continue;
+        }
+        let closes = t
+            .trim_end_matches(['.', ',', '!', '?'])
+            .ends_with([')', ']']);
+        held.push(w);
+        if closes {
+            held.clear();
+        } else if held.len() > 8 {
+            // Never closed: it was speech after all.
+            out.append(&mut held);
+        }
+    }
+    out.append(&mut held);
+    out
+}
+
+/// Spread a segment's words over the parts of its time where someone speaks,
+/// so no word sits on a pause.
+pub fn spread_in_speech(text: &str, start: f64, end: f64, silence: &[(f64, f64)]) -> Vec<TWord> {
+    let mut parts = vec![];
+    let mut at = start;
+    for &(a, b) in silence {
+        if b <= at || a >= end {
+            continue;
+        }
+        if a - at > 0.05 {
+            parts.push((at, a));
+        }
+        at = at.max(b);
+    }
+    if end - at > 0.05 {
+        parts.push((at, end));
+    }
+    let spoken: f64 = parts.iter().map(|(a, b)| b - a).sum();
+    if spoken < 0.2 {
+        return spread_words(text, start, end);
+    }
+    let mut words = spread_words(text, 0.0, spoken);
+    for w in &mut words {
+        // The part this word mostly falls in.
+        let mid = (w.start + w.end) / 2.0;
+        let mut before = 0.0;
+        for (i, (a, b)) in parts.iter().enumerate() {
+            let len = b - a;
+            if mid <= before + len || i + 1 == parts.len() {
+                w.start = a + (w.start - before).clamp(0.0, len);
+                w.end = a + (w.end - before).clamp(0.0, len);
+                break;
+            }
+            before += len;
+        }
+    }
+    words
 }
 
 /// Spread a segment's words over its time by character length.
@@ -184,6 +253,7 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
                     end: b.max(a + 0.02),
                 });
             }
+            let words = drop_notes(words);
             let text = words
                 .iter()
                 .map(|w| w.text.as_str())
@@ -220,6 +290,11 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
                 "-".into(),
             ])?;
             let raw = std::fs::read_to_string(&dest).unwrap_or_default();
+            let quiet: Vec<_> = crate::silence(&wav, -35.0, 0.25)
+                .unwrap_or_default()
+                .iter()
+                .map(|r| (r.start, r.end))
+                .collect();
             let mut words = vec![];
             for line in raw.lines() {
                 let line = line.trim().trim_end_matches(',');
@@ -230,7 +305,9 @@ pub fn transcribe(src: &Path, language: Option<&str>, work_dir: &Path) -> MediaR
                 // Filter reports milliseconds.
                 let a = v["start"].as_f64().unwrap_or(0.0) / 1000.0;
                 let b = v["end"].as_f64().unwrap_or(0.0) / 1000.0;
-                words.extend(spread_words(text, a, b));
+                let said = drop_notes(spread_words(text, a, b));
+                let said: Vec<_> = said.iter().map(|w| w.text.as_str()).collect();
+                words.extend(spread_in_speech(&said.join(" "), a, b, &quiet));
             }
             let text = words
                 .iter()
@@ -418,6 +495,44 @@ mod merge_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn notes_about_sounds_are_not_words() {
+        let t = |s: &str| {
+            let w = drop_notes(spread_words(s, 0.0, 5.0));
+            w.iter()
+                .map(|w| w.text.clone())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(
+            t("That's okay. (audience laughs) Next."),
+            "That's okay. Next."
+        );
+        assert_eq!(t("(speaks in foreign language)"), "");
+        assert_eq!(t("[Music] ♪ hello"), "hello");
+        assert_eq!(
+            t("(one two three four five six seven eight nine ten"),
+            "(one two three four five six seven eight nine ten"
+        );
+    }
+
+    #[test]
+    fn words_stay_out_of_pauses() {
+        let quiet = [(1.0, 3.0)];
+        let w = spread_in_speech("one two six ten", 0.0, 4.0, &quiet);
+        assert_eq!(w.len(), 4);
+        for x in &w {
+            assert!(x.end <= 1.0 + 1e-9 || x.start >= 3.0 - 1e-9, "{x:?}");
+            assert!(x.end > x.start);
+        }
+        assert!(w.windows(2).all(|p| p[0].end <= p[1].start + 1e-9));
+        // Silent all through: keep the plain spread.
+        assert_eq!(
+            spread_in_speech("a b", 1.0, 2.0, &quiet),
+            spread_words("a b", 1.0, 2.0)
+        );
+    }
+
     #[test]
     fn spreads_words_proportionally() {
         let w = spread_words("hi there friend", 1.0, 2.5);
