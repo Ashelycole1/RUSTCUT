@@ -19,6 +19,9 @@ PLACES = {
         rf'(<link rel="canonical" href="){ORIGIN}',
         rf'(<meta property="og:url" content="){ORIGIN}',
         rf'(<meta property="og:image" content="){ORIGIN}',
+        # The line people paste into their agent: shown once, copied once.
+        rf'(<code>Read ){ORIGIN}(?=/agent\.txt)',
+        rf'(data-copy="Read ){ORIGIN}(?=/agent\.txt)',
     ],
     "robots.txt": [rf"(?m)(^Sitemap: ){ORIGIN}"],
     "sitemap.xml": [rf"(<loc>){ORIGIN}"],
