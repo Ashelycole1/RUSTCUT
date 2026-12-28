@@ -158,3 +158,77 @@ fn full_frame_broll_counts_as_cuts_but_pip_does_not() {
     ];
     assert_eq!(picture_cuts(&main, &over, 30.0), vec![5.0, 8.0, 12.0]);
 }
+
+#[test]
+fn a_picture_a_link_to_one_and_a_page_with_one_can_be_followed() {
+    use std::io::{BufRead, BufReader, Write};
+    if cm_media::tools().is_err() {
+        eprintln!("skipping: ffmpeg not found");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.path().join("look.jpg");
+    cm_media::ffmpeg::run(
+        &[
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "smptebars=s=320x180:d=1",
+            "-frames:v",
+            "1",
+            &pic.display().to_string(),
+        ]
+        .map(String::from),
+    )
+    .unwrap();
+    let bytes = std::fs::read(&pic).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let page = format!("<html><head><meta property=\"og:image\" content=\"{base}/shared?a=1&amp;b=2\"></head></html>");
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let mut s = s.unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = r.read_line(&mut line);
+            loop {
+                let mut h = String::new();
+                if r.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                    break;
+                }
+            }
+            let (t, b): (_, &[u8]) = if line.contains("/pin") {
+                ("text/html; charset=utf-8", page.as_bytes())
+            } else {
+                ("image/jpeg", &bytes)
+            };
+            let _ = write!(s, "HTTP/1.1 200 OK\r\ncontent-type: {t}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", b.len());
+            if !line.starts_with("HEAD") {
+                let _ = s.write_all(b);
+            }
+        }
+    });
+    let st = cm_director::Studio::new(dir.path().to_path_buf());
+    let call = |name: &str, args: serde_json::Value| cm_director::call(&st, name, &args, "agent");
+    call("project_create", serde_json::json!({"name": "Ref", "aspect": "16:9", "dir": dir.path().join("p").display().to_string()})).unwrap();
+    for source in [
+        pic.display().to_string(),
+        format!("{base}/look.jpg?w=300"),
+        format!("{base}/pin/1"),
+    ] {
+        let r = call("reference_add", serde_json::json!({"source": source}))
+            .unwrap_or_else(|e| panic!("{source}: {e}"));
+        assert_eq!(r.data["kind"], "image", "{source}");
+        assert!(r.image.is_some_and(|p| p.is_file()), "{source}");
+        assert_eq!(r.data["note"].is_string(), source.contains("/pin"));
+        let id = r.data["asset_id"].clone();
+        let e = call(
+            "timeline_add_clip",
+            serde_json::json!({"asset_id": id, "start": 0}),
+        );
+        assert!(e.unwrap_err().contains("reference"));
+    }
+    let list = call("reference_list", serde_json::json!({})).unwrap();
+    assert!(list.data["references"][0]["profile"]["description"].is_string());
+}

@@ -376,7 +376,7 @@ fn show(st: &Studio, a: &Value, s: &Source) -> Vec<Value> {
     let (path, use_it) = match s {
         Source::Link(u) => {
             return vec![text_block(format!(
-                "- A link: {}. It has not been opened. reference_add can study a video link.",
+                "- A link: {}. It has not been opened. reference_add can study it: a video, a picture, or a page with one.",
                 json!(u)
             ))];
         }

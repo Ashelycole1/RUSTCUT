@@ -2639,10 +2639,108 @@ fn find_cmd(cmd: &str) -> Option<PathBuf> {
 }
 
 /// Download a reference from a link: any page yt-dlp understands (YouTube,
-/// TikTok, Instagram, Vimeo, X...) when it is installed, else a direct media URL.
-fn fetch_reference(url: &str, dir: &Path) -> R<PathBuf> {
+/// TikTok, Instagram, Vimeo, X...) when it is installed, a direct media URL, or
+/// the picture a web page shows for itself. Says so when it got only the picture.
+fn fetch_reference(url: &str, dir: &Path) -> R<(PathBuf, Option<String>)> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let stem = format!("ref-{}", chrono::Utc::now().timestamp_millis());
+    if url_ext(url).is_some_and(|e| IMAGE_EXT.contains(&e.as_str())) {
+        return Ok((fetch_picture(url, dir, &stem)?, None));
+    }
+    let why = match fetch_video(url, dir, &stem) {
+        Ok(p) => return Ok((p, None)),
+        Err(e) => e,
+    };
+    let t = content_type(url);
+    if t.starts_with("image/") {
+        return Ok((fetch_picture(url, dir, &stem)?, None));
+    }
+    if t.contains("html") {
+        if let Some(p) = page_picture(url).and_then(|u| fetch_picture(&u, dir, &stem).ok()) {
+            return Ok((
+                p,
+                Some(format!(
+                    "Only the page's picture could be read, not a video. {why}"
+                )),
+            ));
+        }
+    }
+    Err(why)
+}
+
+const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
+
+fn url_ext(url: &str) -> Option<String> {
+    let path = url.split(['?', '#']).next()?;
+    let (_, e) = path.rsplit('/').next()?.rsplit_once('.')?;
+    Some(e.to_ascii_lowercase())
+}
+
+fn content_type(url: &str) -> String {
+    std::process::Command::new("curl")
+        .args(["-sIL", "--max-time", "20", url])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase())
+        .unwrap_or_default()
+        .lines()
+        .rev()
+        .find_map(|l| l.strip_prefix("content-type:"))
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn fetch_picture(url: &str, dir: &Path, stem: &str) -> R<PathBuf> {
+    let ext = url_ext(url).filter(|e| IMAGE_EXT.contains(&e.as_str()));
+    let file = dir.join(format!("{stem}.{}", ext.as_deref().unwrap_or("jpg")));
+    let o = std::process::Command::new("curl")
+        .args([
+            "-sSL",
+            "--fail",
+            "--max-time",
+            "60",
+            "--max-filesize",
+            "50000000",
+            "-o",
+        ])
+        .arg(&file)
+        .arg(url)
+        .output()
+        .map_err(|e| format!("curl not available: {e}"))?;
+    if o.status.success() && cm_media::probe(&file).is_ok() {
+        return Ok(file);
+    }
+    let _ = std::fs::remove_file(&file);
+    Err("that link did not give a picture that can be read".into())
+}
+
+/// The picture a page shows when it is shared (`og:image`).
+fn page_picture(url: &str) -> Option<String> {
+    let o = std::process::Command::new("curl")
+        .args(["-sL", "--max-time", "20", "--max-filesize", "10000000", url])
+        .output()
+        .ok()?;
+    let found = shared_picture(&String::from_utf8_lossy(&o.stdout))?;
+    // A page may not send RustCut to another machine on the person's network.
+    let origin = |u: &str| u.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    (found.starts_with("https://") || origin(&found) == origin(url)).then_some(found)
+}
+
+fn shared_picture(html: &str) -> Option<String> {
+    html.split("<meta")
+        .skip(1)
+        .filter_map(|t| t.split('>').next())
+        .filter(|t| t.contains("\"og:image\"") || t.contains("'og:image'"))
+        .find_map(|t| {
+            let v = t.split_once("content=")?.1;
+            let q = v.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+            let u = v[1..].split(q).next()?.replace("&amp;", "&");
+            let web = u.starts_with("https://") || u.starts_with("http://");
+            (web && !u.contains(char::is_whitespace)).then_some(u)
+        })
+}
+
+fn fetch_video(url: &str, dir: &Path, stem: &str) -> R<PathBuf> {
     if let Some(ytdlp) = find_cmd("yt-dlp") {
         let mut c = std::process::Command::new(ytdlp);
         c.args([
@@ -2685,27 +2783,15 @@ fn fetch_reference(url: &str, dir: &Path) -> R<PathBuf> {
             .map(|e| e.path())
             .find(|p| {
                 p.file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with(&stem))
+                    .is_some_and(|n| n.to_string_lossy().starts_with(stem))
                     && p.extension().is_some_and(|x| x != "part")
             })
             .ok_or_else(|| "yt-dlp finished but wrote no file".to_string());
     }
-    let ext = url
-        .split(['?', '#'])
-        .next()
-        .and_then(|u| u.rsplit('.').next())
-        .map(|e| e.to_ascii_lowercase())
-        .filter(|e| MEDIA_EXT.contains(&e.as_str()));
+    let ext = url_ext(url).filter(|e| MEDIA_EXT.contains(&e.as_str()));
     let is_media = ext.is_some() || {
-        let head = std::process::Command::new("curl")
-            .args(["-sIL", "--max-time", "20", url])
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).to_ascii_lowercase())
-            .unwrap_or_default();
-        head.lines()
-            .rev()
-            .find_map(|l| l.strip_prefix("content-type:"))
-            .is_some_and(|t| t.trim().starts_with("video/") || t.trim().starts_with("audio/"))
+        let t = content_type(url);
+        t.starts_with("video/") || t.starts_with("audio/")
     };
     if !is_media {
         return Err("That link is a web page, not a video file. Install yt-dlp (https://github.com/yt-dlp/yt-dlp) so RustCut can read YouTube, TikTok, Instagram, Vimeo and other links, or give a direct video URL or a local file.".into());
@@ -2731,8 +2817,11 @@ fn reference_add(st: &Studio, v: &Value) -> R<Out> {
     let src = req_s(v, "source")?.trim();
     let is_url = src.starts_with("http://") || src.starts_with("https://");
     let dir = st.with(|ws| Ok(ws.cm_dir().join("references")))?;
+    let mut only_picture = None;
     let path = if is_url {
-        fetch_reference(src, &dir)?
+        let (p, note) = fetch_reference(src, &dir)?;
+        only_picture = note;
+        p
     } else {
         let p = native_path(src);
         if !p.is_file() {
@@ -2775,8 +2864,22 @@ fn reference_add(st: &Studio, v: &Value) -> R<Out> {
         a.analysis.insert("reference_note".into(), json!(n));
     }
     let has_audio = a.has_audio;
+    let is_picture = a.kind == AssetKind::Image;
     let duration = a.duration.map(|d| d.as_f64()).unwrap_or(0.0);
     st.apply(Operation::UpdateAsset { asset: a })?;
+    if is_picture {
+        let look = cm_media::look(&path)
+            .ok()
+            .map(|(b, s)| json!({"brightness": b, "saturation": s, "description":
+                format!("A picture to follow: brightness {:.0}%, saturation {:.0}%.", b * 100.0, s * 100.0)}));
+        update_asset_analysis(st, &id, "reference_look", json!(look))?;
+        return Ok(Out {
+            summary: format!("{name}. A picture to follow, for its look, layout and lettering."),
+            data: json!({"asset_id": id, "kind": "image", "look": look, "note": only_picture,
+                         "next": "Look at it, say in project_write_plan what you take from it (colours, framing, type, mood), then match it with fx_color_grade or fx_apply_look and text styles. Compare with review_render_frame."}),
+            image: Some(path),
+        });
+    }
     if duration <= 0.0 {
         return Err("the reference has no duration; is it a video?".into());
     }
@@ -2851,7 +2954,7 @@ fn reference_list(st: &Studio, _v: &Value) -> R<Out> {
             .values()
             .filter(|a| a.license.as_ref().is_some_and(|l| l.id == crate::reference::REFERENCE_LICENSE))
             .map(|a| json!({"asset_id": a.id, "name": a.name, "source": a.license.as_ref().and_then(|l| l.source_url.clone()),
-                            "note": a.analysis.get("reference_note"), "profile": a.analysis.get("reference_profile")}))
+                            "note": a.analysis.get("reference_note"), "profile": a.analysis.get("reference_profile").or(a.analysis.get("reference_look"))}))
             .collect())
     })?;
     out(
@@ -3076,7 +3179,7 @@ fn build_registry() -> Vec<Tool> {
         // analysis
         tool!("analyze_transcribe", "Speech to text with word timings (local Whisper first). Needed for captions, filler removal and transcript editing.", obj(vec![("asset_id", st("asset with speech"), true), ("language", st("ISO code, default auto"), false), ("start", num("source seconds: transcribe only from here (long recordings: only the part you use)"), false), ("end", num("source seconds, with start"), false)]), analyze_transcribe),
         tool!("analyze_silence", "Find silent stretches in an asset.", obj(vec![("asset_id", st("asset"), true), ("threshold_db", num("default -35"), false), ("min_duration", num("seconds, default 0.4"), false)]), analyze_silence),
-        tool!("reference_add", "Study a reference video the user wants the edit to follow: a local file or a link (YouTube, TikTok, Instagram, Vimeo... via yt-dlp, or a direct video URL). Measures pacing (shot count and lengths, first cut, whether it speeds up), cut-on-beat rate and tempo, brightness, saturation and loudness, and returns a contact sheet of its shots to look at. For study only: it can't go on the timeline.", obj(vec![("source", st("file path or URL"), true), ("name", st("short label"), false), ("note", st("what to take from it, e.g. 'the pacing and captions'"), false)]), reference_add),
+        tool!("reference_add", "Study a reference the user wants the edit to follow: a video, a picture, or a link to either (YouTube, TikTok, Instagram, Vimeo... via yt-dlp, a direct file, or a web page such as a Pinterest pin, whose picture is read). A picture is returned to look at, with its brightness and saturation. For a video it measures pacing (shot count and lengths, first cut, whether it speeds up), cut-on-beat rate and tempo, brightness, saturation and loudness, and returns a contact sheet of its shots to look at. For study only: it can't go on the timeline.", obj(vec![("source", st("file path or URL"), true), ("name", st("short label"), false), ("note", st("what to take from it, e.g. 'the pacing and captions'"), false)]), reference_add),
         tool!("reference_list", "References in this project with their measured style.", obj(vec![]), reference_list),
         tool!("review_compare_reference", "Measure the current edit against a reference: shot length ratio, target shot count, opening, pace and beat sync, with concrete advice.", obj(vec![("reference_id", st("asset id; default the first reference"), false)]), review_compare_reference),
         tool!("analyze_scenes", "Find shot changes inside a long clip.", obj(vec![("asset_id", st("asset"), true), ("threshold", num("0..1, default 0.35"), false)]), analyze_scenes),
