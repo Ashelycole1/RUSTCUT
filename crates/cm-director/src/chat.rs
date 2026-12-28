@@ -572,6 +572,12 @@ impl Log {
         self.write(st);
     }
 
+    /// Say why a turn stopped, so it can still be read after a restart.
+    pub fn failed(&mut self, st: &Studio, why: &str) {
+        self.waiting.push(json!({"role": "agent", "error": true, "text": format!("Stopped: {}", cap(why, 600).0), "attachments": [], "at": chrono::Utc::now().to_rfc3339()}));
+        self.write(st);
+    }
+
     /// Losing chat history must not stop an edit, so a failure only delays it.
     pub fn write(&mut self, st: &Studio) {
         if self.waiting.is_empty() {
@@ -583,6 +589,10 @@ impl Log {
         let Some(file) = &self.file else { return };
         let mut all = read_history(file);
         for m in &self.waiting {
+            // Trying again takes the place of the failure.
+            if m["role"] == "user" && all.last().is_some_and(|l| l["error"] == true) {
+                all.pop();
+            }
             // Sending a message again after it failed is still one message.
             let again = all.last().is_some_and(|l| {
                 l["role"] == "user" && ["role", "text", "attachments"].iter().all(|k| l[k] == m[k])

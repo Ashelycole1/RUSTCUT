@@ -217,3 +217,102 @@ fn errors_are_read_in_every_shape() {
     assert_eq!(e(r#"{"message": "cohere"}"#), "cohere");
     assert_eq!(e("<html>"), "<html>");
 }
+
+#[test]
+fn only_models_that_can_edit_are_offered() {
+    let g = |ids: &[&str]| {
+        let data: Vec<_> = ids
+            .iter()
+            .map(|i| json!({"id": format!("models/{i}"), "owned_by": "google"}))
+            .collect();
+        cm_director::providers::list_models(&json!({"data": data})).0
+    };
+    let edit = [
+        "gemini-2.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-3.5-flash-lite",
+        "gemini-4-carbon",
+        "gemini-flash-latest",
+        "gemma-4-31b-it",
+    ];
+    let not = [
+        "aqa",
+        "antigravity-preview-latest",
+        "deep-research-preview-04-2026",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-image",
+        "gemini-2.5-flash-native-audio-latest",
+        "gemini-3.1-flash-live-preview",
+        "gemini-3.5-live-translate-preview",
+        "gemini-4-live",
+        "gemini-live-1",
+        "gemini-nano-banana-3",
+        "gemini-omni-1.2-flash",
+        "gemini-robotics-er-2-preview",
+        "genie-4",
+    ];
+    assert_eq!(g(&[&edit[..], &not[..]].concat()), edit);
+    // Another company may still serve a model Google has retired.
+    let other = json!({"data": [{"id": "gemini-2.5-pro", "owned_by": "someone"}]});
+    assert_eq!(cm_director::providers::list_models(&other).0.len(), 1);
+}
+
+#[test]
+fn a_model_that_is_gone_is_told_from_other_errors() {
+    use cm_director::providers::is_gone;
+    assert!(is_gone(
+        404,
+        "models/gemini-2.5-pro is no longer available to new users."
+    ));
+    assert!(is_gone(400, "The model `x` has been decommissioned"));
+    assert!(!is_gone(
+        404,
+        "No endpoints found that support image input for this model"
+    ));
+    assert!(!is_gone(429, "This model does not exist in your quota"));
+    assert!(!is_gone(
+        400,
+        "Function call is missing a thought_signature"
+    ));
+}
+
+#[test]
+fn credit_is_read_only_when_it_is_there() {
+    use cm_director::providers::credit;
+    let k = json!({"data": {"usage": 9.0, "limit": 10.0, "limit_remaining": 7.5}});
+    assert_eq!(credit(&k), Some((2.5, Some(10.0))));
+    assert_eq!(
+        credit(&json!({"data": {"usage": 3.0, "limit": null}})),
+        Some((3.0, None))
+    );
+    assert_eq!(credit(&json!({"error": "no"})), None);
+}
+
+#[test]
+fn a_busy_provider_says_how_long_to_wait() {
+    use cm_director::providers::retry_after;
+    assert_eq!(
+        retry_after("Quota exceeded. Please retry in 34.2s."),
+        Some(36)
+    );
+    assert_eq!(retry_after(r#"{"retryDelay": "12s"}"#), Some(13));
+    assert_eq!(retry_after("Please try again in 1m2s"), Some(61));
+    assert_eq!(retry_after("retry in 500ms"), Some(2));
+    assert_eq!(retry_after("Please retry in 7h2m"), Some(25201));
+    assert_eq!(retry_after("Too many requests"), None);
+}
+
+#[test]
+fn a_used_up_free_plan_is_explained() {
+    // As Google words it.
+    let m = "You exceeded your current quota. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3-flash, description: Generate content requests per day limit exceeded on Free Tier. Please retry in 15h47m15.232302867s.";
+    let wait = cm_director::providers::retry_after(m).unwrap();
+    assert!(wait > 70);
+    let t =
+        cm_director::providers::quota_message("Google Gemini", "gemini-3-flash-preview", m, wait);
+    assert!(
+        t.contains("20 requests a day") && t.contains("hours") && t.contains("another model"),
+        "{t}"
+    );
+}

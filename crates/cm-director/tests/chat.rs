@@ -368,5 +368,10 @@ fn sending_a_failed_message_again_keeps_one_copy() {
         assert!(agent.run_turn(&st, &turn, &go).is_err());
     }
     let h = chat::history(&st).unwrap();
-    assert_eq!(h["messages"].as_array().unwrap().len(), 1);
+    // The message once, and once why it failed.
+    let m = h["messages"].as_array().unwrap();
+    assert_eq!(m.len(), 2);
+    assert_eq!(m[0]["text"], "make it blue");
+    assert_eq!(m[1]["error"], true);
+    assert!(m[1]["text"].as_str().unwrap().contains("no connection"));
 }

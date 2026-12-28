@@ -263,7 +263,15 @@ impl Server {
                 let g = st.ws.lock().unwrap();
                 Ok(match g.as_ref() {
                     Some(ws) => {
-                        json!({"open": true, "file": ws.file, "dir": ws.dir, "project": ws.project, "undo_depth": ws.history.undo.len(), "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())})
+                        // Large videos whose lighter preview copy is still being made.
+                        let preparing: Vec<_> = ws
+                            .project
+                            .assets
+                            .iter()
+                            .filter(|(id, a)| a.proxy.is_none() && st.job_running(id))
+                            .map(|(id, _)| id)
+                            .collect();
+                        json!({"open": true, "preparing": preparing, "file": ws.file, "dir": ws.dir, "project": ws.project, "undo_depth": ws.history.undo.len(), "can_undo": !ws.history.undo.is_empty(), "can_redo": !ws.history.redo.is_empty(), "undo_label": ws.history.undo.last().map(|e| e.label.clone()), "redo_label": ws.history.redo.last().map(|e| e.label.clone())})
                     }
                     None => json!({"open": false}),
                 })
@@ -312,6 +320,12 @@ impl Server {
                 Ok((models, blind)) => json!({"models": models, "blind": blind}),
                 Err(e) => json!({"models": [], "blind": [], "error": e}),
             }),
+            // A tiny request to the chosen model: does it answer, and take tools?
+            ("POST", "/api/models/check") => Ok(match agent::check_model(&st.root) {
+                Ok(()) => json!({"ok": true}),
+                Err(e) => json!({"ok": false, "error": e}),
+            }),
+            ("GET", "/api/credit") => Ok(agent::credit(&st.root)),
             ("POST", "/api/agents/hello") => {
                 let actor = mcp_actor(req);
                 st.usage.joined(&actor);

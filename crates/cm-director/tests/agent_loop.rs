@@ -35,6 +35,8 @@ fn agent_calls_tools_and_finishes() {
         replies,
         seen: seen.clone(),
     }));
+    // Not the provider this computer's settings happen to name.
+    agent.model = "claude-opus-5-5".into();
     let rx = st.bus.subscribe();
     let r = agent
         .run(&st, "make me a vertical project", &AtomicBool::new(false))

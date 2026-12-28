@@ -92,7 +92,7 @@ pub const PROVIDERS: &[Provider] = &[
         "Google Gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
         &["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-        "gemini-2.5-pro",
+        "gemini-flash-latest",
         "https://aistudio.google.com/apikey",
     ),
     openai_like(
@@ -607,6 +607,33 @@ pub fn list_models(reply: &Value) -> (Vec<String>, Vec<String>) {
         "lyria",
         "speech",
         ":batch",
+        // Chat-like names that make pictures, talk live, or run other machines.
+        "-image",
+        "image-",
+        "nano-banana",
+        "-live",
+        "live-",
+        "native-audio",
+        "realtime",
+        "translate",
+        "computer-use",
+        "robotics",
+        "deep-research",
+        "antigravity",
+        "gemini-omni",
+        "genie",
+        "sora",
+        "davinci-",
+        "babbage-",
+    ];
+    // Google still lists models it has retired or is about to.
+    const RETIRED: &[&str] = &[
+        "gemini-1.",
+        "gemini-2.0-",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-3-pro-preview",
+        "gemini-3.1-flash-lite-preview",
     ];
     let (mut all, mut blind) = (vec![], vec![]);
     let list = reply["data"].as_array().or(reply.as_array());
@@ -617,7 +644,17 @@ pub fn list_models(reply: &Value) -> (Vec<String>, Vec<String>) {
         let has = |v: &Value, w: &str| v.as_array().map(|a| a.iter().any(|x| x == w));
         let tools = has(&m["supported_parameters"], "tools")
             .or(m["capabilities"]["function_calling"].as_bool());
-        if tools == Some(false) || OTHER.iter().any(|o| lower.contains(o)) {
+        let google =
+            m["owned_by"] == "google" || m["id"].as_str().unwrap_or("").starts_with("models/");
+        // The lite model carries on; the two it is named after do not.
+        let retired = google
+            && lower != "gemini-2.5-flash-lite"
+            && RETIRED.iter().any(|o| lower.starts_with(o));
+        if tools == Some(false)
+            || retired
+            || lower == "aqa"
+            || OTHER.iter().any(|o| lower.contains(o))
+        {
             continue;
         }
         let sees = has(&m["architecture"]["input_modalities"], "image")
@@ -630,6 +667,99 @@ pub fn list_models(reply: &Value) -> (Vec<String>, Vec<String>) {
     all.sort();
     all.dedup();
     (all, blind)
+}
+
+/// Whether an error says the model itself is not there any more.
+pub fn is_gone(code: u16, message: &str) -> bool {
+    let m = message.to_lowercase();
+    let named = m.contains("model");
+    (code == 404 && named && !m.contains("no endpoints found that support"))
+        || (matches!(code, 400 | 403 | 410)
+            && named
+            && [
+                "no longer available",
+                "decommissioned",
+                "does not exist",
+                "has been retired",
+                "has been shut down",
+                "is not found",
+                "not a valid model",
+            ]
+            .iter()
+            .any(|w| m.contains(w)))
+}
+
+/// How long a busy provider asks us to wait ("Please retry in 34.2s").
+pub fn retry_after(message: &str) -> Option<u64> {
+    let m = message.to_lowercase();
+    let at = [
+        "retry in ",
+        "try again in ",
+        "retrydelay\": \"",
+        "retrydelay\":\"",
+    ]
+    .iter()
+    .find_map(|w| m.find(w).map(|i| i + w.len()))?;
+    let rest = &m[at..];
+    let len = rest.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let n: f64 = rest[..len].parse().ok()?;
+    let unit = rest[len..].trim_start();
+    // "15h47m15s": the largest part is close enough.
+    let s = if unit.starts_with("ms") {
+        n / 1000.0
+    } else if unit.starts_with('m') {
+        n * 60.0
+    } else if unit.starts_with('h') {
+        n * 3600.0
+    } else {
+        n
+    };
+    Some(s.ceil() as u64 + 1)
+}
+
+/// Plain words for a plan's limit that will not clear within a minute.
+pub fn quota_message(provider: &str, model: &str, message: &str, wait: u64) -> String {
+    let m = message.to_lowercase();
+    let when = match wait {
+        0..=5399 => format!("{} minutes", wait.div_ceil(60)),
+        _ => format!("{} hours", (wait + 1800) / 3600),
+    };
+    let limit = m
+        .split("limit: ")
+        .nth(1)
+        .and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next())
+        .filter(|n| !n.is_empty());
+    let free = m.contains("free tier") || m.contains("free_tier");
+    let used = match (free, limit, m.contains("per day")) {
+        (true, Some(n), true) => format!("{provider}'s free plan allows {n} requests a day for {model}, and today's are used up. Every step the Director takes is one request."),
+        (true, ..) => format!("{provider}'s free plan has no requests left for {model} for now."),
+        _ => format!("This {provider} key has reached its limit for {model}."),
+    };
+    format!("{used} It opens again in about {when}. To go on now, choose another model in Settings, or turn on billing with {provider}. Your edits so far are kept.")
+}
+
+/// The page where a provider shows what has been spent.
+pub fn usage_url(p: &Provider) -> &'static str {
+    match p.id {
+        "anthropic" => "https://console.anthropic.com/settings/usage",
+        "openai" => "https://platform.openai.com/usage",
+        "openrouter" => "https://openrouter.ai/credits",
+        "gemini" => "https://aistudio.google.com/usage",
+        "deepseek" => "https://platform.deepseek.com/usage",
+        "groq" => "https://console.groq.com/settings/billing",
+        _ => p.key_url,
+    }
+}
+
+/// OpenRouter's answer about a key: what was spent, and the limit if it has one.
+pub fn credit(reply: &Value) -> Option<(f64, Option<f64>)> {
+    let d = &reply["data"];
+    let used = d["usage"].as_f64()?;
+    let limit = d["limit"].as_f64().filter(|l| *l > 0.0);
+    Some(match (limit, d["limit_remaining"].as_f64()) {
+        (Some(l), Some(left)) => ((l - left).max(0.0), Some(l)),
+        _ => (used, limit),
+    })
 }
 
 /// Numbers tool calls a provider gave no id, so no two in a chat are the same.
