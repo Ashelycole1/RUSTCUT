@@ -4,9 +4,10 @@
 //! receives it as is; every other provider speaks the OpenAI-style Chat Completions
 //! API, so the request and the response are translated at the wire. That one
 //! adapter covers OpenAI, OpenRouter, Google Gemini, Groq, DeepSeek, Mistral, xAI,
-//! local Ollama and any other OpenAI-compatible endpoint.
+//! local Ollama and LM Studio, and any other OpenAI-compatible endpoint.
 
 use serde_json::{json, Map, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wire {
@@ -126,6 +127,105 @@ pub const PROVIDERS: &[Provider] = &[
         "grok-4",
         "https://console.x.ai",
     ),
+    openai_like(
+        "qwen",
+        "Alibaba Qwen",
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        &["DASHSCOPE_API_KEY"],
+        "",
+        "https://modelstudio.console.alibabacloud.com",
+    ),
+    openai_like(
+        "moonshot",
+        "Moonshot (Kimi)",
+        "https://api.moonshot.ai/v1",
+        &["MOONSHOT_API_KEY"],
+        "",
+        "https://platform.moonshot.ai/console/api-keys",
+    ),
+    openai_like(
+        "zai",
+        "Z.ai (GLM)",
+        "https://api.z.ai/api/paas/v4",
+        &["ZAI_API_KEY"],
+        "",
+        "https://z.ai/manage-apikey/apikey-list",
+    ),
+    openai_like(
+        "minimax",
+        "MiniMax",
+        "https://api.minimax.io/v1",
+        &["MINIMAX_API_KEY"],
+        "",
+        "https://platform.minimax.io",
+    ),
+    openai_like(
+        "cohere",
+        "Cohere",
+        "https://api.cohere.ai/compatibility/v1",
+        &["COHERE_API_KEY"],
+        "",
+        "https://dashboard.cohere.com/api-keys",
+    ),
+    openai_like(
+        "together",
+        "Together AI",
+        "https://api.together.xyz/v1",
+        &["TOGETHER_API_KEY"],
+        "",
+        "https://api.together.ai/settings/api-keys",
+    ),
+    openai_like(
+        "fireworks",
+        "Fireworks AI",
+        "https://api.fireworks.ai/inference/v1",
+        &["FIREWORKS_API_KEY"],
+        "",
+        "https://app.fireworks.ai/settings/users/api-keys",
+    ),
+    openai_like(
+        "cerebras",
+        "Cerebras",
+        "https://api.cerebras.ai/v1",
+        &["CEREBRAS_API_KEY"],
+        "",
+        "https://cloud.cerebras.ai",
+    ),
+    openai_like(
+        "nvidia",
+        "NVIDIA",
+        "https://integrate.api.nvidia.com/v1",
+        &["NVIDIA_API_KEY"],
+        "",
+        "https://build.nvidia.com",
+    ),
+    openai_like(
+        "huggingface",
+        "Hugging Face",
+        "https://router.huggingface.co/v1",
+        &["HF_TOKEN"],
+        "",
+        "https://huggingface.co/settings/tokens",
+    ),
+    openai_like(
+        "vercel",
+        "Vercel AI Gateway",
+        "https://ai-gateway.vercel.sh/v1",
+        &["AI_GATEWAY_API_KEY"],
+        "",
+        "https://vercel.com/ai-gateway",
+    ),
+    Provider {
+        needs_key: false,
+        ..openai_like(
+            "lmstudio",
+            "LM Studio (local, no key)",
+            "http://127.0.0.1:1234/v1",
+            &["LMSTUDIO_API_KEY"],
+            "",
+            "https://lmstudio.ai",
+        )
+    },
     Provider {
         needs_key: false,
         ..openai_like(
@@ -202,18 +302,31 @@ pub fn openai_request(body: &Value, p: &Provider) -> Value {
                     .iter()
                     .filter(|b| b["type"] == "tool_use")
                     .map(|b| {
-                        json!({"id": b["id"], "type": "function", "function": {
+                        let mut c = json!({"id": b["id"], "type": "function", "function": {
                             "name": b["name"],
                             "arguments": match &b["input"] {
                                 Value::String(s) => s.clone(),
                                 v => serde_json::to_string(v).unwrap_or_else(|_| "{}".into()),
                             }
-                        }})
+                        }});
+                        if let Some(x) = b.get("extra_content") {
+                            c["extra_content"] = x.clone();
+                        }
+                        c
                     })
                     .collect();
                 let mut a = json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }});
                 if !calls.is_empty() {
                     a["tool_calls"] = json!(calls);
+                }
+                // What the provider wants back as it was given.
+                for b in blocks.iter().filter(|b| b["type"] == "thinking") {
+                    if let Some(d) = b.get("details") {
+                        a["reasoning_details"] = d.clone();
+                    }
+                    if b["field"] == "reasoning_content" {
+                        a["reasoning_content"] = b["thinking"].clone();
+                    }
                 }
                 msgs.push(a);
             }
@@ -303,6 +416,227 @@ fn image_part(b: &Value) -> Option<Value> {
     Some(json!({"type": "image_url", "image_url": {"url": url}}))
 }
 
+/// Told to a model in place of the pictures it cannot take.
+const BLIND: &str = "[Pictures were left out here, because this model cannot see pictures. Work from the measurements instead: project_inspect, the analyze_* tools, reference_add and review_run_critic. Tell the user once that you could not look at the frames, and that a model that accepts images can be chosen in Settings.]";
+
+/// Google's documented stand-in for a signature that is not to be had.
+const UNSIGNED: &str = "skip_thought_signature_validator";
+
+const TOKEN_STEPS: [u64; 3] = [8192, 4096, 2048];
+
+/// What a model turned out not to accept, learnt from its refusals, so that any
+/// model can be used without a list of what each one supports.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Limits {
+    blind: bool,
+    /// 1: fill in missing call signatures. 2: replace them all.
+    unsigned: u8,
+    /// Send `reasoning_content` back.
+    reasoning: bool,
+    /// The model wants a reply between tool results and the next user message.
+    bridge: bool,
+    new_token_field: bool,
+    max_tokens: Option<u64>,
+}
+
+impl Limits {
+    /// Learn from an error. True when the same request is worth sending again.
+    pub fn learn(&mut self, code: u16, message: &str, sent: &Value) -> bool {
+        if !matches!(code, 400 | 402 | 404 | 413 | 415 | 422) {
+            return false;
+        }
+        let before = self.clone();
+        let m = message.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| m.contains(w));
+        if has(&["thought_signature", "thought signature"]) {
+            self.unsigned = if self.unsigned == 0 && m.contains("missing") {
+                1
+            } else {
+                2
+            };
+        } else if m.contains("reasoning_content") {
+            self.reasoning = true;
+        } else if m.contains("after role") && m.contains("tool") {
+            self.bridge = true;
+        } else if m.contains("max_completion_tokens")
+            && !sent["max_tokens"].is_null()
+            && has(&["unsupported", "not supported", "instead"])
+        {
+            self.new_token_field = true;
+        } else if has(&[
+            "max_tokens",
+            "max_completion_tokens",
+            "maximum context length",
+            "context_length",
+        ]) {
+            let now = self.max_tokens.unwrap_or(u64::MAX);
+            self.max_tokens = TOKEN_STEPS
+                .into_iter()
+                .find(|n| *n < now)
+                .or(self.max_tokens);
+        } else if has(&[
+            "image",
+            "vision",
+            "multimodal",
+            "multi-modal",
+            "modality",
+            "modalities",
+            "content must be a string",
+            "content should be a string",
+            "content should be a valid string",
+        ]) && has_images(sent)
+        {
+            self.blind = true;
+        }
+        *self != before
+    }
+
+    /// Fit a Chat Completions request to what was learnt.
+    pub fn fit(&self, r: &mut Value) {
+        let Some(o) = r.as_object_mut() else { return };
+        for (from, to) in [("max_tokens", "max_completion_tokens")] {
+            if self.new_token_field {
+                if let Some(v) = o.remove(from) {
+                    o.insert(to.into(), v);
+                }
+            }
+        }
+        for k in ["max_tokens", "max_completion_tokens"] {
+            if let (Some(v), Some(max)) = (o.get_mut(k), self.max_tokens) {
+                *v = json!(v.as_u64().unwrap_or(max).min(max));
+            }
+        }
+        let Some(msgs) = o.get_mut("messages").and_then(Value::as_array_mut) else {
+            return;
+        };
+        for m in msgs.iter_mut() {
+            if m["role"] == "assistant" {
+                self.fit_reply(m);
+            } else if self.blind {
+                leave_out_images(m);
+            }
+        }
+        if self.bridge {
+            let mut i = 1;
+            while i < msgs.len() {
+                if msgs[i - 1]["role"] == "tool" && msgs[i]["role"] == "user" {
+                    msgs.insert(
+                        i,
+                        json!({"role": "assistant", "content": "I have the results."}),
+                    );
+                }
+                i += 1;
+            }
+        }
+    }
+
+    fn fit_reply(&self, m: &mut Value) {
+        if !self.reasoning {
+            m.as_object_mut().map(|o| o.remove("reasoning_content"));
+        } else if m["reasoning_content"].is_null() {
+            m["reasoning_content"] = json!("");
+        }
+        let Some(calls) = m.get_mut("tool_calls").and_then(Value::as_array_mut) else {
+            return;
+        };
+        for (i, c) in calls.iter_mut().enumerate() {
+            if self.unsigned == 2 {
+                c.as_object_mut().map(|o| o.remove("extra_content"));
+            }
+            // Of several calls at once, the first carries the signature.
+            if self.unsigned > 0
+                && i == 0
+                && c["extra_content"]["google"]["thought_signature"].is_null()
+            {
+                c["extra_content"] = json!({"google": {"thought_signature": UNSIGNED}});
+            }
+        }
+    }
+}
+
+fn has_images(request: &Value) -> bool {
+    request["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["content"].as_array())
+        .flatten()
+        .any(|p| p["type"] == "image_url")
+}
+
+/// Plain text only, since some text models take nothing but a string.
+fn leave_out_images(m: &mut Value) {
+    let Some(parts) = m["content"].as_array() else {
+        return;
+    };
+    let mut text: Vec<&str> = parts.iter().filter_map(|p| p["text"].as_str()).collect();
+    if parts.iter().any(|p| p["type"] == "image_url") {
+        text.push(BLIND);
+    }
+    m["content"] = json!(text.join("\n\n"));
+}
+
+/// The message in an error reply. Google wraps the object in a list.
+pub fn error_message(body: &str) -> String {
+    let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let e = if v.is_array() { &v[0] } else { &v };
+    let found = [
+        &e["error"]["message"],
+        &e["message"],
+        &e["error"],
+        &e["detail"],
+    ]
+    .into_iter()
+    .find_map(|m| m.as_str())
+    .map(String::from);
+    found.unwrap_or_else(|| body.chars().take(300).collect())
+}
+
+/// The models in a provider's list that can hold a chat, and which of them are
+/// known not to see pictures. Models known not to use tools are left out.
+pub fn list_models(reply: &Value) -> (Vec<String>, Vec<String>) {
+    const OTHER: &[&str] = &[
+        "embed",
+        "whisper",
+        "tts",
+        "moderation",
+        "rerank",
+        "transcribe",
+        "dall-e",
+        "guard",
+        "imagen",
+        "veo-",
+        "lyria",
+        "speech",
+        ":batch",
+    ];
+    let (mut all, mut blind) = (vec![], vec![]);
+    let list = reply["data"].as_array().or(reply.as_array());
+    for m in list.into_iter().flatten() {
+        let Some(id) = m["id"].as_str() else { continue };
+        let id = id.strip_prefix("models/").unwrap_or(id);
+        let lower = id.to_lowercase();
+        let has = |v: &Value, w: &str| v.as_array().map(|a| a.iter().any(|x| x == w));
+        let tools = has(&m["supported_parameters"], "tools")
+            .or(m["capabilities"]["function_calling"].as_bool());
+        if tools == Some(false) || OTHER.iter().any(|o| lower.contains(o)) {
+            continue;
+        }
+        let sees = has(&m["architecture"]["input_modalities"], "image")
+            .or(m["capabilities"]["vision"].as_bool());
+        if sees == Some(false) {
+            blind.push(id.to_string());
+        }
+        all.push(id.to_string());
+    }
+    all.sort();
+    all.dedup();
+    (all, blind)
+}
+
+/// Numbers tool calls a provider gave no id, so no two in a chat are the same.
+static NEXT: AtomicU64 = AtomicU64::new(1);
+
 /// Chat Completions response → Messages API response shape.
 pub fn openai_response(r: &Value) -> Result<Value, String> {
     let choice = &r["choices"][0];
@@ -315,12 +649,19 @@ pub fn openai_response(r: &Value) -> Result<Value, String> {
     }
     let m = &choice["message"];
     let mut blocks = vec![];
-    // Some providers return reasoning text alongside the answer.
-    for k in ["reasoning_content", "reasoning"] {
-        if let Some(t) = m[k].as_str().filter(|t| !t.trim().is_empty()) {
-            blocks.push(json!({"type": "thinking", "thinking": t}));
-            break;
+    // Some providers return reasoning alongside the answer, as text to show and
+    // sometimes as sealed details to send back.
+    let said = ["reasoning_content", "reasoning"]
+        .into_iter()
+        .find_map(|k| Some((k, m[k].as_str().filter(|t| !t.trim().is_empty())?)));
+    let details = m["reasoning_details"].as_array().filter(|d| !d.is_empty());
+    if said.is_some() || details.is_some() {
+        let (field, text) = said.unwrap_or(("reasoning", ""));
+        let mut b = json!({"type": "thinking", "thinking": text, "field": field});
+        if let Some(d) = details {
+            b["details"] = json!(d);
         }
+        blocks.push(b);
     }
     if let Some(t) = m["content"].as_str().filter(|t| !t.trim().is_empty()) {
         blocks.push(json!({"type": "text", "text": t}));
@@ -336,10 +677,14 @@ pub fn openai_response(r: &Value) -> Result<Value, String> {
             .as_str()
             .filter(|s| !s.is_empty())
             .map(String::from)
-            .unwrap_or_else(|| format!("call_{i}"));
-        blocks.push(
-            json!({"type": "tool_use", "id": id, "name": c["function"]["name"], "input": input}),
-        );
+            .unwrap_or_else(|| format!("call_{}_{i}", NEXT.fetch_add(1, Ordering::Relaxed)));
+        let mut b =
+            json!({"type": "tool_use", "id": id, "name": c["function"]["name"], "input": input});
+        // Gemini signs its calls here and refuses them back without it.
+        if let Some(x) = c.get("extra_content").filter(|x| !x.is_null()) {
+            b["extra_content"] = x.clone();
+        }
+        blocks.push(b);
     }
     let has_calls = blocks.iter().any(|b| b["type"] == "tool_use");
     let stop = match choice["finish_reason"].as_str().unwrap_or("") {

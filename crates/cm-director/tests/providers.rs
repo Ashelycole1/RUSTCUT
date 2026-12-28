@@ -140,3 +140,80 @@ fn provider_is_chosen_explicitly_or_by_available_key() {
     assert!(pick(None, |_| None).is_none());
     assert!(providers::get("anthropic").unwrap().wire == Wire::Anthropic);
 }
+
+#[test]
+fn what_a_model_refuses_is_learnt_once_each() {
+    use cm_director::providers::Limits;
+    let sent = json!({"model": "m", "max_tokens": 16000, "messages": [
+        {"role": "user", "content": [{"type": "text", "text": "look"}, {"type": "image_url", "image_url": {"url": "data:"}}]},
+        {"role": "assistant", "content": null, "reasoning_content": "hm", "tool_calls": [{"id": "a"}, {"id": "b"}]},
+        {"role": "tool", "tool_call_id": "a", "content": "ok"},
+        {"role": "user", "content": "next"},
+    ]});
+    let fit = |l: &Limits| {
+        let mut r = sent.clone();
+        l.fit(&mut r);
+        r
+    };
+    let untouched = fit(&Limits::default());
+    assert!(untouched["messages"][1].get("reasoning_content").is_none());
+    assert!(untouched["messages"][0]["content"].is_array());
+
+    // Real refusals, in the words of the services that send them.
+    let mut l = Limits::default();
+    let mut learn = |code, m: &str| l.learn(code, m, &sent);
+    assert!(learn(
+        400,
+        "messages[0]: unknown variant `image_url`, expected `text`"
+    ));
+    assert!(
+        !learn(400, "This model does not support image input"),
+        "learnt already"
+    );
+    assert!(learn(
+        400,
+        "Missing `reasoning_content` field in the assistant message at message index 1"
+    ));
+    assert!(learn(400, "Unexpected role 'user' after role 'tool'"));
+    assert!(learn(
+        400,
+        "`max_tokens` must be less than or equal to `8192`"
+    ));
+    assert!(learn(400, "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead."));
+    assert!(!learn(400, "Invalid model id"));
+    assert!(
+        !learn(429, "too many image requests"),
+        "waiting is the answer"
+    );
+
+    let r = fit(&l);
+    let m = r["messages"].as_array().unwrap();
+    assert!(m[0]["content"].as_str().unwrap().starts_with("look"));
+    assert_eq!(m[1]["reasoning_content"], "hm");
+    assert_eq!(m[3]["role"], "assistant");
+    assert_eq!(m[4]["content"], "next");
+    assert_eq!(r["max_completion_tokens"], 8192);
+    assert!(r.get("max_tokens").is_none());
+}
+
+#[test]
+fn model_lists_leave_out_what_cannot_direct() {
+    let (all, blind) = providers::list_models(&json!({"data": [
+        {"id": "models/gemini-3.5-flash-lite"},
+        {"id": "text-embedding-3"},
+        {"id": "z/text-only", "supported_parameters": ["tools"], "architecture": {"input_modalities": ["text"]}},
+        {"id": "a/sees", "supported_parameters": ["tools"], "architecture": {"input_modalities": ["text", "image"]}},
+        {"id": "a/no-tools", "supported_parameters": ["temperature"]},
+    ]}));
+    assert_eq!(all, ["a/sees", "gemini-3.5-flash-lite", "z/text-only"]);
+    assert_eq!(blind, ["z/text-only"]);
+}
+
+#[test]
+fn errors_are_read_in_every_shape() {
+    use cm_director::providers::error_message as e;
+    assert_eq!(e(r#"[{"error": {"message": "google"}}]"#), "google");
+    assert_eq!(e(r#"{"error": {"message": "openai"}}"#), "openai");
+    assert_eq!(e(r#"{"message": "cohere"}"#), "cohere");
+    assert_eq!(e("<html>"), "<html>");
+}
